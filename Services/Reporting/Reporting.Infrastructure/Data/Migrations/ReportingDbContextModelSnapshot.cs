@@ -147,6 +147,101 @@ namespace Reporting.Infrastructure.Data.Migrations
                     b.ToTable("report_export_job", (string)null);
                 });
 
+            modelBuilder.Entity("Reporting.Domain.Finance.FundTransaction", b =>
+                {
+                    b.Property<Guid>("FundTransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_transaction_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("CounterpartyName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("counterparty_name");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateOnly>("OccurredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("occurred_on");
+
+                    b.Property<Guid>("PaidByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("paid_by_user_id");
+
+                    b.Property<Guid>("ParishId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parish_id");
+
+                    b.Property<string>("ReceiptReference")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("receipt_reference");
+
+                    b.Property<Guid>("SeasonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("season_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTimeOffset?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.Property<Guid?>("VoidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voided_by_user_id");
+
+                    b.HasKey("FundTransactionId");
+
+                    b.HasIndex("ParishId", "SeasonId", "OccurredOn")
+                        .HasDatabaseName("ix_fund_transaction_parish_season_date");
+
+                    b.ToTable("fund_transaction", null, t =>
+                        {
+                            t.HasCheckConstraint("fund_transaction_amount_positive", "\"amount\" > 0");
+
+                            t.HasCheckConstraint("fund_transaction_expense_needs_voucher", "\"kind\" <> 'EXPENSE' OR \"receipt_reference\" IS NOT NULL");
+                        });
+                });
+
             modelBuilder.Entity("Reporting.Domain.Finance.SeasonFinanceStatement", b =>
                 {
                     b.Property<Guid>("SeasonFinanceStatementId")
@@ -160,6 +255,21 @@ namespace Reporting.Infrastructure.Data.Migrations
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
+
+                    b.Property<decimal>("FundBalance")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("fund_balance");
+
+                    b.Property<decimal>("FundExpense")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("fund_expense");
+
+                    b.Property<decimal>("FundIncome")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("fund_income");
 
                     b.Property<string>("LinesJson")
                         .IsRequired()

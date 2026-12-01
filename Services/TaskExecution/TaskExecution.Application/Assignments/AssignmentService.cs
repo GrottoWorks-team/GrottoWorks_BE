@@ -69,8 +69,39 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
         }, cancellationToken);
     }
 
-    public async Task<AssignmentDto> AssignAsync(AssignVolunteerCommand command, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// P2-2 (01/12/2026): the leader marks an accepted member as absent; the slot is freed at once so a pending
+    /// applicant can take it (the task used to stay “full” with a member who never came).
+    /// </summary>
+    public async Task<AssignmentDto> MarkNoShowAsync(Guid assignmentId, string reason, int? expectedVersion,
+        CancellationToken cancellationToken = default)
     {
+        var assignmentInfo = await assignments.GetAsync(assignmentId, cancellationToken)
+            ?? throw DomainRuleException.NotFound("TASK_ASSIGNMENT_NOT_FOUND", "The assignment does not exist.");
+        return await assignments.InTaskTransactionAsync(assignmentInfo.TaskId, async () =>
+        {
+            var assignment = await assignments.GetForUpdateAsync(assignmentId, cancellationToken)
+                ?? throw DomainRuleException.NotFound("TASK_ASSIGNMENT_NOT_FOUND", "The assignment does not exist.");
+            var task = await tasks.GetByIdForUpdateAsync(assignment.TaskId, cancellationToken)
+                ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
+            var (area, _) = await scopeAccess.GetWorkAreaForLeaderWriteAsync(task.WorkAreaId, cancellationToken);
+            await users.EnsureCallerAsync(area.ParishId, cancellationToken);
+
+            assignment.MarkNoShow(reason, expectedVersion, DateTimeOffset.UtcNow);
+            task.RegisterAssignmentChange(DateTimeOffset.UtcNow);
+            task.ClearInvalidTeamLeaderForCurrentChange(assignment.Id);
+            events.Record(TaskEventTypes.AssignmentNoShow, task, area, new
+            {
+                assignmentId = assignment.Id, taskId = task.Id, workAreaId = area.WorkAreaId,
+                volunteerUserId = assignment.VolunteerId, leaderUserId = area.LeaderUserId,
+                reason = assignment.ResponseReason
+            });
+            await assignments.SaveAsync(cancellationToken);
+            return AssignmentDto.From(assignment);
+        }, cancellationToken);
+    }
+
+    public async Task<AssignmentDto> AssignAsync(AssignVolunteerCommand command, CancellationToken cancellationToken = default)    {
         return await assignments.InTaskTransactionAsync(command.TaskId, async () =>
         {
             var task = await tasks.GetByIdForUpdateAsync(command.TaskId, cancellationToken)

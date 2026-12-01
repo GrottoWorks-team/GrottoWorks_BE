@@ -24,6 +24,9 @@ public sealed class SeasonFinanceStatementConfiguration : IEntityTypeConfigurati
         builder.Property(statement => statement.SelfPurchaseCost).HasColumnName("self_purchase_cost").HasPrecision(14, 2).IsRequired();
         builder.Property(statement => statement.ParishPurchaseCost).HasColumnName("parish_purchase_cost").HasPrecision(14, 2).IsRequired();
         builder.Property(statement => statement.NetAmount).HasColumnName("net_amount").HasPrecision(14, 2).IsRequired();
+        builder.Property(statement => statement.FundIncome).HasColumnName("fund_income").HasPrecision(14, 2).IsRequired();
+        builder.Property(statement => statement.FundExpense).HasColumnName("fund_expense").HasPrecision(14, 2).IsRequired();
+        builder.Property(statement => statement.FundBalance).HasColumnName("fund_balance").HasPrecision(14, 2).IsRequired();
         builder.Property(statement => statement.LinesJson).HasColumnName("lines").HasColumnType("jsonb").IsRequired();
         builder.Property(statement => statement.Note).HasColumnName("statement_note").HasMaxLength(SeasonFinanceStatement.MaxNoteLength);
         builder.Property(statement => statement.CreatedByUserId).HasColumnName("created_by_user_id").IsRequired();

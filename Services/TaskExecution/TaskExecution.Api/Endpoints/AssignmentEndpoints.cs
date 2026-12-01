@@ -50,6 +50,23 @@ public static class AssignmentEndpoints
             .Produces<ApiResponse<AssignmentDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
             .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409)
             .Produces<ProblemDetails>(412).Produces<ProblemDetails>(422).Produces<ProblemDetails>(503);
+
+        // P2-2 (01/12/2026): trưởng khu ghi nhận thành viên đã nhận việc nhưng không đến → trả lại suất cho người khác.
+        group.MapPost("/task-assignments/{assignmentId:guid}/no-show", NoShowAsync).WithName("markTaskAssignmentNoShow")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader))
+            .Accepts<ReasonCommandRequest>("application/json")
+            .Produces<ApiResponse<AssignmentDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
+            .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409)
+            .Produces<ProblemDetails>(412).Produces<ProblemDetails>(422);
+    }
+
+    private static async Task<IResult> NoShowAsync(Guid assignmentId, ReasonCommandRequest request,
+        [FromHeader(Name="If-Match")] string? ifMatch, AssignmentService service, HttpContext context, CancellationToken cancellationToken)
+    {
+        var version = TaskVersionPrecondition.Resolve(request.Version,ifMatch,"TASK_ASSIGNMENT_VERSION_MISMATCH");
+        var result = await service.MarkNoShowAsync(assignmentId, request.Reason!, version, cancellationToken);
+        context.Response.Headers.ETag=$"\"{result.Version}\"";
+        return Results.Ok(ApiResults.Ok(result,context));
     }
 
     private static async Task<IResult> AssignAsync(Guid taskId, CreateAssignmentRequest request,

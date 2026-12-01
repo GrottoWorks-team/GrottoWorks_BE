@@ -49,6 +49,8 @@ public static class DependencyInjection
 
         // F-RPT-07 finance statement + Resource totals (self purchases and parish purchases)
         services.AddScoped<IFinanceStatementStore, FinanceStatementStore>();
+        // P1-5 fund ledger (sổ quỹ thu/chi)
+        services.AddScoped<IFundLedgerStore, FundLedgerStore>();
         if (Uri.TryCreate(configuration[ResourceClientOptions.BaseAddressConfigurationKey], UriKind.Absolute, out var resource) &&
             (resource.Scheme == Uri.UriSchemeHttp || resource.Scheme == Uri.UriSchemeHttps))
         {

@@ -26,7 +26,8 @@ public sealed class NotificationAudienceResolver(HttpClient client,IHttpClientFa
 
         var areas=await GetCompleteAudienceAsync(message,ct);
         if(areas is null)return null;
-        if(message.EventType.StartsWith("planning.season.",StringComparison.Ordinal))
+        if(message.EventType.StartsWith("planning.season.",StringComparison.Ordinal) ||
+            message.EventType=="reporting.finance-statement.published")
             return areas.SelectMany(row=>new[] {row.LeaderUserId,row.MaterialOfficerUserId}).Where(id=>id.HasValue).Select(id=>id!.Value).Distinct().Order().ToArray();
         if(message.EventType!="support.request.published")return null;
         var type=message.Payload.GetProperty("supportType").GetString();

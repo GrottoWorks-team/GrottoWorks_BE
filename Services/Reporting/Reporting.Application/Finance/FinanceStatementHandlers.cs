@@ -13,6 +13,8 @@ public sealed record FinanceFigures(
     decimal PurchaseCost,
     decimal SelfPurchaseCost,
     decimal ParishPurchaseCost,
+    decimal FundIncome,
+    decimal FundExpense,
     IReadOnlyList<FinanceStatementLineDto> Lines);
 
 public sealed record SaveFinanceDraftCommand(Guid SeasonId, string? Note);
@@ -27,7 +29,8 @@ public sealed record PublishFinanceStatementCommand(Guid SeasonId);
 public sealed class FinanceFiguresBuilder(
     IWorkAreaScopeStore scopes,
     IReadModelStore readModels,
-    IResourceFinanceTotalsClient resourceTotals)
+    IResourceFinanceTotalsClient resourceTotals,
+    IFundLedgerStore fundLedger)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -55,14 +58,20 @@ public sealed class FinanceFiguresBuilder(
         var selfPurchaseCost = totals.Available ? totals.SelfPurchaseTotal : 0m;
         var parishPurchaseCost = totals.Available ? totals.ParishPurchaseTotal : 0m;
 
+        // P1-5: what the cash book says was really paid in/out of the fund.
+        var (fundIncome, fundExpense, _, _) = await fundLedger.SumAsync(parishId, seasonId, cancellationToken);
+
         var lines = new List<FinanceStatementLineDto>
         {
             new("moneyDonations", moneyIn, "Tiền quyên góp đã thực nhận"),
             new("purchaseRequests", purchaseCost, "Chi theo đơn mua đã duyệt"),
             new("selfPurchases", selfPurchaseCost, "Vật tư tự mua có hoá đơn"),
-            new("parishPurchases", parishPurchaseCost, "Ban phụ trách mua cho kho tổng")
+            new("parishPurchases", parishPurchaseCost, "Ban phụ trách mua cho kho tổng"),
+            new("fundIncome", fundIncome, "Sổ quỹ: tiền thực thu"),
+            new("fundExpense", fundExpense, "Sổ quỹ: tiền thực chi"),
+            new("fundBalance", fundIncome - fundExpense, "Sổ quỹ: số dư còn lại")
         };
-        return (new FinanceFigures(moneyIn, purchaseCost, selfPurchaseCost, parishPurchaseCost, lines), totals.Available);
+        return (new FinanceFigures(moneyIn, purchaseCost, selfPurchaseCost, parishPurchaseCost, fundIncome, fundExpense, lines), totals.Available);
     }
 }
 
@@ -149,7 +158,8 @@ public sealed class SaveFinanceDraftCommandHandler(
         {
             statement = SeasonFinanceStatement.Create(
                 parishId, command.SeasonId, figures.MoneyIn, figures.PurchaseCost, figures.SelfPurchaseCost,
-                figures.ParishPurchaseCost, lines, command.Note, currentUser.UserId, now);
+                figures.ParishPurchaseCost, figures.FundIncome, figures.FundExpense, lines, command.Note,
+                currentUser.UserId, now);
             store.Add(statement);
         }
         else
@@ -161,7 +171,7 @@ public sealed class SaveFinanceDraftCommandHandler(
 
             statement.UpdateDraft(
                 figures.MoneyIn, figures.PurchaseCost, figures.SelfPurchaseCost, figures.ParishPurchaseCost,
-                lines, command.Note, currentUser.UserId, now);
+                figures.FundIncome, figures.FundExpense, lines, command.Note, currentUser.UserId, now);
         }
 
         await store.SaveChangesAsync(cancellationToken);
@@ -174,6 +184,7 @@ public sealed class PublishFinanceStatementCommandHandler(
     FinanceFiguresBuilder builder,
     IFinanceStatementStore store,
     IWorkAreaScopeStore scopes,
+    Abstractions.IIntegrationEventPublisher publisher,
     ICurrentUser currentUser)
 {
     public async Task<FinanceStatementDto> HandleAsync(
@@ -202,7 +213,8 @@ public sealed class PublishFinanceStatementCommandHandler(
         {
             statement = SeasonFinanceStatement.Create(
                 parishId, command.SeasonId, figures.MoneyIn, figures.PurchaseCost, figures.SelfPurchaseCost,
-                figures.ParishPurchaseCost, lines, null, currentUser.UserId, now);
+                figures.ParishPurchaseCost, figures.FundIncome, figures.FundExpense, lines, null,
+                currentUser.UserId, now);
             store.Add(statement);
         }
         else
@@ -214,11 +226,24 @@ public sealed class PublishFinanceStatementCommandHandler(
 
             statement.UpdateDraft(
                 figures.MoneyIn, figures.PurchaseCost, figures.SelfPurchaseCost, figures.ParishPurchaseCost,
-                lines, statement.Note, currentUser.UserId, now);
+                figures.FundIncome, figures.FundExpense, lines, statement.Note, currentUser.UserId, now);
         }
 
         statement.Publish(currentUser.UserId, now);
         await store.SaveChangesAsync(cancellationToken);
+
+        // P2-8: trưởng khu / ban vật tư trong giáo xứ nhận tin “quyết toán đã công bố”.
+        await publisher.PublishAsync(
+            Reporting.Contracts.Events.FinanceStatementPublished.EventType,
+            Reporting.Contracts.Events.FinanceStatementPublished.Version,
+            new Reporting.Contracts.Events.FinanceStatementPublished(
+                statement.SeasonFinanceStatementId, statement.ParishId, statement.SeasonId,
+                statement.MoneyIn, statement.PurchaseCost, statement.NetAmount, statement.FundBalance,
+                currentUser.UserId, now),
+            "season_finance_statement",
+            statement.SeasonFinanceStatementId,
+            cancellationToken: cancellationToken);
+
         return FinanceStatementProjection.ToDto(statement);
     }
 }
@@ -256,6 +281,9 @@ internal static class FinanceStatementProjection
             statement.SelfPurchaseCost,
             statement.ParishPurchaseCost,
             statement.NetAmount,
+            statement.FundIncome,
+            statement.FundExpense,
+            statement.FundBalance,
             Deserialize(statement.LinesJson),
             statement.Note,
             statement.PublishedByUserId,
@@ -273,6 +301,9 @@ internal static class FinanceStatementProjection
             figures.SelfPurchaseCost,
             figures.ParishPurchaseCost,
             figures.MoneyIn - figures.PurchaseCost - figures.SelfPurchaseCost - figures.ParishPurchaseCost,
+            figures.FundIncome,
+            figures.FundExpense,
+            figures.FundIncome - figures.FundExpense,
             figures.Lines,
             null,
             null,

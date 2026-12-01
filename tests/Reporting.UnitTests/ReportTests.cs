@@ -33,6 +33,8 @@ public sealed class ReportTests
     private readonly FakeContributionStore _contributions = new();
     private readonly FakeRecognitionCatalogStore _catalog = new();
     private readonly FakeUserDirectory _users = new();
+    private readonly FakeFinanceStatementStore _statements = new();
+    private readonly FakeFundLedgerStore _ledger = new();
     private readonly WorkAreaScope _grotto;
     private readonly WorkAreaScope _street;
 
@@ -52,7 +54,7 @@ public sealed class ReportTests
     private FakeCurrentUser User(string role, Guid? id = null) => new(id ?? Guid.NewGuid(), role, _parishId);
 
     private ReportQueryHandler Reports(FakeCurrentUser user) =>
-        new(new ReportScopeResolver(_scopes, new WorkAreaAccess(_scopes, user), user), _readModels, _users);
+        new(new ReportScopeResolver(_scopes, new WorkAreaAccess(_scopes, user), user), _readModels, _users, _statements, _ledger);
 
     private DashboardQueryHandler Dashboards(FakeCurrentUser user) =>
         new(new ReportScopeResolver(_scopes, new WorkAreaAccess(_scopes, user), user), new WorkAreaAccess(_scopes, user), _scopes, _readModels, user);
@@ -302,5 +304,31 @@ public sealed class ReportTests
         officer.WorkAreaIds.Should().Equal(_grotto.WorkAreaId);
         officer.Lines.Should().ContainSingle().Which.Shortage.Should().Be(60);
         officer.Purchases.InProgress.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Finance_report_reports_the_frozen_figures_and_the_cash_book_entries()
+    {
+        // P2-9: quyết toán in/export được — số đã chốt + từng phiếu thu/chi của sổ quỹ.
+        var committee = Guid.NewGuid();
+        var statement = Reporting.Domain.Finance.SeasonFinanceStatement.Create(
+            _parishId, _seasonId, 1_000_000m, 300_000m, 0m, 0m, 1_000_000m, 250_000m, "[]", null,
+            committee, DateTimeOffset.UtcNow);
+        statement.Publish(committee, DateTimeOffset.UtcNow);
+        _statements.Add(statement);
+
+        _ledger.Add(Reporting.Domain.Finance.FundTransaction.Create(
+            _parishId, _seasonId, Reporting.Domain.Finance.FundTransactionKind.Expense,
+            Reporting.Domain.Finance.FundTransactionCategory.Purchase, 250_000m, new DateOnly(2026, 12, 5),
+            committee, "Cửa hàng điện", "PC-014", "Mua dây đèn LED", committee, DateTimeOffset.UtcNow,
+            new DateOnly(2026, 12, 10)));
+
+        var report = await Reports(User(GrottoWorksRoles.Parish)).BuildAsync(ReportType.Finance, new ReportQuery(_seasonId));
+
+        report.ReportType.Should().Be(ReportType.Finance);
+        report.Rows.Should().ContainSingle().Which["reference"].Should().Be("PC-014");
+        report.Totals["netAmount"].Should().Be(700_000m);
+        report.Totals["fundBalance"].Should().Be(750_000m);
+        report.Notes.Should().Contain(note => note.Contains("sổ quỹ"));
     }
 }

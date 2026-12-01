@@ -28,6 +28,8 @@ public sealed class SeasonFinanceStatement
         decimal purchaseCost,
         decimal selfPurchaseCost,
         decimal parishPurchaseCost,
+        decimal fundIncome,
+        decimal fundExpense,
         string linesJson,
         string? note,
         Guid createdByUserId,
@@ -47,7 +49,7 @@ public sealed class SeasonFinanceStatement
             CreatedByUserId = createdByUserId,
             CreatedAt = now.ToUniversalTime()
         };
-        statement.SetFigures(moneyIn, purchaseCost, selfPurchaseCost, parishPurchaseCost, linesJson, note, createdByUserId, now);
+        statement.SetFigures(moneyIn, purchaseCost, selfPurchaseCost, parishPurchaseCost, fundIncome, fundExpense, linesJson, note, createdByUserId, now);
         return statement;
     }
 
@@ -68,6 +70,15 @@ public sealed class SeasonFinanceStatement
     public decimal ParishPurchaseCost { get; private set; }
 
     public decimal NetAmount { get; private set; }
+
+    /// <summary>P1-5: money actually paid into the fund (from the cash book), frozen with the statement.</summary>
+    public decimal FundIncome { get; private set; }
+
+    /// <summary>P1-5: money actually paid out of the fund (from the cash book), frozen with the statement.</summary>
+    public decimal FundExpense { get; private set; }
+
+    /// <summary>P1-5: what the parish really has left (fund income − fund expense), not the delivery-based net.</summary>
+    public decimal FundBalance { get; private set; }
 
     /// <summary>Snapshot of the statement lines (JSON array of key/amount/note) as announced.</summary>
     public string LinesJson { get; private set; } = "[]";
@@ -95,6 +106,8 @@ public sealed class SeasonFinanceStatement
         decimal purchaseCost,
         decimal selfPurchaseCost,
         decimal parishPurchaseCost,
+        decimal fundIncome,
+        decimal fundExpense,
         string linesJson,
         string? note,
         Guid updatedByUserId,
@@ -105,7 +118,7 @@ public sealed class SeasonFinanceStatement
             throw new InvalidOperationException("A published finance statement cannot be changed.");
         }
 
-        SetFigures(moneyIn, purchaseCost, selfPurchaseCost, parishPurchaseCost, linesJson, note, updatedByUserId, now);
+        SetFigures(moneyIn, purchaseCost, selfPurchaseCost, parishPurchaseCost, fundIncome, fundExpense, linesJson, note, updatedByUserId, now);
     }
 
     public void Publish(Guid publishedByUserId, DateTimeOffset now)
@@ -127,6 +140,8 @@ public sealed class SeasonFinanceStatement
         decimal purchaseCost,
         decimal selfPurchaseCost,
         decimal parishPurchaseCost,
+        decimal fundIncome,
+        decimal fundExpense,
         string linesJson,
         string? note,
         Guid userId,
@@ -136,6 +151,9 @@ public sealed class SeasonFinanceStatement
         PurchaseCost = Amount(purchaseCost, nameof(purchaseCost));
         SelfPurchaseCost = Amount(selfPurchaseCost, nameof(selfPurchaseCost));
         ParishPurchaseCost = Amount(parishPurchaseCost, nameof(parishPurchaseCost));
+        FundIncome = Amount(fundIncome, nameof(fundIncome));
+        FundExpense = Amount(fundExpense, nameof(fundExpense));
+        FundBalance = FundIncome - FundExpense;
         NetAmount = MoneyIn - PurchaseCost - SelfPurchaseCost - ParishPurchaseCost;
 
         LinesJson = string.IsNullOrWhiteSpace(linesJson) ? "[]" : linesJson;

@@ -1,5 +1,6 @@
 using Reporting.Application.ReadModels;
 using Reporting.Application.Users;
+using Reporting.Domain.Finance;
 using Reporting.Domain.ReadModels;
 using Reporting.Domain.Scope;
 
@@ -27,7 +28,8 @@ public sealed record ReportDataDto(
     IReadOnlyList<string> Notes);
 
 /// <summary>F-RPT-05: the six operational reports, built from the read models of the caller's scope.</summary>
-public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelStore store, IUserDirectory users)
+public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelStore store, IUserDirectory users,
+    Finance.IFinanceStatementStore statements, Finance.IFundLedgerStore fundLedger)
 {
     private const string Money = "VND";
 
@@ -49,6 +51,7 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
             ReportType.Purchases => await PurchasesAsync(scope, query, names, cancellationToken),
             ReportType.Contributions => await ContributionsAsync(scope, query, names, cancellationToken),
             ReportType.Attendance => await AttendanceAsync(scope, query, names, cancellationToken),
+            ReportType.Finance => await FinanceAsync(scope, query, cancellationToken),
             _ => await ReadinessAsync(scope, query, names, cancellationToken)
         };
 
@@ -141,9 +144,79 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
                 "Shortage không bao giờ âm (BR-25)."]);
     }
 
-    private async Task<Parts> PurchasesAsync(ResolvedScope scope, ReportQuery query, Dictionary<Guid, string> names, CancellationToken cancellationToken)
+    /// <summary>
+    /// P2-9 (01/12/2026): "quyết toán chi thu" as a printable/exportable report — the frozen figures when the parish
+    /// already published, plus every cash-book entry of the season so the numbers can be traced to vouchers.
+    /// </summary>
+    private async Task<Parts> FinanceAsync(ResolvedScope scope, ReportQuery query, CancellationToken cancellationToken)
     {
-        var requests = (await store.ListPurchaseRequestsAsync(scope.Ids, cancellationToken))
+        var statement = await statements.GetAsync(scope.ParishId, scope.SeasonId, cancellationToken);
+        var notes = new List<string> { $"Tiền tính bằng {Money}." };
+        decimal moneyIn, purchaseCost, selfPurchaseCost, parishPurchaseCost, netAmount, fundIncome, fundExpense, fundBalance;
+        if (statement is null)
+        {
+            var (fundIn, fundOut, _, _) = await fundLedger.SumAsync(scope.ParishId, scope.SeasonId, cancellationToken);
+            moneyIn = purchaseCost = selfPurchaseCost = parishPurchaseCost = 0m;
+            netAmount = 0m;
+            fundIncome = fundIn;
+            fundExpense = fundOut;
+            fundBalance = fundIn - fundOut;
+            notes.Add("Mùa chưa chốt quyết toán: chỉ có số liệu sổ quỹ, các dòng thu/chi theo chứng từ còn trống.");
+        }
+        else
+        {
+            moneyIn = statement.MoneyIn;
+            purchaseCost = statement.PurchaseCost;
+            selfPurchaseCost = statement.SelfPurchaseCost;
+            parishPurchaseCost = statement.ParishPurchaseCost;
+            netAmount = statement.NetAmount;
+            fundIncome = statement.FundIncome;
+            fundExpense = statement.FundExpense;
+            fundBalance = statement.FundBalance;
+            notes.Add(statement.Status == FinanceStatementStatus.Published
+                ? $"Số liệu lấy từ bản quyết toán đã công bố lúc {statement.PublishedAt:yyyy-MM-dd HH:mm} (UTC)."
+                : "Số liệu lấy từ bản quyết toán đang lưu (chưa công bố).");
+        }
+
+        var (entries, _) = await fundLedger.ListAsync(
+            scope.ParishId, scope.SeasonId, query.From, query.To, null, 1, 100, cancellationToken);
+        var payers = await users.GetDisplayNamesAsync(
+            entries.Select(entry => entry.PaidByUserId).Distinct().ToList(), cancellationToken);
+        var rows = entries
+            .Where(entry => !entry.IsVoided)
+            .Select(entry => Row(
+                ("date", entry.OccurredOn),
+                ("kind", entry.Kind == FundTransactionKind.Income ? "THU" : "CHI"),
+                ("category", Upper(entry.Category.ToString())),
+                ("description", entry.Description),
+                ("counterparty", entry.CounterpartyName),
+                ("reference", entry.ReceiptReference),
+                ("paidBy", payers.TryGetValue(entry.PaidByUserId, out var name) ? name : entry.PaidByUserId.ToString()),
+                ("amount", entry.Kind == FundTransactionKind.Income ? entry.Amount : -entry.Amount)))
+            .ToList();
+
+        var totals = new Dictionary<string, object?>
+        {
+            ["moneyIn"] = moneyIn,
+            ["purchaseCost"] = purchaseCost,
+            ["selfPurchaseCost"] = selfPurchaseCost,
+            ["parishPurchaseCost"] = parishPurchaseCost,
+            ["netAmount"] = netAmount,
+            ["fundIncome"] = fundIncome,
+            ["fundExpense"] = fundExpense,
+            ["fundBalance"] = fundBalance,
+            ["entries"] = rows.Count
+        };
+        notes.Add("“Còn lại” là đối chiếu theo chứng từ giao hàng; “số dư quỹ” là tiền thực thu − thực chi trong sổ quỹ.");
+        return new Parts(
+            [new("date", "Ngày"), new("kind", "Thu/Chi"), new("category", "Nhóm"), new("description", "Nội dung"),
+                new("counterparty", "Người giao dịch"), new("reference", "Số phiếu"), new("paidBy", "Người chi/nhận"),
+                new("amount", "Số tiền", Money)],
+            rows, totals, notes);
+    }
+
+    private async Task<Parts> PurchasesAsync(ResolvedScope scope, ReportQuery query, Dictionary<Guid, string> names, CancellationToken cancellationToken)
+    {        var requests = (await store.ListPurchaseRequestsAsync(scope.Ids, cancellationToken))
             .Where(request => query.InRange(request.SubmittedAt ?? request.UpdatedAt))
             .OrderBy(request => names[request.WorkAreaId], StringComparer.CurrentCulture)
             .ThenBy(request => request.SubmittedAt)

@@ -46,6 +46,9 @@ public sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> opti
     /// <summary>F-RPT-07: the frozen (or draft) money statement of a parish season.</summary>
     public DbSet<SeasonFinanceStatement> SeasonFinanceStatements => Set<SeasonFinanceStatement>();
 
+    /// <summary>P1-5: append-only cash book (thu/chi) of a parish season.</summary>
+    public DbSet<FundTransaction> FundTransactions => Set<FundTransaction>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         // integration_event_outbox is configured by Outbox/OutboxMessageConfiguration (same assembly).

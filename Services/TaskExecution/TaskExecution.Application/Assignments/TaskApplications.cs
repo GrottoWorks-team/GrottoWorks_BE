@@ -59,8 +59,44 @@ public sealed partial class AssignmentService
         }, cancellationToken);
     }
 
-    public async Task<TaskApplicationDto> ApplyAsync(Guid taskId, string? note, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// P2-7 (01/12/2026): a volunteer withdraws their own pending application (something came up). Until now an
+    /// application could only be rejected by the leader, so the slot stayed "registered" while nobody was coming.
+    /// </summary>
+    public async Task<TaskApplicationDto> CancelApplicationAsync(Guid id, int? version, CancellationToken cancellationToken = default)
     {
+        var applicationInfo = await assignments.GetAsync(id, cancellationToken);
+        if (applicationInfo is null || applicationInfo.Type != AssignmentType.Application)
+            throw DomainRuleException.NotFound("TASK_APPLICATION_NOT_FOUND", "The application does not exist.");
+        if (applicationInfo.VolunteerId != user.UserId)
+            throw DomainRuleException.Forbidden("TASK_APPLICATION_ACCESS_DENIED", "Only the applicant can withdraw their application.");
+
+        return await assignments.InTaskTransactionAsync(applicationInfo.TaskId, async () =>
+        {
+            var row = await assignments.GetForUpdateAsync(id, cancellationToken)
+                ?? throw DomainRuleException.NotFound("TASK_APPLICATION_NOT_FOUND", "The application does not exist.");
+            var task = await tasks.GetByIdForUpdateAsync(row.TaskId, cancellationToken)
+                ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
+            var (area, _) = await scopeAccess.GetWorkAreaForVolunteerWriteAsync(task.WorkAreaId, cancellationToken);
+            await users.EnsureCallerAsync(area.ParishId, cancellationToken);
+            row.EnsureVersion(version);
+            if (row.Status != AssignmentStatus.Pending)
+                throw new DomainRuleException("TASK_APPLICATION_INVALID_STATE", "Only a pending application can be withdrawn.");
+
+            row.CancelForTask("Người đăng ký tự huỷ");
+            task.RegisterAssignmentChange(DateTimeOffset.UtcNow);
+            events.Record(TaskEventTypes.AssignmentResponded, task, area, new
+            {
+                assignmentId = row.Id, taskId = task.Id, workAreaId = area.WorkAreaId,
+                volunteerUserId = row.VolunteerId, leaderUserId = area.LeaderUserId, assignmentType = "APPLICATION",
+                decision = "CANCELLED", reason = row.ResponseReason
+            });
+            await assignments.SaveAsync(cancellationToken);
+            return TaskApplicationDto.From(row);
+        }, cancellationToken);
+    }
+
+    public async Task<TaskApplicationDto> ApplyAsync(Guid taskId, string? note, CancellationToken cancellationToken = default)    {
         return await assignments.InTaskTransactionAsync(taskId, async () =>
         {
             var task = await tasks.GetByIdForUpdateAsync(taskId, cancellationToken)

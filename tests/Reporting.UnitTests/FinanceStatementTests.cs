@@ -20,6 +20,7 @@ public sealed class FinanceStatementTests
     private readonly FakeScopeStore _scopes = new();
     private readonly FakeReadModelStore _readModels = new();
     private readonly FakeFinanceStatementStore _store = new();
+    private readonly FakeFundLedgerStore _ledger = new();
     private readonly FakeFinanceTotalsClient _totals = new(selfPurchaseTotal: 150_000m, parishPurchaseTotal: 250_000m);
     private readonly WorkAreaScope _area;
 
@@ -49,11 +50,11 @@ public sealed class FinanceStatementTests
     private Handlers For(string role = GrottoWorksRoles.Parish)
     {
         var user = new FakeCurrentUser(_committee, role, Parish);
-        var builder = new FinanceFiguresBuilder(_scopes, _readModels, _totals);
+        var builder = new FinanceFiguresBuilder(_scopes, _readModels, _totals, _ledger);
         return new Handlers(
             new GetFinanceStatementQueryHandler(builder, _store, user),
             new SaveFinanceDraftCommandHandler(builder, _store, user),
-            new PublishFinanceStatementCommandHandler(builder, _store, _scopes, user),
+            new PublishFinanceStatementCommandHandler(builder, _store, _scopes, new FakeIntegrationEventPublisher(), user),
             new GetPublishedFinanceStatementQueryHandler(_store, user));
     }
 
@@ -73,7 +74,8 @@ public sealed class FinanceStatementTests
         preview.SelfPurchaseCost.Should().Be(150_000m);
         preview.ParishPurchaseCost.Should().Be(250_000m);
         preview.NetAmount.Should().Be(300_000m);
-        preview.Lines.Should().HaveCount(4);
+        preview.Lines.Should().HaveCount(7);
+        preview.FundBalance.Should().Be(0m);
     }
 
     [Fact]
@@ -98,7 +100,8 @@ public sealed class FinanceStatementTests
         running.AddSeason(SeasonScope.Create(Season, SeasonStatus.Active, 1, DateTimeOffset.UtcNow));
         var user = new FakeCurrentUser(_committee, GrottoWorksRoles.Parish, Parish);
         var handler = new PublishFinanceStatementCommandHandler(
-            new FinanceFiguresBuilder(running, _readModels, _totals), _store, running, user);
+            new FinanceFiguresBuilder(running, _readModels, _totals, _ledger), _store, running,
+            new FakeIntegrationEventPublisher(), user);
 
         (await Fails(() => handler.HandleAsync(new PublishFinanceStatementCommand(Season)))).Code
             .Should().Be("FINANCE_SEASON_NOT_FINISHED");

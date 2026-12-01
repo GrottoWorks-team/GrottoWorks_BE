@@ -61,7 +61,7 @@ public sealed class ParishReturnTests
             new ConfirmParishReturnCommandHandler(
                 parishAccess, _parishInventory, _parishLock, _scopes, _catalog, _returns, _events, user),
             new CancelParishReturnCommandHandler(
-                new ParishReturnAccess(areaAccess, user), parishAccess, _inventory, _areaLock, shortages, _scopes, _catalog, _returns, user));
+                new ParishReturnAccess(areaAccess, user), parishAccess, _inventory, _areaLock, shortages, _scopes, _catalog, _returns, _events, user));
     }
 
     private CreateParishReturnCommand Send(decimal quantity = 4) =>

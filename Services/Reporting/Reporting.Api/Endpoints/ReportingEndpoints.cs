@@ -12,6 +12,7 @@ public static class ReportingEndpoints
         app.MapReportEndpoints();
         app.MapExportEndpoints();
         app.MapFinanceStatementEndpoints();
+        app.MapFundLedgerEndpoints();
         return app;
     }
 }

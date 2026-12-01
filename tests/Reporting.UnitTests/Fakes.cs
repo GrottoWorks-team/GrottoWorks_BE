@@ -292,6 +292,60 @@ public sealed class FakeFinanceStatementStore : Reporting.Application.Finance.IF
     }
 }
 
+/// <summary>In-memory parish fund ledger (P1-5): rows, sums and the publish-frozen guard.</summary>
+public sealed class FakeFundLedgerStore : Reporting.Application.Finance.IFundLedgerStore
+{
+    public List<Reporting.Domain.Finance.FundTransaction> Rows { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public Task<(IReadOnlyList<Reporting.Domain.Finance.FundTransaction> Items, int TotalItems)> ListAsync(
+        Guid parishId,
+        Guid seasonId,
+        DateOnly? from,
+        DateOnly? to,
+        Reporting.Domain.Finance.FundTransactionKind? kind,
+        int page,
+        int size,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = Rows
+            .Where(row => row.ParishId == parishId && row.SeasonId == seasonId)
+            .Where(row => from is null || row.OccurredOn >= from)
+            .Where(row => to is null || row.OccurredOn <= to)
+            .Where(row => kind is null || row.Kind == kind)
+            .OrderByDescending(row => row.OccurredOn)
+            .ToList();
+        return Task.FromResult<(IReadOnlyList<Reporting.Domain.Finance.FundTransaction>, int)>(
+            (rows.Skip((page - 1) * size).Take(size).ToList(), rows.Count));
+    }
+
+    public Task<(decimal Income, decimal Expense, int Entries, int VoidedEntries)> SumAsync(
+        Guid parishId,
+        Guid seasonId,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = Rows.Where(row => row.ParishId == parishId && row.SeasonId == seasonId).ToList();
+        var live = rows.Where(row => !row.IsVoided).ToList();
+        var income = live.Where(row => row.Kind == Reporting.Domain.Finance.FundTransactionKind.Income).Sum(row => row.Amount);
+        var expense = live.Where(row => row.Kind == Reporting.Domain.Finance.FundTransactionKind.Expense).Sum(row => row.Amount);
+        return Task.FromResult((income, expense, live.Count, rows.Count - live.Count));
+    }
+
+    public Task<Reporting.Domain.Finance.FundTransaction?> GetAsync(
+        Guid fundTransactionId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Rows.FirstOrDefault(row => row.FundTransactionId == fundTransactionId));
+
+    public void Add(Reporting.Domain.Finance.FundTransaction transaction) => Rows.Add(transaction);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>Resource totals for the statement; <see cref="Available"/> false simulates Resource being down.</summary>
 public sealed class FakeFinanceTotalsClient(decimal selfPurchaseTotal = 0, decimal parishPurchaseTotal = 0)
     : Reporting.Application.Finance.IResourceFinanceTotalsClient

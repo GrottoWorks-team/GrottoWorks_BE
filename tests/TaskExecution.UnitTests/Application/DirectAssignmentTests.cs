@@ -92,4 +92,49 @@ public sealed class DirectAssignmentTests
         row.OverrideReason.Should().Be("Required extra volunteer");
         row.AssignedBy.Should().Be(leader);
     }
+
+    [Fact]
+    public void A_no_show_stops_reserving_the_slot()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var row = TaskAssignment.Assign(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, false, false, null, now);
+        row.Accept(null, now);
+        row.ReservesCapacity.Should().BeTrue();
+
+        row.MarkNoShow("  Không đến, không liên lạc được  ", row.Version, now);
+
+        row.Status.Should().Be(AssignmentStatus.NoShow);
+        row.ReservesCapacity.Should().BeFalse();
+        row.ResponseReason.Should().Be("Không đến, không liên lạc được");
+        AssignmentService.EnsureCapacity([row], 1, false);
+    }
+
+    [Fact]
+    public void A_pending_application_or_missing_reason_cannot_be_marked_no_show()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var pending = TaskAssignment.Assign(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, false, false, null, now);
+        var missingReason = () => pending.MarkNoShow(" ", null, now);
+        missingReason.Should().Throw<DomainRuleException>().Which.Code.Should().Be("TASK_ASSIGNMENT_INVALID_STATE");
+
+        pending.Accept(null, now);
+        var blank = () => pending.MarkNoShow("  ", null, now);
+        blank.Should().Throw<DomainRuleException>().Which.Code.Should().Be("ASSIGNMENT_REASON_REQUIRED");
+    }
+
+    [Fact]
+    public async Task The_leader_marks_a_no_show_and_the_slot_is_free_again()
+    {
+        var f = new AssignmentTestFixture();
+        var created = await f.Service.AssignAsync(f.Command());
+        var row = f.Store.Items.Single();
+        row.Accept(created.Version, DateTimeOffset.UtcNow);
+
+        var result = await f.Service.MarkNoShowAsync(row.Id, "Không đến đúng giờ", row.Version);
+
+        result.Status.Should().Be(AssignmentStatus.NoShow);
+        row.ReservesCapacity.Should().BeFalse();
+        f.Events.Items.Select(item => item.EventType).Should().Contain(TaskEventTypes.AssignmentNoShow);
+        AssignmentService.EnsureCapacity([row], 1, false);
+    }
 }

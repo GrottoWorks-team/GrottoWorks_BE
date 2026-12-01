@@ -1,5 +1,58 @@
 # BE Changelog
 
+## 2026-12-01 (rev 14) — Sổ quỹ + NO_SHOW/waitlist + báo cáo quyết toán + thông báo 3 luồng + chặn tự duyệt + TNV tự huỷ đơn
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: Reporting, Resource, TaskExecution, NotificationAudit
+- Files:
+  - `Reporting.Domain/Finance/FundTransaction.cs` (mới), `Reporting.Domain/Finance/SeasonFinanceStatement.cs`
+  - `Reporting.Application/Finance/FundLedgerContracts.cs`, `FundLedgerHandlers.cs` (mới),
+    `FinanceStatementContracts.cs`, `FinanceStatementHandlers.cs`, `DependencyInjection.cs`
+  - `Reporting.Infrastructure/Finance/FundLedgerStore.cs` (mới), `Data/ReportingDbContext.cs`,
+    `Data/Configurations/FundTransactionConfiguration.cs` (mới), `Data/Configurations/SeasonFinanceStatementConfiguration.cs`,
+    migration `P1-05_FundLedger`
+  - `Reporting.Api/Endpoints/FundLedgerEndpoints.cs` (mới), `ReportingEndpoints.cs`, `ReportEndpoints.cs`,
+    `Requests/FundLedgerRequests.cs` (mới)
+  - `Reporting.Contracts/Events/FinanceStatementEvents.cs` (mới)
+  - `Reporting.Application/Reports/ReportScope.cs`, `Reports/ReportHandlers.cs`,
+    `Reporting.Infrastructure/Exports/ReportFileRenderer.cs`
+  - `Resource.Contracts/Events/StocktakeEvents.cs`, `ParishReturnEvents.cs` (mới)
+  - `Resource.Application/Inventory/StocktakeHandlers.cs`, `ParishReturnHandlers.cs`,
+    `Purchases/PurchaseRequestHandlers.cs`
+  - `TaskExecution.Domain/Assignments/TaskAssignment.cs` (+`NO_SHOW`), `Application/Assignments/AssignmentService.cs`,
+    `Application/Assignments/TaskApplications.cs`, `Api/Endpoints/AssignmentEndpoints.cs`, `ApplicationEndpoints.cs`,
+    `TaskExecution.Contracts/Events/TaskIntegrationEvent.cs`
+  - `NotificationAudit.Application/Events/UpstreamWorkflowNotifications.cs`, `IntegrationEventIngestion.cs`,
+    `NotificationAudit.Infrastructure/Deadlines/NotificationAudienceResolver.cs`
+- Change:
+  - **P1-5 sổ quỹ thu/chi (mới):** bảng `fund_transaction` (kind INCOME/EXPENSE, category DONATION/PURCHASE/REFUND/OTHER,
+    số tiền > 0, ngày phát sinh, người chi/nhận, người giao dịch, **số phiếu bắt buộc với khoản chi**, nội dung).
+    API mới `/api/v1/seasons/{id}/fund-ledger` (GET list + `/summary`), POST ghi khoản, POST `/{id}/void` (huỷ kèm lý do
+    10–300 ký tự — sổ **append-only**, không xoá dòng). Chỉ giáo xứ (PARISH) ghi/huỷ; LEADER/MO đọc.
+    Khoá ghi khi mùa đã ARCHIVED (`SEASON_ARCHIVED`) hoặc quyết toán đã công bố (`FINANCE_STATEMENT_PUBLISHED`).
+    Quyết toán thêm `fundIncome`/`fundExpense`/`fundBalance` (đóng băng khi công bố) → “số dư quỹ” thật thay vì chỉ đối chiếu.
+  - **P2-2 NO_SHOW (trả suất):** `AssignmentStatus.NoShow`; `POST /api/v1/task-assignments/{id}/no-show` (LEADER,
+    If-Match, lý do 1–500 ký tự) → người vắng mặt **không còn giữ suất**, đơn đăng ký đang chờ duyệt được bình thường.
+    (Danh sách chờ chính là các application `PENDING`.)
+  - **P2-9 báo cáo quyết toán:** `ReportType.Finance` + `GET /api/v1/reports/finance` + xuất XLSX/PDF/CSV: số đã chốt
+    (hoặc bản nháp) + từng dòng sổ quỹ + tổng `fundBalance`; vai trò PARISH/LEADER/MO.
+  - **P2-8 thông báo 3 luồng mới:** Resource phát `material.stocktake.reviewed`, `material.parish-return.decided`;
+    Reporting phát `reporting.finance-statement.published`. NotificationAudit tạo thông báo cho người đếm, MO gửi phiếu
+    trả và (bản công bố) cho trưởng khu + ban vật tư của giáo xứ.
+  - **P2-12 chặn tự duyệt:** người lập đơn mua không được tự duyệt/từ chối → 409 `PURCHASE_SELF_APPROVAL_DENIED`.
+  - **P2-7 TNV tự huỷ đơn:** `POST /api/v1/task-applications/{id}/cancel` (VOLUNTEER, If-Match) — chỉ đơn `PENDING`
+    của chính mình; ghi event `task.assignment.responded` với quyết định `CANCELLED`.
+- Contract impact: **additive** — 1 bảng + 6 endpoint mới, 1 loại báo cáo mới, thêm giá trị enum `NO_SHOW`,
+  `SeasonFinanceStatementDto` thêm 3 field, thêm mã lỗi `FUND_TRANSACTION_*`, `SEASON_ARCHIVED`,
+  `PURCHASE_SELF_APPROVAL_DENIED`, `TASK_APPLICATION_ACCESS_DENIED`, `TASK_APPLICATION_INVALID_STATE`.
+- Migration: **Có 1** — `P1-05_FundLedger` (Reporting: bảng `fund_transaction` + 3 cột quỹ ở `season_finance_statement`).
+- Tests: Reporting **96** (+12: sổ quỹ, báo cáo Finance), Resource **274** (+1 chặn tự duyệt), TaskExecution **415**
+  (+5: NO_SHOW, huỷ đơn đăng ký), NotificationAudit 164, ParishCoordination 342, Readiness 52, Identity 165,
+  Platform 12 — tất cả xanh; solution build 0 warning.
+- Follow-up: mobile cần nút “Huỷ đơn đăng ký” + nhãn `NO_SHOW`; còn lại của audit: P2-3 (đồ mượn trong báo cáo vật tư),
+  P2-4 (kiểm kê thêm dòng ngoài sổ), P2-5 (checklist “còn vướng gì” trước khi verify), P2-6 (push/offline mobile),
+  P2-10 (thu dọn bắt buộc báo cáo vật tư).
+
 ## 2026-12-01 (rev 13) — Vá lỗ hổng vòng đời mùa (P1-1, P1-2/P1-4, P1-3, P2-11)
 
 - Branch: `feat/backend-workflow-improvements`

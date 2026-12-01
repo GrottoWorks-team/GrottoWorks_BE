@@ -61,7 +61,7 @@ public sealed class StocktakeTests
             new SubmitStocktakeCommandHandler(context, _stocktakes, _catalog, _unitOfWork),
             new ApproveStocktakeCommandHandler(context, _inventory, _parishInventory, _areaLock, _parishLock, reader, shortages,
                 _catalog, _events, user, _unitOfWork),
-            new RejectStocktakeCommandHandler(context, _stocktakes, _catalog, user, _unitOfWork),
+            new RejectStocktakeCommandHandler(context, _stocktakes, _catalog, _events, user, _unitOfWork),
             new GetStocktakeQueryHandler(_scopes, _stocktakes, _catalog, user));
     }
 

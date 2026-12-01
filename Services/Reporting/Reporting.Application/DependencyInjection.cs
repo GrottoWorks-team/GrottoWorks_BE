@@ -47,6 +47,12 @@ public static class DependencyInjection
         services.AddScoped<PublishFinanceStatementCommandHandler>();
         services.AddScoped<GetPublishedFinanceStatementQueryHandler>();
 
+        // P1-5 fund ledger (so quy thu/chi)
+        services.AddScoped<RecordFundTransactionCommandHandler>();
+        services.AddScoped<VoidFundTransactionCommandHandler>();
+        services.AddScoped<ListFundLedgerQueryHandler>();
+        services.AddScoped<GetFundLedgerSummaryQueryHandler>();
+
         return services;
     }
 }

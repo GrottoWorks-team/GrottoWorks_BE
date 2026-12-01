@@ -213,6 +213,18 @@ public sealed class ConfirmParishReturnCommandHandler(
         }
 
         var source = await scopes.GetAsync(parishReturn.SourceWorkAreaId, cancellationToken);
+
+        // P2-8: MO đã gửi phiếu trả biết kho tổng đã nhận (hàng usable mới vào kho).
+        await publisher.PublishAsync(
+            ParishReturnDecided.EventType,
+            ParishReturnDecided.Version,
+            new ParishReturnDecided(parishReturn.ParishReturnId, parishReturn.ParishId, parishReturn.SeasonId,
+                parishReturn.SourceWorkAreaId, parishReturn.IssuedByUserId, currentUser.UserId,
+                ParishReturnDecided.Received, command.Note, now),
+            "parish_return",
+            parishReturn.ParishReturnId,
+            cancellationToken: cancellationToken);
+
         return ParishReturnDto.From(parishReturn, materials, source?.Name);
     }
 
@@ -230,6 +242,7 @@ public sealed class CancelParishReturnCommandHandler(
     IWorkAreaScopeStore scopes,
     IMaterialCatalogStore catalog,
     IParishReturnStore store,
+    IIntegrationEventPublisher publisher,
     ICurrentUser currentUser)
 {
     public Task<ParishReturnDto> HandleAsync(CancelParishReturnCommand command, CancellationToken cancellationToken = default) =>
@@ -297,6 +310,18 @@ public sealed class CancelParishReturnCommandHandler(
         var materials = (await catalog.GetMaterialsAsync(
                 parishReturn.Items.Select(item => item.MaterialId).Distinct().ToList(), cancellationToken))
             .ToDictionary(material => material.MaterialId);
+
+        // P2-8: giáo xứ huỷ phiếu trả → MO của khu biết hàng quay lại khu (không vào kho tổng).
+        await publisher.PublishAsync(
+            ParishReturnDecided.EventType,
+            ParishReturnDecided.Version,
+            new ParishReturnDecided(parishReturn.ParishReturnId, parishReturn.ParishId, parishReturn.SeasonId,
+                parishReturn.SourceWorkAreaId, parishReturn.IssuedByUserId, currentUser.UserId,
+                ParishReturnDecided.Cancelled, parishReturn.CancelReason, now),
+            "parish_return",
+            parishReturn.ParishReturnId,
+            cancellationToken: cancellationToken);
+
         return ParishReturnDto.From(parishReturn, materials, scope.Name);
     }
 }

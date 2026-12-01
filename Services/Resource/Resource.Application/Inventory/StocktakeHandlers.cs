@@ -237,6 +237,7 @@ public sealed class RejectStocktakeCommandHandler(
     StocktakeContext context,
     IStocktakeStore store,
     IMaterialCatalogStore catalog,
+    IIntegrationEventPublisher publisher,
     ICurrentUser currentUser,
     IUnitOfWork unitOfWork)
 {
@@ -250,6 +251,17 @@ public sealed class RejectStocktakeCommandHandler(
         stocktake.EnsureVersion(command.Version);
         stocktake.Reject(currentUser.UserId, command.Reason, DateTimeOffset.UtcNow);
         await store.SaveChangesAsync(cancellationToken);
+
+        // P2-8: người đếm biết ngay phiếu bị từ chối (và lý do) mà không phải mở lại trang.
+        await publisher.PublishAsync(
+            StocktakeReviewed.EventType,
+            StocktakeReviewed.Version,
+            new StocktakeReviewed(stocktake.StocktakeId, stocktake.ParishId, stocktake.SeasonId, stocktake.WorkAreaId,
+                stocktake.CountedByUserId, currentUser.UserId, StocktakeReviewed.Rejected, stocktake.RejectionReason,
+                DateTimeOffset.UtcNow),
+            "stocktake",
+            stocktake.StocktakeId,
+            cancellationToken: cancellationToken);
 
         var materials = (await catalog.GetMaterialsAsync(
                 stocktake.Items.Select(item => item.MaterialId).ToList(), cancellationToken))
@@ -392,6 +404,17 @@ public sealed class ApproveStocktakeCommandHandler(
                     cancellationToken: cancellationToken);
             }
         }
+
+        // P2-8: người đếm (và giáo xứ) biết phiếu đã duyệt, tồn kho đã điều chỉnh.
+        await publisher.PublishAsync(
+            StocktakeReviewed.EventType,
+            StocktakeReviewed.Version,
+            new StocktakeReviewed(stocktake.StocktakeId, stocktake.ParishId, stocktake.SeasonId, stocktake.WorkAreaId,
+                stocktake.CountedByUserId, currentUser.UserId, StocktakeReviewed.Approved, stocktake.SelfApprovalReason,
+                DateTimeOffset.UtcNow),
+            "stocktake",
+            stocktake.StocktakeId,
+            cancellationToken: cancellationToken);
 
         return StocktakeDto.From(stocktake, materials, scope?.Name);
     }

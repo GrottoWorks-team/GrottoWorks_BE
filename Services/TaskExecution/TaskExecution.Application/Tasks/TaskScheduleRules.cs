@@ -9,10 +9,14 @@ internal static class TaskScheduleRules
         DateTimeOffset? startAt,
         DateTimeOffset? deadline,
         WorkAreaScope workArea,
-        SeasonScope season)
+        SeasonScope season,
+        bool allowAfterEnd = false)
     {
         EnsureDateInsideSeason(startAt, season);
-        EnsureDateInsideSeason(deadline, season);
+        if (!allowAfterEnd)
+        {
+            EnsureDateInsideSeason(deadline, season);
+        }
 
         if (startAt.HasValue && workArea.StartDate.HasValue &&
             DateOnly.FromDateTime(startAt.Value.UtcDateTime) < workArea.StartDate.Value)
@@ -22,7 +26,7 @@ internal static class TaskScheduleRules
                 "Task start time is before the work area starts.");
         }
 
-        if (deadline.HasValue && workArea.Deadline.HasValue &&
+        if (!allowAfterEnd && deadline.HasValue && workArea.Deadline.HasValue &&
             DateOnly.FromDateTime(deadline.Value.UtcDateTime) > workArea.Deadline.Value)
         {
             throw DomainRuleException.Validation(

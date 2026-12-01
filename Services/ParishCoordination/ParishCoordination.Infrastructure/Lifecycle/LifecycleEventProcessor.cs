@@ -19,7 +19,7 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         if (message.SchemaVersion != 1 || message.TaskId == Guid.Empty || message.SourceVersion < 1 ||
             message.Season is null || message.WorkArea is null || message.WorkAreaId != message.WorkArea.WorkAreaId ||
             message.WorkArea.SeasonId != message.Season.SeasonId || message.WorkArea.ParishId != message.Season.ParishId ||
-            message.TaskType is not ("WORK" or "PURCHASE" or "CORRECTIVE"))
+            message.TaskType is not ("WORK" or "PURCHASE" or "CORRECTIVE" or "DISMANTLE"))
             throw new FormatException("Invalid Task scope snapshot.");
         ValidateStatus(message.Status);
         return ReceiveAsync(NewInbox(message.EventId, message.WorkAreaId, message.Season.SeasonId,
@@ -189,7 +189,10 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         if (season is null || season.Status is not (SeasonStatus.Active or SeasonStatus.Ready)) return;
         var persisted = await db.Set<LifecycleTaskProjection>().Where(x => x.WorkAreaId == areaId).ToListAsync(cancellationToken);
         var tasks = persisted.Concat(db.Set<LifecycleTaskProjection>().Local.Where(x => x.WorkAreaId == areaId))
-            .DistinctBy(x => x.TaskId).ToList();
+            .DistinctBy(x => x.TaskId)
+            // End-of-season dismantling/clean-up is not a completion condition of the work area.
+            .Where(x => !string.Equals(x.TaskType, "DISMANTLE", StringComparison.OrdinalIgnoreCase))
+            .ToList();
         var eligible = tasks.LongCount(x => x.Status != "CANCELLED");
         var completed = tasks.LongCount(x => x.Status == "COMPLETED");
         var started = tasks.Any(x => x.Status is "IN_PROGRESS" or "SUBMITTED" or "REVISION_REQUIRED" or "COMPLETED");

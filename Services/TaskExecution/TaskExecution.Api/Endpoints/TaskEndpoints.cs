@@ -160,7 +160,8 @@ public static class TaskEndpoints
                 request.EstimatedMinutes!.Value,
                 request.RequiredVolunteers,
                 request.StartAt,
-                request.Deadline!.Value),
+                request.Deadline!.Value,
+                request.TaskType ?? TaskType.Work),
             cancellationToken);
 
         httpContext.Response.Headers.ETag = $"\"{task.Version}\"";

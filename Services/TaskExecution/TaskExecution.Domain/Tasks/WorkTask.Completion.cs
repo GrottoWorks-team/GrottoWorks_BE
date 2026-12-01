@@ -6,7 +6,8 @@ public sealed partial class WorkTask
     {
         if (Version != 1 || Status != TaskStatus.Open || type == TaskType.Work ||
             (type == TaskType.Purchase && (!purchaseRequestId.HasValue || purchaseRequestId == Guid.Empty)) ||
-            (type == TaskType.Corrective && purchaseRequestId.HasValue))
+            (type == TaskType.Corrective && purchaseRequestId.HasValue) ||
+            (type == TaskType.Dismantle && purchaseRequestId.HasValue))
             throw DomainRuleException.Validation("TASK_TYPE_INVALID", "Special type and purchase link must be valid at creation.");
         Type=type; PurchaseRequestId=purchaseRequestId;
     }

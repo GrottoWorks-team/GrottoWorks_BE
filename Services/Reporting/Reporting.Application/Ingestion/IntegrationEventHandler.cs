@@ -182,6 +182,7 @@ public sealed class IntegrationEventHandler(IInboxStore inbox, ContributionRecor
             string.IsNullOrWhiteSpace(taskName) || volunteers.Any(id => id == Guid.Empty) ||
             !(string.Equals(taskType, "WORK", StringComparison.OrdinalIgnoreCase) ||
               string.Equals(taskType, "CORRECTIVE", StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(taskType, "DISMANTLE", StringComparison.OrdinalIgnoreCase) ||
               string.Equals(taskType, "PURCHASE", StringComparison.OrdinalIgnoreCase)))
         {
             throw DomainRuleException.Validation("EVENT_PAYLOAD_INVALID",

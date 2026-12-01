@@ -1,5 +1,36 @@
 # BE Changelog
 
+## 2026-12-01 (rev 12) — F-TSK-24 việc thu dọn/tháo dỡ cuối mùa (`TaskType.DISMANTLE`)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution + ParishCoordination + Resource/Readiness/Reporting (projection)
+- Files:
+  - `TaskExecution.Domain/Tasks/TaskEnums.cs`, `WorkTask.Completion.cs`
+  - `TaskExecution.Application/Tasks/CreateTaskCommand.cs`, `TaskScheduleRules.cs`
+  - `TaskExecution.Api/Requests/CreateTaskRequest.cs`, `Endpoints/TaskEndpoints.cs`
+  - `TaskExecution.Infrastructure/Tasks/WorkAreaTaskCountReader.cs`
+  - `ParishCoordination.Infrastructure/Lifecycle/LifecycleEventProcessor.cs`
+  - `Resource/Readiness/Reporting.Domain/Scope/TaskProjection.cs` (`ProjectedTaskType.Dismantle`)
+  - `Reporting.Application/Ingestion/IntegrationEventHandler.cs`
+  - `tests/TaskExecution.UnitTests/Application/CreateTaskCommandHandlerTests.cs`
+- Change:
+  - **Loại việc mới `DISMANTLE`** (tháo dỡ/thu dọn sau buổi lễ). `POST /api/v1/work-areas/{id}/tasks` nhận
+    `taskType` tuỳ chọn (`WORK` mặc định — chỉ `WORK|DISMANTLE` được tạo tay; `PURCHASE|CORRECTIVE` vẫn do hệ thống).
+  - **Lịch:** việc `DISMANTLE` được đặt hạn **sau** hạn khu/mùa (thu dọn thường diễn ra sau lễ); vẫn phải bắt đầu
+    trong mùa và sau ngày bắt đầu khu.
+  - **Không chặn “Chốt mùa”:** `LifecycleEventProcessor.ReconcileAreaAsync` bỏ qua task `DISMANTLE` khi đếm
+    eligible/completed, và `GET /internal/work-area-task-counts` cũng loại chúng → việc dọn dẹp không giữ khu ở
+    trạng thái chưa xong.
+  - **Snapshot/event:** `TaskScopeSnapshot` nhận `DISMANTLE`; `task.completion.reviewed` với loại này vẫn được
+    Reporting ghi nhận đóng góp (trước đây bị 422 `EVENT_PAYLOAD_INVALID`).
+  - Vòng đời còn lại giống việc thường (OPEN → NOT_STARTED → IN_PROGRESS → SUBMITTED → COMPLETED); vật tư dư sau
+    tháo dỡ đi qua báo cáo vật tư của task (F-RES-17) và/hoặc phiếu trả về kho tổng (F-RES-23).
+- Contract impact: **additive** — thêm giá trị enum `taskType=DISMANTLE` và field tuỳ chọn `taskType` ở create (default `WORK`).
+- Migration: Không (enum lưu dạng text, không đổi cột).
+- Tests: TaskExecution **410/410** (thêm 3: tạo việc thu dọn sau hạn khu, chặn tạo loại khác, giữ test lịch cũ);
+  ParishCoordination 334, Resource 273, Readiness 52, Reporting 83 — tất cả xanh.
+- Follow-up: FE tạo/chọn loại “Việc thu dọn cuối mùa” + nhãn danh sách; mobile hiện đúng nhãn. Chưa có checklist mẫu riêng.
+
 ## 2026-12-01 (rev 11) — F-RPT-07 công bố chi thu (quyết toán mùa)
 
 - Branch: `feat/backend-workflow-improvements`

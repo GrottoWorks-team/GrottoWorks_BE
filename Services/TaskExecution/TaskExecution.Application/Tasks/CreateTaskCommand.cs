@@ -15,7 +15,8 @@ public sealed record CreateTaskCommand(
     int EstimatedMinutes,
     int RequiredVolunteers,
     DateTimeOffset? StartAt,
-    DateTimeOffset Deadline);
+    DateTimeOffset Deadline,
+    TaskType Type = TaskType.Work);
 
 public sealed class CreateTaskCommandHandler(
     ITaskRepository tasks,
@@ -30,7 +31,16 @@ public sealed class CreateTaskCommandHandler(
             command.WorkAreaId,
             cancellationToken);
 
-        TaskScheduleRules.EnsureFitsScope(command.StartAt, command.Deadline, workArea, season);
+        if (command.Type is not (TaskType.Work or TaskType.Dismantle))
+        {
+            throw DomainRuleException.Validation(
+                "TASK_TYPE_INVALID",
+                "Only a normal task or an end-of-season dismantling task can be created here.");
+        }
+
+        // A clean-up task runs after the celebration, so its deadline may fall outside the season/area window.
+        TaskScheduleRules.EnsureFitsScope(
+            command.StartAt, command.Deadline, workArea, season, allowAfterEnd: command.Type == TaskType.Dismantle);
 
         var task = WorkTask.CreateOpen(
             Guid.NewGuid(),
@@ -45,6 +55,11 @@ public sealed class CreateTaskCommandHandler(
             command.StartAt,
             command.Deadline,
             DateTimeOffset.UtcNow);
+
+        if (command.Type == TaskType.Dismantle)
+        {
+            task.SetSpecialType(TaskType.Dismantle);
+        }
 
         tasks.Add(task);
         await tasks.SaveChangesAsync(cancellationToken);

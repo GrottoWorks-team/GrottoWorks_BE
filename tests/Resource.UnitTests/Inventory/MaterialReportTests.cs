@@ -148,6 +148,34 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
+    public async Task The_area_leader_reports_the_surplus_and_the_officer_returns_it_to_the_area_store()
+    {
+        // 02/12/2026: trưởng khu giữ vật tư dư sau khi việc xong nên được tự báo cáo; MO nghiệm thu → hàng dư về kho khu.
+        var leader = new FakeCurrentUser(_area.LeaderUserId!.Value, GrottoWorksRoles.Leader, Parish);
+
+        var report = await Submit(leader).HandleAsync(Report(cableRemaining: 12, cableDamaged: 0, cableLost: 1, bulbRemaining: 4));
+
+        report.ReportedBy.Should().Be(leader.UserId);
+        report.Status.Should().Be(MaterialReportStatus.Submitted);
+        // Chưa nghiệm thu thì kho khu chưa đổi.
+        (await new InventoryReader(_inventory, _catalog).ReadAsync([_area], _cable.MaterialId)).Single()
+            .Unallocated.Should().Be(70);
+
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
+            [new VerifiedLineInput(report.Items.Single(i => i.MaterialId == _cable.MaterialId).Id, 12, 0, 1),
+             new VerifiedLineInput(report.Items.Single(i => i.MaterialId == _bulb.MaterialId).Id, 4, 1, 0)]));
+
+        // 12 m dây + 4 bóng dư trở lại tồn của khu (TASK_RETURN), không cần chuyển về kho tổng.
+        _inventory.Ledger.Where(t => t.Type == TransactionType.TaskReturn).Sum(t => t.Quantity).Should().Be(16);
+        (await new InventoryReader(_inventory, _catalog).ReadAsync([_area], _cable.MaterialId)).Single()
+            .Unallocated.Should().Be(82);
+
+        // Trưởng khu của khu khác thì không được báo cáo việc này.
+        var otherLeader = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Leader, Parish);
+        (await Fails(() => Submit(otherLeader).HandleAsync(Report()))).Code.Should().Be("MATERIAL_REPORT_NOT_ASSIGNEE");
+    }
+
+    [Fact]
     public async Task Lines_cover_exactly_the_allocation_items_and_never_exceed_allocated()
     {
         (await Fails(() => Submit().HandleAsync(new SubmitMaterialReportCommand(_task.TaskId, [new ReportedLineInput(ItemOf(_cable), 1, 0, 0, null)], null))))

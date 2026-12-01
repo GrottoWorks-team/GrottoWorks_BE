@@ -1,5 +1,24 @@
 # BE Changelog
 
+## 2026-12-02 (rev 18) — Trưởng khu được báo cáo vật tư dư của việc đã xong
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files: `Resource.Application/Inventory/MaterialReportHandlers.cs`, `Resource.Api/Endpoints/MaterialReportEndpoints.cs`,
+  `tests/Resource.UnitTests/Inventory/MaterialReportTests.cs`
+- Change:
+  - Kiểm tra nghiệp vụ “việc xong thì ai trả vật tư dư?”: trước đây **chỉ TNV có assignment ACCEPTED** được nộp báo cáo
+    vật tư; trưởng khu (người thực tế giữ dụng cụ/vật tư dư) **không có đường nào** trả lại. Phần dư chỉ về kho **của khu**
+    (`TASK_RETURN`) khi **MO nghiệm thu** báo cáo — không tự chuyển về kho tổng.
+  - Nay `POST /api/v1/tasks/{taskId}/material-reports` cho phép thêm **LEADER của chính khu** (so `scope.LeaderUserId`),
+    vẫn giữ nguyên kiểm soát: MO nghiệm thu mới đổi tồn kho (BR-46..49), `allocated_quantity` không bị sửa (BR-51).
+    Việc `CANCELLED` giữ nguyên quy tắc cũ (assignee hoặc MO của khu).
+- Contract impact: **additive** — endpoint nhận thêm role `LEADER`; thông điệp lỗi `MATERIAL_REPORT_NOT_ASSIGNEE` mở rộng
+  (vẫn cùng mã).
+- Migration: Không.
+- Tests: Resource **282** (+1: trưởng khu báo cáo dư → MO nghiệm thu → 16 đơn vị quay lại tồn khu, trưởng khu khác bị chặn) — xanh.
+- Follow-up: FE đã có thẻ “Vật tư dư sau khi xong việc” + dialog báo cáo trong trang chi tiết việc (LEADER).
+
 ## 2026-12-01 (rev 17) — Thu dọn phải có báo cáo vật tư (P2-10) + “còn vướng gì” trước khi trả vật tư (P2-5)
 
 - Branch: `feat/backend-workflow-improvements`

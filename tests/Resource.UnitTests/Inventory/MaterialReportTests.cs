@@ -148,14 +148,27 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
-    public async Task The_area_leader_reports_the_surplus_and_the_officer_returns_it_to_the_area_store()
+    public async Task The_task_leader_reports_the_surplus_and_the_officer_returns_it_to_the_area_store()
     {
-        // 02/12/2026: trưởng khu giữ vật tư dư sau khi việc xong nên được tự báo cáo; MO nghiệm thu → hàng dư về kho khu.
-        var leader = new FakeCurrentUser(_area.LeaderUserId!.Value, GrottoWorksRoles.Leader, Parish);
+        // 02/12/2026: leader CỦA VIỆC (người lập task) giữ vật tư dư nên được báo cáo; MO nghiệm thu → hàng dư về kho khu.
+        var taskLeader = Guid.NewGuid();
+        _tasks.Creator = taskLeader;
+        var completed = _tasks.Seed(_area.WorkAreaId, ProjectedTaskStatus.Completed, _volunteer);
+        _inventory.Allocations.Clear();
+        var allocation = MaterialAllocation.Create(_area.WorkAreaId, completed.TaskId,
+            [new AllocationLineInput(_cable.MaterialId, 30), new AllocationLineInput(_bulb.MaterialId, 10)], DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow);
+        _inventory.Allocations.Add(allocation);
+        Guid ItemId(Guid materialId) => allocation.Items.Single(item => item.MaterialId == materialId).MaterialAllocationItemId;
+        var leader = new FakeCurrentUser(taskLeader, GrottoWorksRoles.Leader, Parish);
+        var reportCommand = new SubmitMaterialReportCommand(completed.TaskId,
+            [
+                new ReportedLineInput(ItemId(_cable.MaterialId), 12, 0, 1, null),
+                new ReportedLineInput(ItemId(_bulb.MaterialId), 4, 1, 0, null)
+            ], "Còn dư sau khi tháo");
 
-        var report = await Submit(leader).HandleAsync(Report(cableRemaining: 12, cableDamaged: 0, cableLost: 1, bulbRemaining: 4));
+        var report = await Submit(leader).HandleAsync(reportCommand);
 
-        report.ReportedBy.Should().Be(leader.UserId);
+        report.ReportedBy.Should().Be(taskLeader);
         report.Status.Should().Be(MaterialReportStatus.Submitted);
         // Chưa nghiệm thu thì kho khu chưa đổi.
         (await new InventoryReader(_inventory, _catalog).ReadAsync([_area], _cable.MaterialId)).Single()
@@ -170,9 +183,11 @@ public sealed class MaterialReportTests
         (await new InventoryReader(_inventory, _catalog).ReadAsync([_area], _cable.MaterialId)).Single()
             .Unallocated.Should().Be(82);
 
-        // Trưởng khu của khu khác thì không được báo cáo việc này.
-        var otherLeader = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Leader, Parish);
-        (await Fails(() => Submit(otherLeader).HandleAsync(Report()))).Code.Should().Be("MATERIAL_REPORT_NOT_ASSIGNEE");
+        // Trưởng khu (không phải leader của việc) và leader của việc khác đều không được báo cáo việc này.
+        var areaLeader = new FakeCurrentUser(_area.LeaderUserId!.Value, GrottoWorksRoles.Leader, Parish);
+        (await Fails(() => Submit(areaLeader).HandleAsync(reportCommand))).Code.Should().Be("MATERIAL_REPORT_NOT_ASSIGNEE");
+        var otherTaskLeader = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Leader, Parish);
+        (await Fails(() => Submit(otherTaskLeader).HandleAsync(reportCommand))).Code.Should().Be("MATERIAL_REPORT_NOT_ASSIGNEE");
     }
 
     [Fact]

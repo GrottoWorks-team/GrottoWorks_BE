@@ -133,8 +133,9 @@ public sealed class MaterialReportContext(
 /// F-RES-17 <c>submitTaskMaterialReport</c>: one line per allocation item of the task (BR-45). A report sent back for
 /// revision is resubmitted in place; otherwise one report per task.
 /// <list type="bullet">
-/// <item>COMPLETED task (BR-44): a VOLUNTEER with an ACCEPTED assignment on the task, or the LEADER of the work area —
-/// in a parish the leader is usually the one holding the leftover tools after the task is done (02/12/2026).</item>
+/// <item>COMPLETED task (BR-44): a VOLUNTEER with an ACCEPTED assignment on the task, or the LEADER who owns the task
+/// (<c>created_by_user_id</c> — in a parish the leader of the task holds the leftover tools once the work is done,
+/// 02/12/2026).</item>
 /// <item>CANCELLED task holding allocated materials (V-04): an assignee, or the MATERIAL OFFICER of the work area —
 /// a task cancelled before anyone accepted it has no assignee to report.</item>
 /// </list>
@@ -155,13 +156,13 @@ public sealed class SubmitMaterialReportCommandHandler(
         var (task, scope) = await context.TaskAsync(command.TaskId, cancellationToken);
         var isAssignee = currentUser.Role == GrottoWorksRoles.Volunteer && task.AssigneeUserIds.Contains(currentUser.UserId);
         var isOfficer = currentUser.Role == GrottoWorksRoles.MaterialOfficer && scope.MaterialOfficerUserId == currentUser.UserId;
-        // 02/12/2026: the work-area leader finishes the task and holds the leftover tools, so the leader may report them.
-        var isLeader = currentUser.Role == GrottoWorksRoles.Leader && scope.LeaderUserId == currentUser.UserId;
+        // 02/12/2026: leader CỦA VIỆC (người lập/phụ trách task) báo cáo vật tư dư — không phải trưởng khu.
+        var isTaskLeader = currentUser.Role == GrottoWorksRoles.Leader && task.CreatedByUserId == currentUser.UserId;
         var cancelled = task.Status == ProjectedTaskStatus.Cancelled;
-        if (!isAssignee && !isLeader && !(cancelled && isOfficer))
+        if (!isAssignee && !isTaskLeader && !(cancelled && isOfficer))
         {
             throw DomainRuleException.Forbidden("MATERIAL_REPORT_NOT_ASSIGNEE",
-                "Only a volunteer assigned to the task, the leader of its work area, or the material officer of a cancelled task can report its materials.");
+                "Only a volunteer assigned to the task, the leader who owns the task, or the material officer of a cancelled task can report its materials.");
         }
 
         if (task.Status != ProjectedTaskStatus.Completed && !cancelled)

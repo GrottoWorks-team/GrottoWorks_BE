@@ -2132,6 +2132,10 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("uuid[]")
                         .HasColumnName("assignee_user_ids");
 
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(200)

@@ -462,11 +462,14 @@ public sealed class FakeTaskProjectionStore : Resource.Application.Scope.ITaskPr
     {
         var task = Resource.Domain.Scope.TaskProjection.FromSnapshot(
             new Resource.Domain.Scope.TaskSnapshot(Guid.NewGuid(), workAreaId, "Treo đèn", Resource.Domain.Scope.ProjectedTaskType.Work,
-                status, null, assignees, 1),
+                status, null, assignees, 1, Creator),
             DateTimeOffset.UtcNow);
         Tasks.Add(task);
         return task;
     }
+
+    /// <summary>02/12/2026: leader của việc (người lập task) — có quyền báo cáo vật tư dư.</summary>
+    public Guid? Creator { get; set; }
 }
 
 /// <summary>Allocations live in the inventory fake so balances see them (same unit of work).</summary>

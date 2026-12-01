@@ -32,6 +32,7 @@ public static class TaskSnapshotMapper
                 area.CommunityId, area.LeaderUserId, area.MaterialOfficerUserId, area.StartDate, area.Deadline,
                 EnumText.ToText(area.Status), area.SourceVersion),
             (materials ?? task.Materials).Where(row => row.TaskId == task.Id).OrderBy(row => row.MaterialId)
-                .Select(row => new TaskMaterialSnapshot(row.MaterialId, row.RequiredQuantity, row.Note)).ToArray(), task.Deadline);
+                .Select(row => new TaskMaterialSnapshot(row.MaterialId, row.RequiredQuantity, row.Note)).ToArray(), task.Deadline,
+            task.CreatedByUserId);
     }
 }

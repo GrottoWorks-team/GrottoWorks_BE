@@ -26,7 +26,12 @@ public sealed class ExpoPushSender(HttpClient client, ILogger<ExpoPushSender> lo
             title = message.Title,
             body = message.Body,
             sound = "default",
-            data = new { referenceType = message.ReferenceType, referenceId = message.ReferenceId }
+            data = new
+            {
+                referenceType = message.ReferenceType,
+                referenceId = message.ReferenceId,
+                notificationId = message.NotificationId
+            }
         }).ToArray();
 
         try

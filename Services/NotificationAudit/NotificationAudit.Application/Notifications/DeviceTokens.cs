@@ -6,8 +6,15 @@ namespace NotificationAudit.Application.Notifications;
 
 public sealed record RegisterDeviceCommand(string Token, string Platform);
 
-/// <summary>One push to send; <see cref="ReferenceType"/>/<see cref="ReferenceId"/> let the app deep-link.</summary>
-public sealed record PushMessage(string Token, string Title, string Body, string? ReferenceType, Guid? ReferenceId);
+/// <summary>One push to send; <see cref="ReferenceType"/>/<see cref="ReferenceId"/> let the app deep-link,
+/// <see cref="NotificationId"/> lets it mark the inbox row read on tap.</summary>
+public sealed record PushMessage(
+    string Token,
+    string Title,
+    string Body,
+    string? ReferenceType,
+    Guid? ReferenceId,
+    Guid? NotificationId = null);
 
 public interface IDeviceTokenStore
 {

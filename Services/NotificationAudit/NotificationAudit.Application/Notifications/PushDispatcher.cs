@@ -32,7 +32,7 @@ public sealed class PushDispatcher(IDeviceTokenStore tokens, IPushSender sender)
             }
 
             messages.AddRange(destinations.Select(token =>
-                new PushMessage(token, notification.Title, notification.Body, notification.ReferenceType, notification.ReferenceId)));
+                new PushMessage(token, notification.Title, notification.Body, notification.ReferenceType, notification.ReferenceId, notification.Id)));
         }
 
         if (messages.Count > 0)

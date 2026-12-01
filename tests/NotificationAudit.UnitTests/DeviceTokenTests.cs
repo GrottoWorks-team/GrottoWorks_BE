@@ -117,6 +117,8 @@ public sealed class DeviceTokenTests
 
         sender.Sent.Should().ContainSingle().Which.Token.Should().Be("phone-1");
         sender.Sent[0].Title.Should().Be("Việc mới");
+        // The app marks the inbox row read on tap, so the push must carry the notification id.
+        sender.Sent[0].NotificationId.Should().Be(notification.Id);
 
         sender.Enabled = false;
         sender.Sent.Clear();

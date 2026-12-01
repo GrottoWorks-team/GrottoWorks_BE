@@ -1,5 +1,22 @@
 # BE Changelog
 
+## 2026-12-02 (rev 21) — Push mang `notificationId` để app đánh dấu đã đọc khi chạm
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: NotificationAudit
+- Files: `NotificationAudit.Application/Notifications/DeviceTokens.cs` (`PushMessage` + `NotificationId`),
+  `NotificationAudit.Application/Notifications/PushDispatcher.cs`, `NotificationAudit.Infrastructure/Notifications/ExpoPushSender.cs`,
+  test `tests/NotificationAudit.UnitTests/DeviceTokenTests.cs`
+- Change:
+  - Payload push gửi Expo có thêm `data.notificationId` (id thông báo trong hộp thư in-app) bên cạnh
+    `referenceType/referenceId` đã có.
+  - Nhờ vậy app, khi người dùng **chạm** thông báo trên khay, gọi `POST /notifications/{id}/read` để badge/tab Thông báo
+    sạch ngay — trước đây phải mở tab Thông báo mới thấy nội dung và tự đánh dấu.
+  - `NotificationId` là tham số tuỳ chọn (`= null`) nên mọi chỗ tạo `PushMessage` cũ vẫn hợp lệ.
+- Contract impact: **additive** — chỉ thêm trường trong payload đẩy sang Expo; API công khai không đổi.
+- Migration: **Không**.
+- Tests: NotificationAudit **168** xanh (thêm assert `NotificationId` trong test dispatcher); build 0 warning.
+
 ## 2026-12-02 (rev 20) — Push tới điện thoại (P2-6, phần server)
 
 - Branch: `feat/backend-workflow-improvements`

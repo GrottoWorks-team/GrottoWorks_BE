@@ -12,6 +12,19 @@ using NotificationAudit.Contracts.Audit;
 
 namespace NotificationAudit.Api.Endpoints;
 
+/// <summary>P2-6 <c>registerNotificationDevice</c>: the phone's push token and its platform.</summary>
+public sealed class RegisterDeviceRequest
+{
+    [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "token is required.")]
+    [System.ComponentModel.DataAnnotations.StringLength(400, MinimumLength = 1)]
+    public string? Token { get; init; }
+
+    [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "platform is required.")]
+    [System.ComponentModel.DataAnnotations.StringLength(20)]
+    public string? Platform { get; init; }
+}
+
+
 public static class NotificationAuditEndpoints
 {
     public static void MapNotificationAuditEndpoints(this IEndpointRouteBuilder app)
@@ -74,6 +87,15 @@ public static class NotificationAuditEndpoints
             .Produces(204).Produces<ProblemDetails>(401).Produces<ProblemDetails>(404);
         app.MapPost("/api/v1/notifications/read-all", MarkAllNotificationsReadAsync)
             .WithName("markAllNotificationsRead").WithTags("Notifications").RequireAuthorization()
+            .Produces(204).Produces<ProblemDetails>(401);
+
+        // P2-6 (02/12/2026): đăng ký/huỷ token push của điện thoại để nhận thông báo ngay thay vì poll 60s.
+        app.MapPost("/api/v1/notifications/devices", RegisterDeviceAsync)
+            .WithName("registerNotificationDevice").WithTags("Notifications").RequireAuthorization()
+            .Accepts<RegisterDeviceRequest>("application/json")
+            .Produces(204).Produces<ProblemDetails>(400).Produces<ProblemDetails>(401).Produces<ProblemDetails>(422);
+        app.MapDelete("/api/v1/notifications/devices/{token}", RevokeDeviceAsync)
+            .WithName("revokeNotificationDevice").WithTags("Notifications").RequireAuthorization()
             .Produces(204).Produces<ProblemDetails>(401);
 
         app.MapGet("/api/v1/users/me/notification-preferences", GetNotificationPreferencesAsync)
@@ -215,6 +237,26 @@ public static class NotificationAuditEndpoints
         CancellationToken cancellationToken)
     {
         await handler.HandleAsync(notificationId, cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> RegisterDeviceAsync(
+        RegisterDeviceRequest request,
+        NotificationAudit.Application.Notifications.RegisterDeviceCommandHandler handler,
+        CancellationToken cancellationToken)
+    {
+        await handler.HandleAsync(
+            new NotificationAudit.Application.Notifications.RegisterDeviceCommand(request.Token ?? string.Empty, request.Platform ?? string.Empty),
+            cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> RevokeDeviceAsync(
+        string token,
+        NotificationAudit.Application.Notifications.RevokeDeviceCommandHandler handler,
+        CancellationToken cancellationToken)
+    {
+        await handler.HandleAsync(token, cancellationToken);
         return Results.NoContent();
     }
 

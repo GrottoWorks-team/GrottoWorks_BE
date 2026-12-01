@@ -29,6 +29,9 @@ public static class DependencyInjection
         services.AddScoped<GetResourceHistoryHandler>();
         services.AddScoped<IntegrationEventIngestionHandler>();
         services.AddScoped<ReplayNotificationContextHandler>();
+        // P2-6: đăng ký/huỷ token push của điện thoại.
+        services.AddScoped<RegisterDeviceCommandHandler>();
+        services.AddScoped<RevokeDeviceCommandHandler>();
         return services;
     }
 }

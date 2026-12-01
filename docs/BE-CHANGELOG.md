@@ -1,5 +1,31 @@
 # BE Changelog
 
+## 2026-12-02 (rev 20) — Push tới điện thoại (P2-6, phần server)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: NotificationAudit
+- Files: `NotificationAudit.Domain/Notifications/DeviceToken.cs` (mới),
+  `NotificationAudit.Application/Notifications/DeviceTokens.cs` (mới), `PushDispatcher.cs` (mới), `DependencyInjection.cs`,
+  `NotificationAudit.Infrastructure/Notifications/DeviceTokenStore.cs` (mới), `DeviceTokenConfiguration.cs` (mới),
+  `ExpoPushSender.cs` (mới), `Infrastructure/Events/NotificationEventStore.cs`, `Infrastructure/DependencyInjection.cs`,
+  `Data/NotificationAuditDbContext.cs`, `NotificationAudit.Api/Endpoints/NotificationAuditEndpoints.cs`,
+  migration `P2-06_DeviceToken`, tests `DeviceTokenTests.cs`
+- Change:
+  - **Bảng `device_token`**: mỗi điện thoại đăng ký một token (platform IOS/ANDROID/WEB); đăng ký lại chỉ làm mới token
+    (kể cả đổi tài khoản trên cùng máy), đăng xuất thì **revoke** (giữ dòng để kiểm tra lịch sử). Token duy nhất toàn hệ thống.
+  - **API:** `POST /api/v1/notifications/devices` (đăng ký) và `DELETE /api/v1/notifications/devices/{token}` (huỷ) —
+    chỉ chủ token huỷ được, token lạ là no-op.
+  - **Gửi push:** sau khi thông báo trong app được ghi và commit, `PushDispatcher` gửi push tới các token **đang hoạt động**
+    của người nhận qua **Expo Push API** (`IPushSender`; bật bằng `Push:Enabled=true`, mặc định tắt → dùng `DisabledPushSender`).
+    Push là best effort: lỗi mạng/thiết bị **không** làm hỏng ingestion, không retry để tránh gửi trùng.
+  - Nhờ vậy app không phải poll mỗi 60s; hộp thư trong app vẫn là nguồn sự thật khi không có token/mất mạng.
+- Contract impact: **additive** — 2 endpoint mới, 1 bảng mới; thêm mã lỗi `DEVICE_TOKEN_INVALID`, `AUTH_REQUIRED`.
+- Migration: **Có 1** — `P2-06_DeviceToken` (NotificationAudit).
+- Tests: NotificationAudit **168** (+4: đăng ký/refresh, platform lạ + người chưa đăng nhập bị chặn, revoke đúng chủ,
+  dispatcher chỉ gửi token active và im lặng khi tắt push) — xanh; full BE 1532 xanh; build 0 warning.
+- Follow-up (còn lại của P2-6, phía app): mobile gọi `POST /notifications/devices` sau khi đăng nhập (Expo
+  `getExpoPushTokenAsync`), gọi `DELETE` khi đăng xuất, và **hàng đợi offline** cho báo cáo tiến độ/ảnh khi sóng yếu.
+
 ## 2026-12-02 (rev 19) — Sửa quyền: **leader của task** (không phải trưởng khu) báo cáo vật tư dư
 
 - Branch: `feat/backend-workflow-improvements`

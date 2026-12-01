@@ -9,6 +9,7 @@ public static class ResourceEndpoints
         app.MapInternalScopeEndpoints();
         app.MapInternalMaterialEndpoints();
         app.MapInternalPurchaseEndpoints();
+        app.MapInternalFinanceEndpoints();
         app.MapInternalSupportReconciliationEndpoints();
         app.MapRequirementEndpoints();
         app.MapInventoryEndpoints();

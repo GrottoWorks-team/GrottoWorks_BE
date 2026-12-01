@@ -34,15 +34,20 @@ public sealed class SelfPurchaseStore(ResourceDbContext dbContext) : ISelfPurcha
             .ToListAsync(cancellationToken);
     }
 
-    public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            return dbContext.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.IsUniqueViolation(MaterialTransactionConfiguration.ReferenceIndex))
         {
             throw new DomainRuleException("SELF_PURCHASE_ALREADY_POSTED", "This receipt line was already posted to stock.");
         }
     }
+
+    public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>
+        dbContext.SelfPurchaseReceipts
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId)
+            .SumAsync(receipt => receipt.TotalCost, cancellationToken);
 }

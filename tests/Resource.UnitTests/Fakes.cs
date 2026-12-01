@@ -690,6 +690,11 @@ public sealed class FakeParishPurchaseStore : Resource.Application.Inventory.IPa
             .Take(limit)
             .ToList());
 
+    public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Receipts
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId)
+            .Sum(receipt => receipt.TotalCost));
+
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         SaveChangesCount++;
@@ -714,6 +719,11 @@ public sealed class FakeSelfPurchaseStore : Resource.Application.Inventory.ISelf
             .OrderByDescending(r => r.CreatedAt)
             .Take(limit)
             .ToList());
+
+    public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Receipts
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId)
+            .Sum(receipt => receipt.TotalCost));
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {

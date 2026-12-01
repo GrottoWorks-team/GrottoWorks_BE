@@ -98,6 +98,9 @@ public static class DependencyInjection
         services.AddScoped<ListParishReturnsQueryHandler>();
         services.AddScoped<GetParishReturnQueryHandler>();
 
+        // Internal totals for the Reporting finance statement (F-RPT-07)
+        services.AddScoped<InternalFinanceQueries>();
+
         // F-RES-17 task material reports
         services.AddScoped<MaterialReportContext>();
         services.AddScoped<SubmitMaterialReportCommandHandler>();

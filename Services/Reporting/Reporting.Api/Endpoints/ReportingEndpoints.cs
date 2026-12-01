@@ -11,6 +11,7 @@ public static class ReportingEndpoints
         app.MapRecognitionEndpoints();
         app.MapReportEndpoints();
         app.MapExportEndpoints();
+        app.MapFinanceStatementEndpoints();
         return app;
     }
 }

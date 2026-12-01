@@ -1,5 +1,48 @@
 # BE Changelog
 
+## 2026-12-01 (rev 11) — F-RPT-07 công bố chi thu (quyết toán mùa)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: **Reporting** + **Resource**
+- Files:
+  - Reporting.Domain/Finance/SeasonFinanceStatement.cs (mới)
+  - Reporting.Application/Finance/FinanceStatementContracts.cs, FinanceStatementHandlers.cs (mới),
+    Reporting.Application/DependencyInjection.cs
+  - Reporting.Infrastructure/Finance/FinanceStatementStore.cs (mới),
+    Resource/ResourceFinanceTotalsClient.cs, Resource/UnavailableFinanceTotalsClient.cs (mới),
+    Data/Configurations/SeasonFinanceStatementConfiguration.cs (mới), Data/ReportingDbContext.cs, DependencyInjection.cs
+  - Reporting.Api/Requests/FinanceStatementRequests.cs, Endpoints/FinanceStatementEndpoints.cs (mới),
+    Endpoints/ReportingEndpoints.cs, appsettings.json (`ResourceClient:BaseAddress` = 6103)
+  - Reporting.Infrastructure/Data/Migrations/*_F-RPT-07_SeasonFinanceStatement*.cs (+ snapshot)
+  - Resource: `InternalFinanceQueries.cs`, `InternalFinanceEndpoints.cs` (mới),
+    `IParishPurchaseStore/ISelfPurchaseStore` + store (thêm `TotalCostAsync`),
+    `ResourceEndpoints.cs`, `Resource.Application/DependencyInjection.cs`
+  - tests/Reporting.UnitTests/FinanceStatementTests.cs (mới, 7 test), Fakes.cs, tests/Resource.UnitTests/Fakes.cs
+  - docker-compose.override.yml: `reporting.api` thêm `ResourceClient__BaseAddress=http://resource.api:8080/`
+- Change:
+  - **Bảng `season_finance_statement`** (Reporting): một bản quyết toán/(parish, season): `money_in`, `purchase_cost`,
+    `self_purchase_cost`, `parish_purchase_cost`, `net_amount`, `lines` (jsonb), `status` `DRAFT|PUBLISHED`,
+    `published_at/by`, `xmin`. **Đã công bố là bất biến** (mọi sửa/công bố lại → 409 `FINANCE_STATEMENT_PUBLISHED`).
+  - **Số liệu:** tiền quyên góp **đã thực nhận** (`rm_donation` MONEY) + chi thực tế của đơn mua (`rm_purchase_request`)
+    + **tự mua** và **ban phụ trách mua kho tổng** lấy từ Resource qua `GET /internal/finance-totals` (API key).
+    Resource không trả được → 503 `FINANCE_SOURCE_UNAVAILABLE`, không cho chốt số sai.
+  - **Endpoint mới (Reporting):**
+    `GET /api/v1/seasons/{id}/finance-statement` (PARISH/LEADER/MO — trả bản đã lưu, hoặc **preview** `isPreview=true`),
+    `POST …/finance-statement` (PARISH — chốt số tạm, upsert draft),
+    `POST …/finance-statement/publish` (PARISH — chốt lại số hiện tại rồi công bố),
+    `GET …/finance-statement/public` (mọi role cùng giáo xứ — chỉ trả bản `PUBLISHED`, chưa có → 404).
+  - **Endpoint nội bộ (Resource):** `GET /internal/finance-totals?parishId=&seasonId=` →
+    `{ selfPurchaseTotal, parishPurchaseTotal }`, chỉ dùng `X-Internal-Api-Key`.
+- Contract impact: **additive** — 4 operation mới ở Reporting + 1 internal ở Resource; không đổi shape cũ.
+- Migration: **Có** (Reporting) — `F-RPT-07_SeasonFinanceStatement`, có `Down()`.
+- Tests: Reporting **83/83** (thêm 7: preview, publish freeze + public, bất biến sau công bố, draft cập nhật,
+  503 khi thiếu số liệu Resource, chưa công bố thì public 404, chỉ PARISH công bố); Resource **273/273**.
+- Follow-up:
+  - FE web: thẻ "Quyết toán chi thu mùa" trong `/community/finance` (chốt số + công bố) và trang chỉ đọc
+    `/leader/finance`, `/material-officer/finance` (cùng đợt).
+  - Báo cáo `reports/*` + export **chưa** có loại FINANCE (bản công bố đọc qua endpoint riêng); nếu cần xuất PDF/XLSX
+    của bản công bố thì thêm `FINANCE` vào `ReportType` (dùng lại `lines`).
+
 ## 2026-12-01 (rev 10) — F-RES-23 thu hồi vật tư chưa dùng từ khu về kho tổng
 
 - Branch: `feat/backend-workflow-improvements`

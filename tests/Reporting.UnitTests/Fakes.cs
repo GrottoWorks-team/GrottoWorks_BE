@@ -270,6 +270,48 @@ public sealed class FakeReadModelStore : Reporting.Application.ReadModels.IReadM
         Task.FromResult<IReadOnlyList<Reporting.Domain.Scope.TaskProjection>>(Tasks.Where(t => workAreaIds.Contains(t.WorkAreaId)).ToList());
 }
 
+/// <summary>In-memory season finance statements (F-RPT-07).</summary>
+public sealed class FakeFinanceStatementStore : Reporting.Application.Finance.IFinanceStatementStore
+{
+    public List<Reporting.Domain.Finance.SeasonFinanceStatement> Statements { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public Task<Reporting.Domain.Finance.SeasonFinanceStatement?> GetAsync(
+        Guid parishId,
+        Guid seasonId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Statements.FirstOrDefault(statement => statement.ParishId == parishId && statement.SeasonId == seasonId));
+
+    public void Add(Reporting.Domain.Finance.SeasonFinanceStatement statement) => Statements.Add(statement);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>Resource totals for the statement; <see cref="Available"/> false simulates Resource being down.</summary>
+public sealed class FakeFinanceTotalsClient(decimal selfPurchaseTotal = 0, decimal parishPurchaseTotal = 0)
+    : Reporting.Application.Finance.IResourceFinanceTotalsClient
+{
+    public bool Available { get; set; } = true;
+
+    public int Calls { get; private set; }
+
+    public Task<Reporting.Application.Finance.ResourceFinanceTotals> GetAsync(
+        Guid parishId,
+        Guid seasonId,
+        CancellationToken cancellationToken = default)
+    {
+        Calls++;
+        return Task.FromResult(Available
+            ? new Reporting.Application.Finance.ResourceFinanceTotals(true, selfPurchaseTotal, parishPurchaseTotal)
+            : new Reporting.Application.Finance.ResourceFinanceTotals(false, 0, 0));
+    }
+}
+
 public sealed class FakeReportExportStore : Reporting.Application.Exports.IReportExportStore
 {
     public List<Reporting.Domain.Exports.ReportExportJob> Jobs { get; } = [];

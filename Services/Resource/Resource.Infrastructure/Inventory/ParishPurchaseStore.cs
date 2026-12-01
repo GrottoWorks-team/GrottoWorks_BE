@@ -21,4 +21,9 @@ public sealed class ParishPurchaseStore(ResourceDbContext dbContext) : IParishPu
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) =>
         dbContext.SaveChangesAsync(cancellationToken);
+
+    public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>
+        dbContext.ParishPurchaseReceipts
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId)
+            .SumAsync(receipt => receipt.TotalCost, cancellationToken);
 }

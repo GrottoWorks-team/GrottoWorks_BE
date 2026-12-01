@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Reporting.Application.Abstractions;
 using Reporting.Application.Exports;
+using Reporting.Application.Finance;
 using Reporting.Application.Ingestion;
 using Reporting.Application.ReadModels;
 using Reporting.Application.Recognition;
@@ -12,10 +13,12 @@ using Reporting.Application.Scope;
 using Reporting.Application.Users;
 using Reporting.Infrastructure.Data;
 using Reporting.Infrastructure.Exports;
+using Reporting.Infrastructure.Finance;
 using Reporting.Infrastructure.Identity;
 using Reporting.Infrastructure.Messaging;
 using Reporting.Infrastructure.ReadModels;
 using Reporting.Infrastructure.Recognition;
+using Reporting.Infrastructure.Resource;
 using Reporting.Infrastructure.Scope;
 
 namespace Reporting.Infrastructure;
@@ -43,6 +46,29 @@ public static class DependencyInjection
         services.AddScoped<IInboxStore>(provider => provider.GetRequiredService<ContributionStore>());
         services.AddScoped<IRecognitionQueryStore>(provider => provider.GetRequiredService<ContributionStore>());
         services.AddScoped<IReadModelStore, ReadModelStore>();
+
+        // F-RPT-07 finance statement + Resource totals (self purchases and parish purchases)
+        services.AddScoped<IFinanceStatementStore, FinanceStatementStore>();
+        if (Uri.TryCreate(configuration[ResourceClientOptions.BaseAddressConfigurationKey], UriKind.Absolute, out var resource) &&
+            (resource.Scheme == Uri.UriSchemeHttp || resource.Scheme == Uri.UriSchemeHttps))
+        {
+            services.AddSingleton(new ResourceClientOptions(resource, configuration[ResourceClientOptions.InternalApiKeyConfigurationKey] ?? string.Empty));
+            services.AddHttpClient<IResourceFinanceTotalsClient, ResourceFinanceTotalsClient>(client =>
+                {
+                    client.BaseAddress = resource;
+                    client.Timeout = Timeout.InfiniteTimeSpan;
+                })
+                .AddStandardResilienceHandler(options =>
+                {
+                    options.AttemptTimeout.Timeout = TimeSpan.FromSeconds(2);
+                    options.Retry.MaxRetryAttempts = 1;
+                    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(4);
+                });
+        }
+        else
+        {
+            services.AddSingleton<IResourceFinanceTotalsClient, UnavailableFinanceTotalsClient>();
+        }
 
         // F-RPT-06 exports: jobs in report_export_job, rendered by the background worker.
         services.AddScoped<IReportExportStore, ReportExportStore>();

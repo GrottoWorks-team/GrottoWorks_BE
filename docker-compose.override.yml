@@ -181,6 +181,7 @@ services:
       - MessageBroker__Password=${RABBITMQ_DEFAULT_PASS:-grottoworks}
       - Outbox__DispatchEnabled=${OUTBOX_DISPATCH_ENABLED:-true}
       - IntegrationEvents__ConsumeEnabled=${INTEGRATION_EVENTS_ENABLED:-true}
+      - ResourceClient__BaseAddress=http://resource.api:8080/
     depends_on:
       postgres:
         condition: service_healthy

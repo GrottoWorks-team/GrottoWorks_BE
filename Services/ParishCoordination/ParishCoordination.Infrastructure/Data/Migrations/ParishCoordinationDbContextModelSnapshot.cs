@@ -106,6 +106,100 @@ namespace ParishCoordination.Infrastructure.Data.Migrations
                     b.ToTable("community", (string)null);
                 });
 
+            modelBuilder.Entity("ParishCoordination.Domain.Entities.DesignAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("design_asset_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("asset_category");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("asset_code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("GlbFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("glb_file_id");
+
+                    b.Property<string>("License")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("license");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("asset_name");
+
+                    b.Property<decimal>("RealDepthM")
+                        .HasColumnType("numeric(8,3)")
+                        .HasColumnName("real_depth_m");
+
+                    b.Property<decimal>("RealHeightM")
+                        .HasColumnType("numeric(8,3)")
+                        .HasColumnName("real_height_m");
+
+                    b.Property<decimal>("RealWidthM")
+                        .HasColumnType("numeric(8,3)")
+                        .HasColumnName("real_width_m");
+
+                    b.Property<string>("SourceUrl")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("source_url");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("asset_status");
+
+                    b.Property<Guid?>("ThumbnailFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("thumbnail_file_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_design_asset_code");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_design_asset_status");
+
+                    b.ToTable("design_asset", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_design_asset_dimensions", "real_width_m > 0 AND real_height_m > 0 AND real_depth_m > 0");
+                        });
+                });
+
             modelBuilder.Entity("ParishCoordination.Domain.Entities.Parish", b =>
                 {
                     b.Property<Guid>("Id")

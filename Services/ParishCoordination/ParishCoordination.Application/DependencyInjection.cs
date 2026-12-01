@@ -59,6 +59,10 @@ public static class DependencyInjection
         services.AddScoped<ParishCoordination.Application.WorkAreas.Scenes.SaveWorkAreaSceneCommandHandler>();
         services.AddScoped<ParishCoordination.Application.WorkAreas.Scenes.ListSceneVersionsQueryHandler>();
         services.AddScoped<ParishCoordination.Application.WorkAreas.Scenes.GetSceneVersionQueryHandler>();
+        services.AddScoped<ParishCoordination.Application.DesignAssets.ListDesignAssetsQueryHandler>();
+        services.AddScoped<ParishCoordination.Application.DesignAssets.CreateDesignAssetCommandHandler>();
+        services.AddScoped<ParishCoordination.Application.DesignAssets.UpdateDesignAssetCommandHandler>();
+        services.AddScoped<ParishCoordination.Application.DesignAssets.PublishDesignAssetCommandHandler>();
         services.AddScoped<CreateSeasonCommandHandler>();
         services.AddScoped<CloneSeasonCommandHandler>();
         services.AddScoped<ActivateSeasonCommandHandler>();

@@ -1,5 +1,37 @@
 # BE Changelog
 
+## 2026-12-02 (rev 24) — Catalog mẫu model 3D (`.glb`) do ADMIN quản lý (3D giai đoạn C)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ParishCoordination (+ ApiGateway route)
+- Files: `Domain/Entities/DesignAsset.cs` (mới), `Application/DesignAssets/DesignAssets.cs` (mới),
+  `Infrastructure/Data/Configurations/DesignAssetConfiguration.cs` (mới),
+  `Infrastructure/Repositories/DesignAssetRepository.cs` (mới), `Api/Endpoints/DesignAssetEndpoints.cs` (mới),
+  `Data/ParishCoordinationDbContext.cs`, `Api/Program.cs`, `*/DependencyInjection.cs`,
+  `ApiGateway/YarpApiGateway/appsettings.json`, migration `P2-15_DesignAssetCatalog`, tests `DesignAssetTests.cs`
+- Change:
+  - **Bảng `design_asset`**: `asset_code` (duy nhất, ổn định — chính là `assetId` trong scene), `asset_name`,
+    `asset_category`, `glb_file_id`, `thumbnail_file_id`, kích thước thật (`numeric(8,3)`, 1 unit = 1 m),
+    `anchor = BASE_CENTER`, `license`, `source_url`, `asset_status` (DRAFT/PUBLISHED/DEPRECATED), `version`.
+    File `.glb`/thumbnail dùng file service với `purpose = DesignAsset`; DB **không** lưu blob.
+  - **API:** `GET /api/v1/design-assets?status=&category=` (mọi vai trò; **mặc định chỉ PUBLISHED** — ADMIN thấy tất cả),
+    `POST /api/v1/design-assets` (ADMIN, tạo DRAFT), `PATCH /api/v1/design-assets/{id}` (ADMIN, chỉ khi DRAFT),
+    `POST /api/v1/design-assets/{id}/publish`, `POST /api/v1/design-assets/{id}/deprecate` (ADMIN).
+  - **Bất biến khi đã PUBLISHED:** sửa nội dung mẫu đã phát hành → 422 `DESIGN_ASSET_IMMUTABLE` (phải tạo mẫu mới với
+    `code` khác) — bản thiết kế đã duyệt không bị đổi nội dung sau lưng. `DEPRECATED` ngừng cho chọn mới, scene cũ vẫn mở.
+  - Kiểm dữ liệu: `code` 2–50 ký tự `a-z0-9-` bắt đầu bằng chữ/số, tên ≤120, danh mục ≤60, mỗi chiều ∈ (0, 500] m,
+    trùng code → 409 `DESIGN_ASSET_CODE_EXISTS`, sai định dạng → 422 với mã lỗi cụ thể.
+  - Gateway: route `/api/v1/design-assets/{**catch-all}` → cluster `parish`.
+- Contract impact: **additive** — 5 endpoint mới, 1 bảng mới; quyền ghi chỉ ADMIN.
+- Migration: **Có 1** — `P2-15_DesignAssetCatalog` (ParishCoordination).
+- Tests: ParishCoordination **357** (+7: ADMIN tạo DRAFT, chặn non-admin create/publish, mã trùng 409, mẫu đã phát hành
+  bất biến + deprecate được, user thường chỉ thấy PUBLISHED, mã sai → 422) — xanh.
+- Kiểm thử thật trên stack Docker: leader tạo → **403**; ADMIN tạo → **201 DRAFT**; trùng mã → **409**; leader list trước
+  khi phát hành → rỗng; publish → **PUBLISHED**, leader thấy; PATCH mẫu đã phát hành → **422**; deprecate → **DEPRECATED**.
+  Dữ liệu thử đã xoá.
+- FE (cùng ngày): `fetchCatalogAssets` đọc catalog PUBLISHED rồi lấy presigned URL → trình dựng dùng `.glb` thật;
+  trang `/parish/templates` (`TemplateAdminPage`) để ADMIN tải `.glb` + thumbnail, tạo mẫu, phát hành/ngừng dùng.
+
 ## 2026-12-02 (rev 23) — Lưu bản thiết kế 3D trên server + trường "hướng dẫn làm" của nhiệm vụ
 
 - Branch: `feat/backend-workflow-improvements`

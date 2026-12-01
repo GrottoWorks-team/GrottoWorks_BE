@@ -1,5 +1,53 @@
 # BE Changelog
 
+## 2026-12-02 (rev 23) — Lưu bản thiết kế 3D trên server + trường "hướng dẫn làm" của nhiệm vụ
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: ParishCoordination (design scene), TaskExecution (work instructions), ApiGateway
+- Files:
+  - ParishCoordination: `Domain/Entities/WorkAreaScene.cs` (mới), `Domain/Entities/SceneVersion.cs` (mới),
+    `Application/WorkAreas/Scenes/*` (mới: DTO, quy tắc kiểm tài liệu, repository interface, 4 handler),
+    `Infrastructure/Data/Configurations/WorkAreaSceneConfiguration.cs` (mới),
+    `Infrastructure/Repositories/WorkAreaSceneRepository.cs` (mới), `Data/ParishCoordinationDbContext.cs`,
+    `Api/Endpoints/DesignSceneEndpoints.cs` (mới), `Api/Requests/SaveSceneRequest.cs` (mới),
+    `Api/Program.cs`, `Application/DependencyInjection.cs`, `Infrastructure/DependencyInjection.cs`,
+    migration `P2-14_WorkAreaDesignScene`
+  - TaskExecution: `Domain/Tasks/WorkTask.cs`, `Application/Tasks/CreateTaskCommand.cs`, `TaskDto.cs`,
+    `UpdateTaskCommand.cs`, `Api/Requests/CreateTaskRequest.cs`, `UpdateTaskRequest.cs`, `Api/Endpoints/TaskEndpoints.cs`,
+    `Infrastructure/Data/Configurations/WorkTaskConfiguration.cs`, `Infrastructure/SystemExport/SystemExportSource.cs`,
+    migration `P2-13_TaskWorkInstructions`
+  - ApiGateway: `appsettings.json` (route `parish-scene-versions-route`)
+  - Tests: `ParishCoordination.UnitTests/DesignSceneTests.cs` (mới, 8 test), `TaskExecution.UnitTests/Domain/WorkTaskTests.cs`
+- Change:
+  - **Bản thiết kế 3D lên server (giai đoạn B).** Trước đây trình dựng 3D chỉ lưu `localStorage`: trưởng khu dựng trên một
+    máy thì máy khác và app TNV không thấy. Nay có:
+    - `GET  /api/v1/work-areas/{id}/design-scene` → scene hiện tại (`revision`, `contentHash`, layers+items) hoặc **204**;
+    - `PUT  /api/v1/work-areas/{id}/design-scene` → upsert **một transaction**: bản hiện tại + một `scene_version` bất biến
+      khi nội dung thực sự đổi; `If-Match` lệch → **409 `SCENE_REVISION_CONFLICT`** kèm `currentRevision` (không ghi đè âm thầm);
+      bấm Lưu nhiều lần với cùng nội dung (cùng `contentHash`) **không** tạo version rác;
+    - `GET  /api/v1/work-areas/{id}/design-scene/versions` và `GET /api/v1/scene-versions/{id}` → lịch sử/ảnh chụp bất biến.
+    - Bảng `work_area_scene` (PK `work_area_id`, `scene_json` **jsonb**, `revision` là concurrency token) + `scene_version`
+      (unique `work_area_id + version_no`). Không sao chép file `.glb` — scene chỉ giữ `assetId`.
+    - Kiểm phía server (không tin client): `schemaVersion` hỗ trợ, ≤100 layer, ≤5.000 item, id không trùng, `order` duy nhất,
+      `layerId` phải tồn tại, transform hữu hạn, `scale ∈ (0, 1000]`, JSON ≤2 MB → 422 với mã lỗi cụ thể.
+    - Quyền: ghi chỉ **trưởng khu của chính khu vực** (hoặc ADMIN/PARISH) — 403 `WORK_AREA_ACCESS_DENIED`; đọc cho mọi vai trò
+      **cùng giáo xứ**; mùa đã `ARCHIVED` → 409.
+    - Gateway: thêm route `/api/v1/scene-versions/{**catch-all}` → cluster `parish` (work-areas đã có catch-all sẵn).
+  - **Trường `work_instructions` (hướng dẫn làm) của nhiệm vụ.** Tách khỏi `completion_criteria` (điều kiện nghiệm thu):
+    nhiệm vụ sinh ra từ một lớp thiết kế 3D mang theo hướng dẫn thi công của lớp đó. Có trong `POST /work-areas/{id}/tasks`,
+    `PATCH /tasks/{id}`, `TaskDto.workInstructions` (tối đa 4000 ký tự, mã lỗi `TASK_WORK_INSTRUCTIONS_INVALID`), và được
+    thêm vào allowlist export hệ thống.
+- Contract impact: **additive** — 4 endpoint mới, 2 bảng mới, 1 trường mới trong `TaskDto`/create/update request. Không đổi
+  route/payload cũ.
+- Migration: **Có 2** — `P2-14_WorkAreaDesignScene` (ParishCoordination), `P2-13_TaskWorkInstructions` (TaskExecution).
+- Tests: ParishCoordination **350** (+8: lưu lần đầu, lưu trùng nội dung, tăng revision, 409 khi If-Match cũ, chặn leader khu
+  khác, 3 kiểu tài liệu sai → 422), TaskExecution **418** (+2: giữ hướng dẫn tách khỏi tiêu chí, PATCH chỉ đổi khi được gửi)
+  — xanh; full solution build 0 warning.
+- Kiểm thử thật trên stack Docker: 204 → PUT (ETag `"1"`) → PUT trùng (không tạo version) → PUT đổi (ETag `"2"`) → PUT với
+  `If-Match: "1"` → **409**, lịch sử 2 version, snapshot 200, tài liệu sai → **422**; tạo task + PATCH + GET đều trả
+  `workInstructions` đúng. Dữ liệu thử đã xoá.
+- Việc cần làm thêm (không chặn dùng): thumbnail/render khi Lưu (spec B6), catalog `.glb` do ADMIN quản lý (giai đoạn C).
+
 ## 2026-12-02 (rev 22) — Sửa lỗi bật push làm service không khởi động được
 
 - Branch: `feat/backend-workflow-improvements`

@@ -38,6 +38,7 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
         builder.Property(task => task.Name).HasColumnName("task_name").HasMaxLength(160).IsRequired();
         builder.Property(task => task.Description).HasColumnName("task_description").HasMaxLength(2000);
         builder.Property(task => task.CompletionCriteria).HasColumnName("completion_criteria").HasMaxLength(4000);
+        builder.Property(task => task.WorkInstructions).HasColumnName("work_instructions").HasMaxLength(4000);
         builder.Property(task => task.Priority).HasColumnName("task_priority")
             .HasConversion(EnumText.Converter<TaskPriority>()).HasMaxLength(30).IsRequired();
         builder.Property(task => task.EstimatedMinutes).HasColumnName("estimated_minutes").IsRequired();

@@ -55,6 +55,10 @@ public static class DependencyInjection
         services.AddScoped<AssignMaterialOfficerCommandHandler>();
         services.AddScoped<UpdateWorkAreaCommandHandler>();
         services.AddScoped<ConfirmNoWorkCommandHandler>();
+        services.AddScoped<ParishCoordination.Application.WorkAreas.Scenes.GetWorkAreaSceneQueryHandler>();
+        services.AddScoped<ParishCoordination.Application.WorkAreas.Scenes.SaveWorkAreaSceneCommandHandler>();
+        services.AddScoped<ParishCoordination.Application.WorkAreas.Scenes.ListSceneVersionsQueryHandler>();
+        services.AddScoped<ParishCoordination.Application.WorkAreas.Scenes.GetSceneVersionQueryHandler>();
         services.AddScoped<CreateSeasonCommandHandler>();
         services.AddScoped<CloneSeasonCommandHandler>();
         services.AddScoped<ActivateSeasonCommandHandler>();

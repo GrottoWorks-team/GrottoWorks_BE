@@ -161,7 +161,8 @@ public static class TaskEndpoints
                 request.RequiredVolunteers,
                 request.StartAt,
                 request.Deadline!.Value,
-                request.TaskType ?? TaskType.Work),
+                request.TaskType ?? TaskType.Work,
+                request.WorkInstructions),
             cancellationToken);
 
         httpContext.Response.Headers.ETag = $"\"{task.Version}\"";
@@ -201,7 +202,8 @@ public static class TaskEndpoints
                 request.RequiredVolunteers,
                 request.StartAt,
                 request.Deadline,
-                expectedVersion),
+                expectedVersion,
+                request.WorkInstructions),
             cancellationToken);
 
         httpContext.Response.Headers.ETag = $"\"{task.Version}\"";

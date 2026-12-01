@@ -1288,6 +1288,11 @@ namespace TaskExecution.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("work_area_id");
 
+                    b.Property<string>("WorkInstructions")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("work_instructions");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PurchaseRequestId")

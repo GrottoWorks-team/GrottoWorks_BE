@@ -96,6 +96,7 @@ app.MapParishEndpoints();
 app.MapCommunityEndpoints();
 app.MapSeasonEndpoints();
 app.MapWorkAreaEndpoints();
+app.MapDesignSceneEndpoints();
 app.MapWorkAreaCategoryEndpoints();
 app.MapInternalNotificationAudienceEndpoints();
 app.MapGrottoWorksHealthEndpoints();

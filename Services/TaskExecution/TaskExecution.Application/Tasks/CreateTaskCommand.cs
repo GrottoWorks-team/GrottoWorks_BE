@@ -16,7 +16,8 @@ public sealed record CreateTaskCommand(
     int RequiredVolunteers,
     DateTimeOffset? StartAt,
     DateTimeOffset Deadline,
-    TaskType Type = TaskType.Work);
+    TaskType Type = TaskType.Work,
+    string? WorkInstructions = null);
 
 public sealed class CreateTaskCommandHandler(
     ITaskRepository tasks,
@@ -54,7 +55,8 @@ public sealed class CreateTaskCommandHandler(
             command.RequiredVolunteers,
             command.StartAt,
             command.Deadline,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            command.WorkInstructions);
 
         if (command.Type == TaskType.Dismantle)
         {

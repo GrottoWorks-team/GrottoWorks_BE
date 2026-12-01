@@ -25,6 +25,34 @@ public sealed class WorkTaskTests
         task.StartAt!.Value.Offset.Should().Be(TimeSpan.Zero);
     }
 
+    [Fact]
+    public void Create_open_keeps_work_instructions_separate_from_completion_criteria()
+    {
+        // 02/12/2026: nhiệm vụ sinh từ lớp 3D mang hướng dẫn làm; điều kiện nghiệm thu vẫn là trường riêng.
+        var task = WorkTask.CreateOpen(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Lắp khung", null,
+            "Khung đứng vững, đủ ốc", TaskPriority.Medium, 120, 2, null, ValidDeadline(), DateTimeOffset.UtcNow,
+            "  1. Dựng 4 cột\n2. Bắt xà ngang  ");
+
+        task.WorkInstructions.Should().Be("1. Dựng 4 cột\n2. Bắt xà ngang");
+        task.CompletionCriteria.Should().Be("Khung đứng vững, đủ ốc");
+    }
+
+    [Fact]
+    public void Update_planning_replaces_work_instructions_only_when_provided()
+    {
+        var task = WorkTask.CreateOpen(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Lắp khung", null, null,
+            TaskPriority.Medium, 120, 2, null, ValidDeadline(), DateTimeOffset.UtcNow, "Bước 1");
+
+        task.UpdatePlanning(null, null, null, null, null, null, null, null, null, DateTimeOffset.UtcNow);
+        task.WorkInstructions.Should().Be("Bước 1");
+
+        task.UpdatePlanning(null, null, null, null, null, null, null, null, null, DateTimeOffset.UtcNow, "Bước 2");
+        task.WorkInstructions.Should().Be("Bước 2");
+        task.Version.Should().Be(3);
+    }
+
     [Theory]
     [InlineData("", 1, 60)]
     [InlineData("Valid", 0, 60)]

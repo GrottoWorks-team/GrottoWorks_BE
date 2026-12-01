@@ -22,6 +22,12 @@ public sealed partial class WorkTask
     public string Name { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public string? CompletionCriteria { get; private set; }
+
+    /// <summary>
+    /// 02/12/2026: hướng dẫn làm (cách làm từng bước) — khác <see cref="CompletionCriteria"/> (điều kiện nghiệm thu).
+    /// Nhiệm vụ sinh ra từ một lớp thiết kế 3D mang theo hướng dẫn thi công của lớp đó để TNV biết phải làm gì.
+    /// </summary>
+    public string? WorkInstructions { get; private set; }
     public TaskPriority Priority { get; private set; }
     public int EstimatedMinutes { get; private set; }
     public int RequiredVolunteerCount { get; private set; }
@@ -45,7 +51,8 @@ public sealed partial class WorkTask
         int requiredVolunteerCount,
         DateTimeOffset? startAt,
         DateTimeOffset deadline,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? workInstructions = null)
     {
         if (id == Guid.Empty || workAreaId == Guid.Empty || createdByUserId == Guid.Empty)
         {
@@ -70,8 +77,10 @@ public sealed partial class WorkTask
 
         var normalizedDescription = NormalizeOptional(description);
         var normalizedCriteria = NormalizeOptional(completionCriteria);
+        var normalizedInstructions = NormalizeOptional(workInstructions);
         ValidateOptionalText(normalizedDescription, 2000, "TASK_DESCRIPTION_INVALID", "Task description");
         ValidateOptionalText(normalizedCriteria, 4000, "TASK_COMPLETION_CRITERIA_INVALID", "Completion criteria");
+        ValidateOptionalText(normalizedInstructions, 4000, "TASK_WORK_INSTRUCTIONS_INVALID", "Work instructions");
 
         if (startAt.HasValue && deadline <= startAt.Value)
         {
@@ -87,6 +96,7 @@ public sealed partial class WorkTask
             Name = normalizedName,
             Description = normalizedDescription,
             CompletionCriteria = normalizedCriteria,
+            WorkInstructions = normalizedInstructions,
             Priority = priority,
             EstimatedMinutes = estimatedMinutes,
             RequiredVolunteerCount = requiredVolunteerCount,
@@ -108,7 +118,8 @@ public sealed partial class WorkTask
         DateTimeOffset? startAt,
         DateTimeOffset? deadline,
         int? expectedVersion,
-        DateTimeOffset updatedAt)
+        DateTimeOffset updatedAt,
+        string? workInstructions = null)
     {
         EnsurePlanningCanBeUpdated(expectedVersion);
 
@@ -118,6 +129,9 @@ public sealed partial class WorkTask
         var nextCriteria = completionCriteria is null
             ? CompletionCriteria
             : NormalizeOptional(completionCriteria);
+        var nextInstructions = workInstructions is null
+            ? WorkInstructions
+            : NormalizeOptional(workInstructions);
         var nextEstimate = estimatedMinutes ?? EstimatedMinutes;
         var nextStart = startAt?.ToUniversalTime() ?? StartAt;
         var nextDeadline = deadline?.ToUniversalTime() ?? Deadline;
@@ -139,6 +153,7 @@ public sealed partial class WorkTask
 
         ValidateOptionalText(nextDescription, 2000, "TASK_DESCRIPTION_INVALID", "Task description");
         ValidateOptionalText(nextCriteria, 4000, "TASK_COMPLETION_CRITERIA_INVALID", "Completion criteria");
+        ValidateOptionalText(nextInstructions, 4000, "TASK_WORK_INSTRUCTIONS_INVALID", "Work instructions");
 
         if (nextStart.HasValue && nextDeadline <= nextStart.Value)
         {
@@ -148,6 +163,7 @@ public sealed partial class WorkTask
         Name = nextName;
         Description = nextDescription;
         CompletionCriteria = nextCriteria;
+        WorkInstructions = nextInstructions;
         Priority = priority ?? Priority;
         EstimatedMinutes = nextEstimate;
         RequiredVolunteerCount = nextVolunteers;

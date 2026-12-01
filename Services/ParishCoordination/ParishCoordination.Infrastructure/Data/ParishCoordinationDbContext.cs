@@ -21,6 +21,11 @@ public sealed class ParishCoordinationDbContext(DbContextOptions<ParishCoordinat
 
     public DbSet<WorkAreaCategory> WorkAreaCategories => Set<WorkAreaCategory>();
 
+    /// <summary>02/12/2026 (3D phase B): bản thiết kế 3D đã lưu của khu vực + ảnh chụp từng lần lưu.</summary>
+    public DbSet<WorkAreaScene> WorkAreaScenes => Set<WorkAreaScene>();
+
+    public DbSet<SceneVersion> SceneVersions => Set<SceneVersion>();
+
     public DbSet<PlanningEventOutboxMessage> PlanningEventOutbox => Set<PlanningEventOutboxMessage>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess) =>

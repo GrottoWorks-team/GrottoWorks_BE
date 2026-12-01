@@ -12,4 +12,5 @@ public sealed record CreateTaskRequest(
     [property: Range(1, int.MaxValue)] int RequiredVolunteers,
     DateTimeOffset? StartAt,
     [property: Required] DateTimeOffset? Deadline,
-    TaskType? TaskType = null);
+    TaskType? TaskType = null,
+    [property: StringLength(4000)] string? WorkInstructions = null);

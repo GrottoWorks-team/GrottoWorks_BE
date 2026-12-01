@@ -163,6 +163,57 @@ namespace ParishCoordination.Infrastructure.Data.Migrations
                     b.ToTable("parish", (string)null);
                 });
 
+            modelBuilder.Entity("ParishCoordination.Domain.Entities.SceneVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scene_version_id");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("content_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("SceneJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("scene_json");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<int>("VersionNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_no");
+
+                    b.Property<Guid>("WorkAreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_area_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkAreaId", "VersionNo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_scene_version_work_area_version_no");
+
+                    b.ToTable("scene_version", (string)null);
+                });
+
             modelBuilder.Entity("ParishCoordination.Domain.Entities.Season", b =>
                 {
                     b.Property<Guid>("Id")
@@ -384,6 +435,47 @@ namespace ParishCoordination.Infrastructure.Data.Migrations
                     b.ToTable("work_area_category", (string)null);
                 });
 
+            modelBuilder.Entity("ParishCoordination.Domain.Entities.WorkAreaScene", b =>
+                {
+                    b.Property<Guid>("WorkAreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_area_id");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("content_hash");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("revision");
+
+                    b.Property<string>("SceneJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("scene_json");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.HasKey("WorkAreaId");
+
+                    b.ToTable("work_area_scene", (string)null);
+                });
+
             modelBuilder.Entity("ParishCoordination.Infrastructure.Events.PlanningEventOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -581,6 +673,16 @@ namespace ParishCoordination.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("ParishCoordination.Domain.Entities.SceneVersion", b =>
+                {
+                    b.HasOne("ParishCoordination.Domain.Entities.WorkArea", null)
+                        .WithMany()
+                        .HasForeignKey("WorkAreaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_scene_version_work_area");
+                });
+
             modelBuilder.Entity("ParishCoordination.Domain.Entities.Season", b =>
                 {
                     b.HasOne("ParishCoordination.Domain.Entities.Parish", null)
@@ -602,6 +704,16 @@ namespace ParishCoordination.Infrastructure.Data.Migrations
                         .HasForeignKey("SeasonId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ParishCoordination.Domain.Entities.WorkAreaScene", b =>
+                {
+                    b.HasOne("ParishCoordination.Domain.Entities.WorkArea", null)
+                        .WithMany()
+                        .HasForeignKey("WorkAreaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_area_scene_work_area");
                 });
 #pragma warning restore 612, 618
         }

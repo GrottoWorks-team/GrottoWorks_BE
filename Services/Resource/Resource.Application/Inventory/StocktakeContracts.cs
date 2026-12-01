@@ -34,6 +34,7 @@ public sealed record StocktakeDto(
     Guid? RejectedBy,
     DateTimeOffset? RejectedAt,
     string? RejectionReason,
+    string? SelfApprovalReason,
     string? Note,
     IReadOnlyList<StocktakeItemDto> Items,
     long Version)
@@ -57,6 +58,7 @@ public sealed record StocktakeDto(
             stocktake.RejectedByUserId,
             stocktake.RejectedAt,
             stocktake.RejectionReason,
+            stocktake.SelfApprovalReason,
             stocktake.Note,
             stocktake.Items
                 .OrderBy(item => materials.TryGetValue(item.MaterialId, out var material) ? material.Name : string.Empty,

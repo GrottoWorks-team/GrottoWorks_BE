@@ -5,6 +5,15 @@ namespace TaskExecution.Application.Tasks;
 
 internal static class TaskScheduleRules
 {
+    /// <summary>
+    /// P2-11 (01/12/2026): season and work-area dates are calendar dates in Vietnam (UTC+7). Comparing them against
+    /// <c>UtcDateTime</c> rejected or accepted tasks around midnight (e.g. 20/12 01:00 local = 19/12 18:00 UTC).
+    /// </summary>
+    private static readonly TimeSpan LocalOffset = TimeSpan.FromHours(7);
+
+    private static DateOnly LocalDate(DateTimeOffset value) =>
+        DateOnly.FromDateTime(value.ToOffset(LocalOffset).DateTime);
+
     public static void EnsureFitsScope(
         DateTimeOffset? startAt,
         DateTimeOffset? deadline,
@@ -19,7 +28,7 @@ internal static class TaskScheduleRules
         }
 
         if (startAt.HasValue && workArea.StartDate.HasValue &&
-            DateOnly.FromDateTime(startAt.Value.UtcDateTime) < workArea.StartDate.Value)
+            LocalDate(startAt.Value) < workArea.StartDate.Value)
         {
             throw DomainRuleException.Validation(
                 "TASK_DATE_OUT_OF_WORK_AREA",
@@ -27,7 +36,7 @@ internal static class TaskScheduleRules
         }
 
         if (!allowAfterEnd && deadline.HasValue && workArea.Deadline.HasValue &&
-            DateOnly.FromDateTime(deadline.Value.UtcDateTime) > workArea.Deadline.Value)
+            LocalDate(deadline.Value) > workArea.Deadline.Value)
         {
             throw DomainRuleException.Validation(
                 "TASK_DATE_OUT_OF_WORK_AREA",
@@ -42,7 +51,7 @@ internal static class TaskScheduleRules
             return;
         }
 
-        var date = DateOnly.FromDateTime(value.Value.UtcDateTime);
+        var date = LocalDate(value.Value);
         if (date < season.StartDate || date > season.EndDate)
         {
             throw DomainRuleException.Validation(

@@ -9,6 +9,7 @@ using ParishCoordination.Api.Requests;
 using ParishCoordination.Application.WorkAreas.Commands.AssignMaterialOfficer;
 using ParishCoordination.Application.WorkAreas.Commands.AssignWorkAreaCommunity;
 using ParishCoordination.Application.WorkAreas.Commands.AssignWorkAreaLeader;
+using ParishCoordination.Application.WorkAreas.Commands.ConfirmNoWork;
 using ParishCoordination.Application.WorkAreas.Commands.CreateWorkArea;
 using ParishCoordination.Application.WorkAreas.Commands.UpdateWorkArea;
 using ParishCoordination.Application.WorkAreas;
@@ -135,6 +136,95 @@ public static class WorkAreaEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        // P1-3 (01/12/2026): a work area that raises no task can still enter the readiness review.
+        app.MapPost("/api/v1/work-areas/{workAreaId}/confirm-no-work", ConfirmNoWorkAsync)
+            .WithName("confirmWorkAreaNoWork")
+            .WithTags("Parish")
+            .RequireAuthorization(policy => policy.RequireRole(
+                GrottoWorksRoles.Admin,
+                GrottoWorksRoles.Parish))
+            .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+    }
+
+    private static async Task<IResult> ConfirmNoWorkAsync(
+        Guid workAreaId,
+        [FromHeader(Name = "If-Match")] string? ifMatch,
+        HttpContext httpContext,
+        ConfirmNoWorkCommandHandler commandHandler,
+        CancellationToken cancellationToken)
+    {
+        if (!TryParseExpectedVersion(ifMatch, out var expectedVersion))
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status400BadRequest,
+                "Invalid If-Match header",
+                "If-Match must contain a positive integer version.",
+                "INVALID_IF_MATCH");
+        }
+
+        var result = await commandHandler.HandleAsync(
+            new ConfirmNoWorkCommand(workAreaId, expectedVersion),
+            cancellationToken);
+
+        if (result.Outcome == ConfirmNoWorkOutcome.WorkAreaNotFound)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status404NotFound,
+                "Work area not found",
+                $"Work area with ID '{workAreaId}' was not found.",
+                "WORK_AREA_NOT_FOUND");
+        }
+
+        if (result.Outcome == ConfirmNoWorkOutcome.SeasonNotFound)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status404NotFound,
+                "Season not found",
+                "The season that owns this work area was not found.",
+                "SEASON_NOT_FOUND");
+        }
+
+        if (result.Outcome == ConfirmNoWorkOutcome.SeasonInvalidState)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "Season cannot be changed",
+                "Completed or archived seasons are read-only.",
+                "SEASON_INVALID_STATE");
+        }
+
+        if (result.Outcome == ConfirmNoWorkOutcome.InvalidState)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "Work area cannot be confirmed",
+                "Only a planned or in-progress work area can be confirmed as having no work.",
+                "WORK_AREA_INVALID_STATE");
+        }
+
+        if (result.Outcome == ConfirmNoWorkOutcome.VersionMismatch)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status412PreconditionFailed,
+                "Version mismatch",
+                "The work area changed; reload it and try again.",
+                "VERSION_MISMATCH");
+        }
+
+        SetETag(httpContext, result.WorkArea!.Version);
+        return Results.Ok(ApiResults.Ok(result.WorkArea, httpContext));
     }
 
     private static async Task<IResult> ListWorkAreasAsync(

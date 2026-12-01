@@ -44,3 +44,15 @@ public sealed class UpdateStocktakeRequest
     [Required(ErrorMessage = "Every counted line is required.")]
     public List<StocktakeCountLineRequest>? Items { get; init; }
 }
+
+/// <summary>
+/// <c>approveStocktake</c>: when the approver is also the counter (a parish with one committee account), a reason is
+/// mandatory and recorded on the statement.
+/// </summary>
+public sealed class ApproveStocktakeRequest
+{
+    public long? Version { get; init; }
+
+    [StringLength(500, ErrorMessage = "The self-approval reason must not exceed 500 characters.")]
+    public string? SelfApprovalReason { get; init; }
+}

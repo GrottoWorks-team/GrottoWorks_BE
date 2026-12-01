@@ -26,6 +26,7 @@ public sealed class FinanceStatementTests
     public FinanceStatementTests()
     {
         _area = _scopes.Seed(Parish, Season);
+        _scopes.AddSeason(SeasonScope.Create(Season, SeasonStatus.Completed, 1, DateTimeOffset.UtcNow));
         var money = DonationView.Create(Guid.NewGuid(), Guid.NewGuid(), null, Season, Parish, null, "MONEY");
         money.Receive(null, 1_000_000m, 0, 0, DateTimeOffset.UtcNow);
         _readModels.Add(money);
@@ -52,7 +53,7 @@ public sealed class FinanceStatementTests
         return new Handlers(
             new GetFinanceStatementQueryHandler(builder, _store, user),
             new SaveFinanceDraftCommandHandler(builder, _store, user),
-            new PublishFinanceStatementCommandHandler(builder, _store, user),
+            new PublishFinanceStatementCommandHandler(builder, _store, _scopes, user),
             new GetPublishedFinanceStatementQueryHandler(_store, user));
     }
 
@@ -87,6 +88,21 @@ public sealed class FinanceStatementTests
         var publicView = await For(GrottoWorksRoles.MaterialOfficer).Public.HandleAsync(Season);
         publicView.Id.Should().Be(published.Id);
         publicView.MoneyIn.Should().Be(1_000_000m);
+    }
+
+    [Fact]
+    public async Task The_statement_cannot_be_published_while_the_season_is_still_running()
+    {
+        var running = new FakeScopeStore();
+        running.Seed(Parish, Season);
+        running.AddSeason(SeasonScope.Create(Season, SeasonStatus.Active, 1, DateTimeOffset.UtcNow));
+        var user = new FakeCurrentUser(_committee, GrottoWorksRoles.Parish, Parish);
+        var handler = new PublishFinanceStatementCommandHandler(
+            new FinanceFiguresBuilder(running, _readModels, _totals), _store, running, user);
+
+        (await Fails(() => handler.HandleAsync(new PublishFinanceStatementCommand(Season)))).Code
+            .Should().Be("FINANCE_SEASON_NOT_FINISHED");
+        _store.Statements.Should().BeEmpty();
     }
 
     [Fact]

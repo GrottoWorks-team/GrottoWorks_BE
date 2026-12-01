@@ -107,6 +107,24 @@ public sealed class Season
         Version++;
     }
 
+    /// <summary>
+    /// P1-2 (01/12/2026): the parish states that the end-of-season steps are done (stocktake approved, returns received,
+    /// borrowed items back, money statement published). Only a settled COMPLETED season can be archived, because
+    /// ARCHIVED makes every service read-only.
+    /// </summary>
+    public void Settle(Guid settledByUserId, DateTimeOffset updatedAtUtc)
+    {
+        if (Status is not SeasonStatus.Completed)
+        {
+            throw new InvalidOperationException("Only a season in COMPLETED status can be settled.");
+        }
+
+        SettledAt = updatedAtUtc.ToUniversalTime();
+        SettledByUserId = settledByUserId;
+        UpdatedAt = updatedAtUtc;
+        Version++;
+    }
+
     public bool ReconcileReadiness(IReadOnlyCollection<WorkAreaStatus> areaStatuses, DateTimeOffset now)
     {
         if (Status is not (SeasonStatus.Active or SeasonStatus.Ready)) return false;
@@ -133,6 +151,12 @@ public sealed class Season
         {
             throw new InvalidOperationException(
                 "Only a season in COMPLETED status can be archived.");
+        }
+
+        if (SettledAt is null)
+        {
+            throw new InvalidOperationException(
+                "A completed season must be settled before it can be archived.");
         }
 
         Status = SeasonStatus.Archived;
@@ -163,6 +187,11 @@ public sealed class Season
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? UpdatedAt { get; private set; }
+
+    /// <summary>When the parish confirmed the end-of-season settlement (P1-2, 01/12/2026).</summary>
+    public DateTimeOffset? SettledAt { get; private set; }
+
+    public Guid? SettledByUserId { get; private set; }
 
     public int Version { get; private set; } = 1;
 }

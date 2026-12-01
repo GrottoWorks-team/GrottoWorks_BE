@@ -21,7 +21,7 @@ public sealed record UpdateStocktakeCountsCommand(
 
 public sealed record SubmitStocktakeCommand(Guid StocktakeId, long? Version);
 
-public sealed record ApproveStocktakeCommand(Guid StocktakeId, long? Version);
+public sealed record ApproveStocktakeCommand(Guid StocktakeId, long? Version, string? SelfApprovalReason = null);
 
 public sealed record RejectStocktakeCommand(Guid StocktakeId, long? Version, string? Reason);
 
@@ -285,7 +285,7 @@ public sealed class ApproveStocktakeCommandHandler(
         stocktake.EnsureVersion(command.Version);
 
         var now = DateTimeOffset.UtcNow;
-        stocktake.Approve(currentUser.UserId, now);
+        stocktake.Approve(currentUser.UserId, command.SelfApprovalReason, now);
 
         var varying = stocktake.Items.Where(item => item.Variance != 0).ToList();
         var materials = (await catalog.GetMaterialsAsync(

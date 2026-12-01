@@ -70,7 +70,7 @@ public static class StocktakeEndpoints
         group.MapPost("/{stocktakeId:guid}/approve", ApproveAsync)
             .WithName("approveStocktake")
             .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish))
-            .Accepts<VersionedCommandRequest>("application/json")
+            .Accepts<ApproveStocktakeRequest>("application/json")
             .Produces<ApiResponse<StocktakeDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -164,7 +164,7 @@ public static class StocktakeEndpoints
 
     private static async Task<IResult> ApproveAsync(
         Guid stocktakeId,
-        VersionedCommandRequest request,
+        ApproveStocktakeRequest request,
         HttpContext httpContext,
         ApproveStocktakeCommandHandler handler,
         CancellationToken cancellationToken) =>
@@ -172,7 +172,8 @@ public static class StocktakeEndpoints
             await handler.HandleAsync(
                 new ApproveStocktakeCommand(
                     stocktakeId,
-                    VersionHeader.Resolve(request.Version, httpContext, "STOCKTAKE_VERSION_MISMATCH")),
+                    VersionHeader.Resolve(request.Version, httpContext, "STOCKTAKE_VERSION_MISMATCH"),
+                    Text.Clean(request.SelfApprovalReason)),
                 cancellationToken),
             httpContext));
 

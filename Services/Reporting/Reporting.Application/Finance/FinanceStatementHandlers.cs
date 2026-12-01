@@ -4,6 +4,7 @@ using Reporting.Application.ReadModels;
 using Reporting.Application.Scope;
 using Reporting.Domain;
 using Reporting.Domain.Finance;
+using Reporting.Domain.Scope;
 
 namespace Reporting.Application.Finance;
 
@@ -98,6 +99,11 @@ internal static class FinanceStatementAccess
 
     public static DomainRuleException SourceUnavailable() =>
         new("FINANCE_SOURCE_UNAVAILABLE", "Resource did not return the purchase totals; try again later.", DomainErrorKind.ServiceUnavailable);
+
+    public static DomainRuleException SeasonNotFinished() =>
+        new("FINANCE_SEASON_NOT_FINISHED",
+            "The money statement can only be published once the season is READY or COMPLETED.",
+            DomainErrorKind.Conflict);
 }
 
 /// <summary>F-RPT-07 <c>getFinanceStatement</c>: the saved statement, or a live preview when none was saved yet.</summary>
@@ -167,6 +173,7 @@ public sealed class SaveFinanceDraftCommandHandler(
 public sealed class PublishFinanceStatementCommandHandler(
     FinanceFiguresBuilder builder,
     IFinanceStatementStore store,
+    IWorkAreaScopeStore scopes,
     ICurrentUser currentUser)
 {
     public async Task<FinanceStatementDto> HandleAsync(
@@ -175,6 +182,13 @@ public sealed class PublishFinanceStatementCommandHandler(
     {
         FinanceStatementAccess.RequireCommittee(currentUser);
         var parishId = FinanceStatementAccess.RequireParish(currentUser);
+
+        // P1-2 (01/12/2026): the money statement is the end-of-season announcement, so the season must be finished first.
+        var season = await scopes.GetSeasonAsync(command.SeasonId, cancellationToken);
+        if (season is null || season.Status is not (SeasonStatus.Ready or SeasonStatus.Completed))
+        {
+            throw FinanceStatementAccess.SeasonNotFinished();
+        }
         var (figures, sourceAvailable) = await builder.BuildAsync(parishId, command.SeasonId, cancellationToken);
         if (!sourceAvailable)
         {

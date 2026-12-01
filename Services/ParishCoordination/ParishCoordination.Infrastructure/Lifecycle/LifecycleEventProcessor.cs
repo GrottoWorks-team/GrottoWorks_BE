@@ -197,9 +197,10 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         var completed = tasks.LongCount(x => x.Status == "COMPLETED");
         var started = tasks.Any(x => x.Status is "IN_PROGRESS" or "SUBMITTED" or "REVISION_REQUIRED" or "COMPLETED");
         var verified = false;
-        if (eligible > 0 && eligible == completed)
+        if (eligible == completed)
         {
             // Snapshot delivery is incremental: one completed task cannot hide another OPEN task in the source.
+            // eligible == completed also covers a work area that raises no task at all (P1-3, 01/12/2026).
             WorkAreaTaskCounts source;
             try { source = await counts.GetAsync(areaId, cancellationToken); }
             catch (WorkAreaTaskCountUnavailableException)

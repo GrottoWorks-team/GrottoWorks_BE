@@ -1,5 +1,50 @@
 # BE Changelog
 
+## 2026-12-01 (rev 13) — Vá lỗ hổng vòng đời mùa (P1-1, P1-2/P1-4, P1-3, P2-11)
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: Resource, ParishCoordination, Reporting, TaskExecution
+- Files:
+  - `Resource.Domain/Inventory/Stocktake.cs`, `StocktakeConfigurations.cs`, `StocktakeContracts.cs`,
+    `Resource.Application/Inventory/StocktakeHandlers.cs`, `StocktakeRequests.cs`, `StocktakeEndpoints.cs`
+  - `ParishCoordination.Domain/Entities/Season.cs`, `Entities/WorkArea.cs`
+  - `ParishCoordination.Application/Seasons/SeasonDto.cs`, `Seasons/Commands/SettleSeason/*` (mới),
+    `Seasons/Commands/ArchiveSeason/ArchiveSeason{Result,CommandHandler}.cs`, `DependencyInjection.cs`
+  - `ParishCoordination.Infrastructure/Data/Configurations/SeasonConfiguration.cs`,
+    `Lifecycle/LifecycleEventProcessor.cs`, migrations `P1-02_SeasonSettlement`
+  - `ParishCoordination.Api/Endpoints/SeasonEndpoints.cs`, `Endpoints/WorkAreaEndpoints.cs`
+  - `ParishCoordination.Application/WorkAreas/Commands/ConfirmNoWork/*` (mới)
+  - `Reporting.Application/Finance/FinanceStatementHandlers.cs`
+  - `TaskExecution.Application/Tasks/TaskScheduleRules.cs`
+  - Migrations: `Resource.Infrastructure/Migrations/*_P1-01_StocktakeSelfApproval`,
+    `ParishCoordination.Infrastructure/Migrations/*_P1-02_SeasonSettlement`
+- Change:
+  - **P1-1 kiểm kê tự duyệt:** người đếm vẫn được duyệt phiếu của mình (giáo xứ nhỏ hay thiếu người) nhưng **bắt buộc
+    ghi lý do 10–500 ký tự**; lý do lưu ở `stocktake.self_approval_reason` và trả trong `StocktakeDto.selfApprovalReason`.
+    Thiếu lý do → 400 `STOCKTAKE_SELF_APPROVAL_REASON_REQUIRED`. `POST /stocktakes/{id}/approve` nhận body mới
+    `{ version, selfApprovalReason }`.
+  - **P1-2/P1-4 tất toán trước khi lưu trữ:** `christmas_season` thêm `settled_at`, `settled_by_user_id`; endpoint mới
+    `POST /api/v1/seasons/{seasonId}/settle` (PARISH/ADMIN, If-Match). `POST /archive` chỉ chạy khi mùa `COMPLETED`
+    **và đã tất toán**, nếu chưa → 409 `SEASON_NOT_SETTLED` (ARCHIVED là chỉ-đọc toàn hệ thống nên không thể “lưu trữ
+    non”). `SeasonDto` trả thêm `settledAt`, `settledByUserId`.
+  - **P1-2 công bố chi thu:** `publishFinanceStatement` chỉ cho phép khi mùa ở `READY`/`COMPLETED` (nếu không →
+    409 `FINANCE_SEASON_NOT_FINISHED`), tránh công bố số tiền giữa mùa rồi không sửa được.
+  - **P1-3 khu vực 0 đầu việc:** `WorkArea.ReconcileExecution` đưa khu về `READINESS_REVIEW` khi đếm xác nhận
+    `eligibleTasks = 0` (trước đây kẹt `IN_PROGRESS` vĩnh viễn → mùa không thể chốt); thêm endpoint
+    `POST /api/v1/work-areas/{id}/confirm-no-work` (PARISH/ADMIN, If-Match) cho khu chỉ quyên góp/đã gộp.
+    `LifecycleEventProcessor` chấp nhận `eligible == 0` khi reconcile.
+  - **P2-11 múi giờ:** `TaskScheduleRules` so sánh ngày theo **UTC+7** (lịch Việt Nam) thay vì `UtcDateTime`, hết cảnh
+    task 01:00 sáng bị coi là “trước ngày bắt đầu khu”.
+- Contract impact: **additive** — 1 endpoint mới (`/seasons/{id}/settle`), 1 endpoint mới
+  (`/work-areas/{id}/confirm-no-work`), `approve` stocktake nhận thêm field tuỳ chọn, `SeasonDto` thêm 2 field,
+  thêm mã lỗi `SEASON_NOT_SETTLED`, `FINANCE_SEASON_NOT_FINISHED`, `STOCKTAKE_SELF_APPROVAL_REASON_REQUIRED`.
+- Migration: **Có 2** — `P1-01_StocktakeSelfApproval` (Resource), `P1-02_SeasonSettlement` (ParishCoordination).
+- Tests: Resource 273, ParishCoordination **342** (+8: settle handler/domain, zero-task, confirm-no-work),
+  Reporting **84** (+1 chặn công bố khi mùa chưa xong), TaskExecution 410, Readiness 52, Identity 165,
+  NotificationAudit 164 — tất cả xanh; solution build 0 warning.
+- Follow-up: FE đã có dialog tất toán + checklist chặn, nút “xác nhận không có việc” ở bảng khu, lý do tự duyệt kiểm kê.
+  Còn lại (chưa làm): thông báo cho 3 luồng mới, export bản chi thu, sổ quỹ (P1-5), phiếu kiểm kê thêm dòng ngoài sổ.
+
 ## 2026-12-01 (rev 12) — F-TSK-24 việc thu dọn/tháo dỡ cuối mùa (`TaskType.DISMANTLE`)
 
 - Branch: `feat/backend-workflow-improvements`

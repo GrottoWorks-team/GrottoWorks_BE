@@ -33,6 +33,8 @@ public sealed class StocktakeConfiguration : IEntityTypeConfiguration<Stocktake>
             .HasColumnType("timestamp with time zone");
         builder.Property(stocktake => stocktake.RejectionReason).HasColumnName("rejection_reason")
             .HasMaxLength(Stocktake.MaxReasonLength);
+        builder.Property(stocktake => stocktake.SelfApprovalReason).HasColumnName("self_approval_reason")
+            .HasMaxLength(Stocktake.MaxReasonLength);
         builder.Property(stocktake => stocktake.Note).HasColumnName("note").HasMaxLength(Stocktake.MaxNoteLength);
         builder.Property(stocktake => stocktake.Version).IsRowVersion();
 

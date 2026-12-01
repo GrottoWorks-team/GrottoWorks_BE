@@ -40,6 +40,7 @@ public sealed class Stocktake
     public const int MaxNoteLength = 2000;
     public const int MaxReasonLength = 500;
     public const int MaxItems = 500;
+    public const int MinSelfApprovalReasonLength = 10;
 
     private readonly List<StocktakeItem> _items = [];
 
@@ -140,6 +141,9 @@ public sealed class Stocktake
 
     public string? RejectionReason { get; private set; }
 
+    /// <summary>Why the counter approved their own count (only set when no second committee account could approve).</summary>
+    public string? SelfApprovalReason { get; private set; }
+
     public string? Note { get; private set; }
 
     /// <summary>Optimistic concurrency token mapped to PostgreSQL <c>xmin</c>.</summary>
@@ -204,8 +208,11 @@ public sealed class Stocktake
         SubmittedAt = now.ToUniversalTime();
     }
 
-    /// <summary>PARISH approval; the person approving must not be the person who counted (segregation of duties).</summary>
-    public void Approve(Guid approvedByUserId, DateTimeOffset now)
+    /// <summary>
+    /// PARISH approval. A different person is preferred (segregation of duties), but a parish with only one committee
+    /// account may self-approve when an explicit reason is recorded (P1-1 audit, 01/12/2026).
+    /// </summary>
+    public void Approve(Guid approvedByUserId, string? selfApprovalReason, DateTimeOffset now)
     {
         if (Status != StocktakeStatus.Submitted)
         {
@@ -214,9 +221,16 @@ public sealed class Stocktake
 
         if (approvedByUserId == CountedByUserId)
         {
-            throw new DomainRuleException(
-                "STOCKTAKE_APPROVER_MUST_DIFFER",
-                "The person who counted cannot approve the same stocktake.");
+            var reason = string.IsNullOrWhiteSpace(selfApprovalReason) ? null : selfApprovalReason.Trim();
+            if (reason is null || reason.Length < MinSelfApprovalReasonLength || reason.Length > MaxReasonLength)
+            {
+                throw new DomainRuleException(
+                    "STOCKTAKE_SELF_APPROVAL_REASON_REQUIRED",
+                    $"Self-approval needs a reason of {MinSelfApprovalReasonLength}-{MaxReasonLength} characters " +
+                    "(record why no second committee member could approve).");
+            }
+
+            SelfApprovalReason = reason;
         }
 
         Status = StocktakeStatus.Approved;

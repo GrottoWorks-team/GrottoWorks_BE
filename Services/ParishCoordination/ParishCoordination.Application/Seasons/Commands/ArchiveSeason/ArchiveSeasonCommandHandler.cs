@@ -30,6 +30,11 @@ public sealed class ArchiveSeasonCommandHandler(
             return ArchiveSeasonResult.InvalidState();
         }
 
+        if (season.SettledAt is null)
+        {
+            return ArchiveSeasonResult.NotSettled();
+        }
+
         if (command.ExpectedVersion.HasValue &&
             command.ExpectedVersion.Value != season.Version)
         {

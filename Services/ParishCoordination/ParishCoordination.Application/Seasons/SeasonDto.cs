@@ -15,6 +15,8 @@ public sealed record SeasonDto(
     decimal? EstimatedBudget,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
+    DateTimeOffset? SettledAt,
+    Guid? SettledByUserId,
     int Version)
 {
     public static SeasonDto From(Season season)
@@ -31,6 +33,8 @@ public sealed record SeasonDto(
             season.EstimatedBudget,
             season.CreatedAt,
             season.UpdatedAt,
+            season.SettledAt,
+            season.SettledByUserId,
             season.Version);
     }
 }

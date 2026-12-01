@@ -136,7 +136,7 @@ public sealed class StocktakeTests
     }
 
     [Fact]
-    public async Task The_person_who_counted_cannot_approve()
+    public async Task The_counter_can_only_approve_their_own_count_with_a_recorded_reason()
     {
         SeedParishStock(5);
         var counter = For(_parishUser);
@@ -146,7 +146,12 @@ public sealed class StocktakeTests
         await counter.Submit.HandleAsync(new SubmitStocktakeCommand(opened.Id, null));
 
         (await Fails(() => counter.Approve.HandleAsync(new ApproveStocktakeCommand(opened.Id, null)))).Code
-            .Should().Be("STOCKTAKE_APPROVER_MUST_DIFFER");
+            .Should().Be("STOCKTAKE_SELF_APPROVAL_REASON_REQUIRED");
+
+        var approved = await counter.Approve.HandleAsync(new ApproveStocktakeCommand(
+            opened.Id, null, "Giáo xứ chỉ có một tài khoản ban hành giáo"));
+        approved.Status.Should().Be(StocktakeStatus.Approved);
+        approved.SelfApprovalReason.Should().Be("Giáo xứ chỉ có một tài khoản ban hành giáo");
     }
 
     [Fact]

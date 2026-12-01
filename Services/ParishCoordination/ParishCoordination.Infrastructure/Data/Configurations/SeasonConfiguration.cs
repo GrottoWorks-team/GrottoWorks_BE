@@ -67,6 +67,13 @@ public sealed class SeasonConfiguration : IEntityTypeConfiguration<Season>
             .HasColumnName("updated_at")
             .HasColumnType("timestamp with time zone");
 
+        builder.Property(season => season.SettledAt)
+            .HasColumnName("settled_at")
+            .HasColumnType("timestamp with time zone");
+
+        builder.Property(season => season.SettledByUserId)
+            .HasColumnName("settled_by_user_id");
+
         builder.Property(season => season.Version)
             .HasColumnName("version")
             .HasDefaultValue(1)

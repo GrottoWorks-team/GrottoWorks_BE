@@ -120,8 +120,11 @@ public static class DependencyInjection
         services.AddScoped<IUserStatusProjectionStore, UserStatusProjectionStore>();
         services.AddScoped<PlanningScopeIngestionHandler>();
         services.AddScoped<IdentityStatusIngestionHandler>();
+        // P2-10: task-service ghi nhớ báo cáo vật tư đã nộp để chặn nghiệm thu việc thu dọn khi còn thiếu.
+        services.AddScoped<TaskExecution.Infrastructure.Tasks.MaterialReportIngestion>();
         var dispatch = configuration.GetValue("Outbox:DispatchEnabled", false);
-        var consume = configuration.GetValue("PlanningEvents:ConsumeEnabled", false) || configuration.GetValue("SupportTransfers:ConsumeEnabled",false) || configuration.GetValue("PurchaseEvents:ConsumeEnabled",false);
+        var consume = configuration.GetValue("PlanningEvents:ConsumeEnabled", false) || configuration.GetValue("SupportTransfers:ConsumeEnabled",false) || configuration.GetValue("PurchaseEvents:ConsumeEnabled",false) ||
+            configuration.GetValue("MaterialReports:ConsumeEnabled", false);
         if (dispatch || consume)
         {
             BuildingBlocks.Messaging.MassTransit.Extensions.AddMessageBroker(services, configuration,

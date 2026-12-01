@@ -154,8 +154,32 @@ public sealed class AllocationTests
     }
 
     [Fact]
-    public async Task Allocation_above_the_task_plan_is_rejected()
+    public async Task Stock_blockers_list_what_still_holds_the_material()
     {
+        // P2-5: trả vật tư bị chặn vì còn phân bổ chưa nghiệm thu → endpoint nói rõ vật tư nào, việc nào giữ.
+        var task = _tasks.Seed(_area.WorkAreaId);
+        await Allocate().HandleAsync(Cable(30, task.TaskId));
+
+        var handler = new StockBlockersQueryHandler(
+            new WorkAreaAccess(_scopes, Officer()), Reader(), new FakeAllocationStore(_inventory), _catalog, Officer());
+
+        var blockers = await handler.HandleAsync(_area.WorkAreaId);
+
+        var cable = blockers.Should().ContainSingle().Which;
+        cable.MaterialId.Should().Be(_cable.MaterialId);
+        cable.Allocated.Should().Be(30);
+        cable.Unallocated.Should().Be(70);
+        cable.Tasks.Should().ContainSingle().Which.TaskId.Should().Be(task.TaskId);
+
+        // Khu không còn phân bổ nào thì không còn vướng.
+        _inventory.Allocations.Clear();
+        var empty = new StockBlockersQueryHandler(
+            new WorkAreaAccess(_scopes, Officer()), Reader(), new FakeAllocationStore(_inventory), _catalog, Officer());
+        (await empty.HandleAsync(_area.WorkAreaId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Allocation_above_the_task_plan_is_rejected()    {
         var task = _tasks.Seed(_area.WorkAreaId);
         SeedPlan(task.TaskId, (_cable.MaterialId, 20m));
 

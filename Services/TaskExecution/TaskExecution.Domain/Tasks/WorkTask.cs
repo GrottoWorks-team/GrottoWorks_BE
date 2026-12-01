@@ -13,6 +13,12 @@ public sealed partial class WorkTask
     public Guid CreatedByUserId { get; private set; }
     public TaskType Type { get; private set; }
     public Guid? PurchaseRequestId { get; private set; }
+
+    /// <summary>
+    /// P2-10 (01/12/2026): Resource told us a material report was filed for this task. A dismantling task cannot be
+    /// completed before that, so tools and recovered materials are always accounted for.
+    /// </summary>
+    public bool MaterialReportReceived { get; private set; }
     public string Name { get; private set; } = string.Empty;
     public string? Description { get; private set; }
     public string? CompletionCriteria { get; private set; }

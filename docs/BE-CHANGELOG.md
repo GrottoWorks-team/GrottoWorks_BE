@@ -1,5 +1,33 @@
 # BE Changelog
 
+## 2026-12-01 (rev 17) — Thu dọn phải có báo cáo vật tư (P2-10) + “còn vướng gì” trước khi trả vật tư (P2-5)
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: TaskExecution, Resource
+- Files:
+  - `TaskExecution.Domain/Tasks/WorkTask.cs` (`MaterialReportReceived`), `WorkTask.Completion.cs`
+    (`MarkMaterialReportReceived`, chặn `ReviewCompletion`), `Infrastructure/Tasks/MaterialReportConsumer.cs` (mới),
+    `Infrastructure/DependencyInjection.cs`, `Infrastructure/Data/Configurations/WorkTaskConfiguration.cs`,
+    migration `P2-10_TaskMaterialReportFlag`, test `Domain/TaskCompletionTests.cs`
+  - `Resource.Application/Inventory/StockBlockers.cs` (mới), `DependencyInjection.cs`,
+    `Resource.Api/Endpoints/InventoryEndpoints.cs`, test `Inventory/AllocationTests.cs`
+- Change:
+  - **P2-10 thu dọn phải báo cáo vật tư:** task-service nghe `material-report.submitted` của Resource và đánh dấu
+    `task.material_report_received`. Việc `DISMANTLE` **không thể được nghiệm thu hoàn thành** khi chưa có báo cáo vật tư
+    → 409 `TASK_MATERIAL_REPORT_REQUIRED` (từ chối trả về sửa thì vẫn được). Nhờ vậy dụng cụ/vật tư thu hồi sau tháo dỡ
+    không bị bỏ sót. Consumer bật bằng `MaterialReports:ConsumeEnabled` (cùng cơ chế các consumer khác); xử lý lặp an toàn
+    (event redelivery) và bỏ qua payload hỏng bằng `FormatException` (message độc không retry).
+  - **P2-5 “còn vướng gì”:** `GET /api/v1/work-areas/{workAreaId}/stock-blockers` (MO/LEADER/PARISH) trả về từng vật tư
+    đang bị giữ: nhu cầu, tồn xác nhận, đã phân bổ, còn tự do, và **danh sách task đang giữ** phần đã phân bổ. Cuối mùa
+    MO biết phải nghiệm thu báo cáo vật tư của việc nào trước khi trả vật tư về kho tổng, thay vì nhận 409 chung chung.
+- Contract impact: **additive** — 1 endpoint mới, 1 trường `materialReportReceived` (nội bộ + có thể trả trong TaskDto sau),
+  thêm mã lỗi `TASK_MATERIAL_REPORT_REQUIRED`, `STOCK_BLOCKERS_DENIED`.
+- Migration: **Có 1** — `P2-10_TaskMaterialReportFlag` (TaskExecution: `task.material_report_received` default false).
+- Tests: TaskExecution **416** (+1: chặn nghiệm thu thu dọn khi chưa có báo cáo, cho phép sau khi có), Resource **281**
+  (+1: danh sách vật tư còn vướng kèm task giữ hàng) — xanh; full BE 1528 xanh; build 0 warning.
+- Follow-up: FE đã hiện khung “Còn vướng” trong dialog tạo phiếu trả vật tư. **Còn lại duy nhất: P2-6** (push server +
+  hàng đợi offline cho app mobile) — cần hạ tầng FCM/APNs + lưu offline trong app, nên làm thành nhánh riêng.
+
 ## 2026-12-01 (rev 16) — Đồ mượn bù vào thiếu hụt vật tư (P2-3)
 
 - Branch: `feat/backend-workflow-improvements`

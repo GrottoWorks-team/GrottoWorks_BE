@@ -33,6 +33,14 @@ public static class InventoryEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        app.MapGet("/api/v1/work-areas/{workAreaId:guid}/stock-blockers", StockBlockersAsync)
+            .WithName("listWorkAreaStockBlockers")
+            .WithTags("Materials")
+            .RequireAuthorization(policy => policy.RequireRole(Readers))
+            .Produces<ApiResponse<IReadOnlyList<StockBlockerDto>>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         app.MapPost("/api/v1/material-allocations", AllocateAsync)
             .WithName("allocateMaterial")
             .WithTags("Materials")
@@ -47,8 +55,7 @@ public static class InventoryEndpoints
         app.MapGet("/api/v1/material-allocations", ListAllocationsAsync)
             .WithName("listMaterialAllocations")
             .WithTags("Materials")
-            .RequireAuthorization(policy => policy.RequireRole(Readers))
-            .Produces<PagedResponse<MaterialAllocationDto>>()
+            .RequireAuthorization(policy => policy.RequireRole(Readers))            .Produces<PagedResponse<MaterialAllocationDto>>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
 
         app.MapPost("/api/v1/inventory-adjustments", AdjustAsync)
@@ -166,6 +173,13 @@ public static class InventoryEndpoints
     }
 
     /// <summary><c>AllocationFilter</c>: seasonId, workAreaId, taskId, materialId; newest first; paged.</summary>
+    private static async Task<IResult> StockBlockersAsync(
+        Guid workAreaId,
+        HttpContext httpContext,
+        StockBlockersQueryHandler handler,
+        CancellationToken cancellationToken) =>
+        Results.Ok(ApiResults.Ok(await handler.HandleAsync(workAreaId, cancellationToken), httpContext));
+
     private static async Task<IResult> ListAllocationsAsync(
         HttpContext httpContext,
         ListMaterialAllocationsQueryHandler handler,

@@ -63,6 +63,27 @@ public sealed class TaskCompletionTests
         task.Status.Should().Be(TaskState.Submitted);
     }
     [Fact]
+    public void A_dismantle_task_cannot_be_approved_before_its_material_report_is_filed()
+    {
+        // P2-10: tháo dỡ xong phải báo cáo vật tư (kể cả phần thu hồi) rồi mới nghiệm thu.
+        var task=Create();var now=DateTimeOffset.UtcNow;
+        task.SetSpecialType(TaskType.Dismantle);
+        task.MarkReady(null,now);task.Start(Guid.NewGuid(),now);task.RecordProgress(true,false,null,now);
+
+        Action approve=()=>task.ReviewCompletion(true,null,now);
+        approve.Should().Throw<DomainRuleException>().Which.Code.Should().Be("TASK_MATERIAL_REPORT_REQUIRED");
+        task.Status.Should().Be(TaskState.Submitted);
+
+        // Từ chối trả về sửa thì không cần báo cáo vật tư.
+        task.ReviewCompletion(false,null,now);task.Status.Should().Be(TaskState.RevisionRequired);
+        task.RecordProgress(true,true,null,now);
+
+        task.MarkMaterialReportReceived();task.MarkMaterialReportReceived(); // idempotent (event redelivery)
+        task.ReviewCompletion(true,null,now);
+        task.Status.Should().Be(TaskState.Completed);
+    }
+
+    [Fact]
     public void Assignment_completion_preserves_declined_history()
     {
         var a=TaskAssignment.Assign(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),null,false,false,null,DateTimeOffset.UtcNow);

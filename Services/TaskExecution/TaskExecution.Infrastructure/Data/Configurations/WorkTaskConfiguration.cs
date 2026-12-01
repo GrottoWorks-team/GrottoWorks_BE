@@ -25,6 +25,8 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
         builder.Property(task => task.Type).HasColumnName("task_type")
             .HasConversion(EnumText.Converter<TaskType>()).HasMaxLength(30).IsRequired();
         builder.Property(task => task.PurchaseRequestId).HasColumnName("purchase_request_id");
+        // P2-10: báo cáo vật tư đã được nộp cho việc thu dọn (task-service nghe material-report.submitted).
+        builder.Property(task => task.MaterialReportReceived).HasColumnName("material_report_received").HasDefaultValue(false).IsRequired();
         builder.Property(task => task.TeamLeaderAssignmentId).HasColumnName("team_leader_assignment_id");
         builder.HasOne<TaskAssignment>().WithMany()
             .HasForeignKey(task => new { task.Id, task.TeamLeaderAssignmentId })

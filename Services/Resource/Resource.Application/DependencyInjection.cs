@@ -47,7 +47,8 @@ public static class DependencyInjection
         services.AddScoped<InventoryReader>();
         services.AddScoped<RecordOpeningStockCommandHandler>();
         services.AddScoped<ListInventoryQueryHandler>();
-        services.AddScoped<GetMaterialHistoryQueryHandler>();
+        // P2-5: “còn vướng gì” trước khi trả vật tư / duyệt kiểm kê.
+        services.AddScoped<StockBlockersQueryHandler>();        services.AddScoped<GetMaterialHistoryQueryHandler>();
 
         // F-RES-15 allocations
         services.AddScoped<AllocationProjector>();
@@ -84,8 +85,7 @@ public static class DependencyInjection
         services.AddScoped<StocktakeContext>();
         services.AddScoped<OpenStocktakeCommandHandler>();
         services.AddScoped<UpdateStocktakeCountsCommandHandler>();
-        services.AddScoped<AddStocktakeItemCommandHandler>();
-        services.AddScoped<SubmitStocktakeCommandHandler>();
+        services.AddScoped<AddStocktakeItemCommandHandler>();        services.AddScoped<SubmitStocktakeCommandHandler>();
         services.AddScoped<ApproveStocktakeCommandHandler>();
         services.AddScoped<RejectStocktakeCommandHandler>();
         services.AddScoped<ListStocktakesQueryHandler>();

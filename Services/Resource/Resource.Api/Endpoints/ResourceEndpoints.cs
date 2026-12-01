@@ -14,6 +14,7 @@ public static class ResourceEndpoints
         app.MapInventoryEndpoints();
         app.MapParishInventoryEndpoints();
         app.MapParishDistributionEndpoints();
+        app.MapStocktakeEndpoints();
         app.MapShortageEndpoints();
         app.MapPurchaseRequestEndpoints();
         app.MapPurchaseEndpoints();

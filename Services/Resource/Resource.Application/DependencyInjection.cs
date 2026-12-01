@@ -79,6 +79,17 @@ public static class DependencyInjection
         services.AddScoped<ConfirmParishDistributionCommandHandler>();
         services.AddScoped<CancelParishDistributionCommandHandler>();
 
+        // F-RES-22 physical counts (end-of-season snapshot + variance)
+        services.AddScoped<StocktakeAccess>();
+        services.AddScoped<StocktakeContext>();
+        services.AddScoped<OpenStocktakeCommandHandler>();
+        services.AddScoped<UpdateStocktakeCountsCommandHandler>();
+        services.AddScoped<SubmitStocktakeCommandHandler>();
+        services.AddScoped<ApproveStocktakeCommandHandler>();
+        services.AddScoped<RejectStocktakeCommandHandler>();
+        services.AddScoped<ListStocktakesQueryHandler>();
+        services.AddScoped<GetStocktakeQueryHandler>();
+
         // F-RES-17 task material reports
         services.AddScoped<MaterialReportContext>();
         services.AddScoped<SubmitMaterialReportCommandHandler>();

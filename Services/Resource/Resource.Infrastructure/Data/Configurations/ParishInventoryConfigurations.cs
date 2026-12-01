@@ -18,7 +18,7 @@ public sealed class ParishMaterialTransactionConfiguration : IEntityTypeConfigur
             table.HasCheckConstraint("parish_material_transaction_quantity_non_zero", "\"transaction_quantity\" <> 0");
             table.HasCheckConstraint(
                 "parish_material_transaction_quantity_sign",
-                "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','DISTRIBUTION_RETURN') AND \"transaction_quantity\" > 0) OR " +
+                "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','DISTRIBUTION_RETURN','ADJUSTMENT_SURPLUS') AND \"transaction_quantity\" > 0) OR " +
                 "(\"transaction_type\" IN ('DISTRIBUTION_OUT','ADJUSTMENT_DAMAGED','ADJUSTMENT_LOST','ADJUSTMENT_DISPOSED') AND \"transaction_quantity\" < 0)");
         });
 

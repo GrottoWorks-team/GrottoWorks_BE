@@ -796,7 +796,7 @@ namespace Resource.Infrastructure.Data.Migrations
                         {
                             t.HasCheckConstraint("material_transaction_quantity_non_zero", "\"transaction_quantity\" <> 0");
 
-                            t.HasCheckConstraint("material_transaction_quantity_sign", "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','TASK_RETURN','TRANSFER_IN') AND \"transaction_quantity\" > 0) OR (\"transaction_type\" IN ('TRANSFER_OUT','ADJUSTMENT_DAMAGED','ADJUSTMENT_LOST','ADJUSTMENT_DISPOSED') AND \"transaction_quantity\" < 0)");
+                            t.HasCheckConstraint("material_transaction_quantity_sign", "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','TASK_RETURN','TRANSFER_IN','ADJUSTMENT_SURPLUS') AND \"transaction_quantity\" > 0) OR (\"transaction_type\" IN ('TRANSFER_OUT','ADJUSTMENT_DAMAGED','ADJUSTMENT_LOST','ADJUSTMENT_DISPOSED') AND \"transaction_quantity\" < 0)");
                         });
                 });
 
@@ -986,7 +986,7 @@ namespace Resource.Infrastructure.Data.Migrations
                         {
                             t.HasCheckConstraint("parish_material_transaction_quantity_non_zero", "\"transaction_quantity\" <> 0");
 
-                            t.HasCheckConstraint("parish_material_transaction_quantity_sign", "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','DISTRIBUTION_RETURN') AND \"transaction_quantity\" > 0) OR (\"transaction_type\" IN ('DISTRIBUTION_OUT','ADJUSTMENT_DAMAGED','ADJUSTMENT_LOST','ADJUSTMENT_DISPOSED') AND \"transaction_quantity\" < 0)");
+                            t.HasCheckConstraint("parish_material_transaction_quantity_sign", "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','DISTRIBUTION_RETURN','ADJUSTMENT_SURPLUS') AND \"transaction_quantity\" > 0) OR (\"transaction_type\" IN ('DISTRIBUTION_OUT','ADJUSTMENT_DAMAGED','ADJUSTMENT_LOST','ADJUSTMENT_DISPOSED') AND \"transaction_quantity\" < 0)");
                         });
                 });
 
@@ -1092,6 +1092,142 @@ namespace Resource.Infrastructure.Data.Migrations
                     b.ToTable("parish_purchase_receipt", null, t =>
                         {
                             t.HasCheckConstraint("parish_purchase_nonnegative_cost", "\"total_cost\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Resource.Domain.Inventory.Stocktake", b =>
+                {
+                    b.Property<Guid>("StocktakeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stocktake_id");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_user_id");
+
+                    b.Property<Guid>("CountedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("counted_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Location")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("stocktake_location");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("ParishId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parish_id");
+
+                    b.Property<DateTimeOffset?>("RejectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("rejected_at");
+
+                    b.Property<Guid?>("RejectedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rejected_by_user_id");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<Guid>("SeasonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("season_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("stocktake_status");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid?>("WorkAreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("work_area_id");
+
+                    b.HasKey("StocktakeId");
+
+                    b.HasIndex(new[] { "ParishId", "SeasonId", "WorkAreaId" }, "ix_stocktake_parish_season_area");
+
+                    b.HasIndex(new[] { "SeasonId", "Status" }, "ix_stocktake_season_status");
+
+                    b.ToTable("stocktake", (string)null);
+                });
+
+            modelBuilder.Entity("Resource.Domain.Inventory.StocktakeItem", b =>
+                {
+                    b.Property<Guid>("StocktakeItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stocktake_item_id");
+
+                    b.Property<decimal>("CountedDamaged")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("counted_damaged");
+
+                    b.Property<decimal>("CountedLost")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("counted_lost");
+
+                    b.Property<decimal?>("CountedUsable")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("counted_usable");
+
+                    b.Property<Guid>("MaterialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("material_id");
+
+                    b.Property<Guid>("StocktakeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stocktake_id");
+
+                    b.Property<decimal>("SystemQuantity")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("system_quantity");
+
+                    b.Property<string>("VarianceReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("variance_reason");
+
+                    b.HasKey("StocktakeItemId");
+
+                    b.HasIndex("MaterialId");
+
+                    b.HasIndex("StocktakeId", "MaterialId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_stocktake_item_material");
+
+                    b.ToTable("stocktake_item", null, t =>
+                        {
+                            t.HasCheckConstraint("stocktake_item_nonnegative_counts", "\"counted_damaged\" >= 0 AND \"counted_lost\" >= 0 AND (\"counted_usable\" IS NULL OR \"counted_usable\" >= 0)");
                         });
                 });
 
@@ -2207,6 +2343,21 @@ namespace Resource.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Resource.Domain.Inventory.StocktakeItem", b =>
+                {
+                    b.HasOne("Resource.Domain.Catalog.Material", null)
+                        .WithMany()
+                        .HasForeignKey("MaterialId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Resource.Domain.Inventory.Stocktake", null)
+                        .WithMany("Items")
+                        .HasForeignKey("StocktakeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Resource.Domain.Inventory.SupportTransfer", b =>
                 {
                     b.HasOne("Resource.Domain.Catalog.Material", null)
@@ -2337,6 +2488,11 @@ namespace Resource.Infrastructure.Data.Migrations
                 });
 
             modelBuilder.Entity("Resource.Domain.Inventory.ParishPurchaseReceipt", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Resource.Domain.Inventory.Stocktake", b =>
                 {
                     b.Navigation("Items");
                 });

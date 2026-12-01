@@ -28,6 +28,9 @@ public sealed class ResourceDbContext(DbContextOptions<ResourceDbContext> option
 
     public DbSet<ParishDistribution> ParishDistributions => Set<ParishDistribution>();
 
+    /// <summary>F-RES-22: physical counts (end-of-season snapshot + variance) of a work area or the parish warehouse.</summary>
+    public DbSet<Stocktake> Stocktakes => Set<Stocktake>();
+
     public DbSet<MaterialAllocation> MaterialAllocations => Set<MaterialAllocation>();
 
     public DbSet<TaskMaterialReport> TaskMaterialReports => Set<TaskMaterialReport>();

@@ -484,6 +484,47 @@ public sealed class FakeAllocationStore(FakeInventoryStore inventory) : Resource
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
+/// <summary>In-memory physical counts (F-RES-22).</summary>
+public sealed class FakeStocktakeStore : Resource.Application.Inventory.IStocktakeStore
+{
+    public List<Resource.Domain.Inventory.Stocktake> Stocktakes { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public void Add(Resource.Domain.Inventory.Stocktake stocktake) => Stocktakes.Add(stocktake);
+
+    public Task<Resource.Domain.Inventory.Stocktake?> GetAsync(Guid stocktakeId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Stocktakes.FirstOrDefault(stocktake => stocktake.StocktakeId == stocktakeId));
+
+    public Task<bool> HasOpenAsync(Guid parishId, Guid seasonId, Guid? workAreaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Stocktakes.Any(stocktake => stocktake.ParishId == parishId && stocktake.SeasonId == seasonId &&
+                                                    stocktake.WorkAreaId == workAreaId &&
+                                                    stocktake.Status is Resource.Domain.Inventory.StocktakeStatus.Draft
+                                                        or Resource.Domain.Inventory.StocktakeStatus.Submitted));
+
+    public Task<PagedResult<Resource.Domain.Inventory.Stocktake>> SearchAsync(
+        Resource.Application.Inventory.StocktakeSearch search,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = Stocktakes
+            .Where(stocktake => (search.ParishId is null || stocktake.ParishId == search.ParishId) &&
+                                (search.SeasonId is null || stocktake.SeasonId == search.SeasonId) &&
+                                (search.WorkAreaIds is null ||
+                                 (stocktake.WorkAreaId != null && search.WorkAreaIds.Contains(stocktake.WorkAreaId.Value))) &&
+                                (search.Status is null || stocktake.Status == search.Status))
+            .OrderByDescending(stocktake => stocktake.CreatedAt)
+            .ToList();
+        return Task.FromResult(new PagedResult<Resource.Domain.Inventory.Stocktake>(
+            rows.Skip((search.Page - 1) * search.Size).Take(search.Size).ToList(), rows.Count));
+    }
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
 public sealed class FakeStockLock : Resource.Application.Abstractions.IWorkAreaStockLock
 {
     public int Acquired { get; private set; }

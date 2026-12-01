@@ -1,5 +1,48 @@
 # BE Changelog
 
+## 2026-12-01 (rev 9) — F-RES-22 kiểm kê vật tư cuối mùa (stocktake)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files:
+  - `Resource.Domain/Inventory/Stocktake.cs` (mới), `Resource.Domain/Inventory/MaterialTransaction.cs`,
+    `Resource.Domain/Inventory/ParishMaterialTransaction.cs`
+  - `Resource.Application/Inventory/StocktakeContracts.cs`, `StocktakeHandlers.cs` (mới),
+    `Resource.Application/DependencyInjection.cs`
+  - `Resource.Infrastructure/Inventory/StocktakeStore.cs` (mới),
+    `Data/Configurations/StocktakeConfigurations.cs` (mới), `Data/Configurations/MaterialTransactionConfiguration.cs`,
+    `Data/Configurations/ParishInventoryConfigurations.cs`, `Data/ResourceDbContext.cs`, `DependencyInjection.cs`
+  - `Resource.Api/Requests/StocktakeRequests.cs`, `Endpoints/StocktakeEndpoints.cs` (mới), `Endpoints/ResourceEndpoints.cs`
+  - `Data/Migrations/20261201153113_F-RES-22_Stocktake*.cs` (+ snapshot)
+  - `tests/Resource.UnitTests/Inventory/StocktakeTests.cs` (mới, 8 test), `tests/Resource.UnitTests/Fakes.cs`
+- Change:
+  - **Bảng `stocktake` + `stocktake_item`:** một phiên kiểm kê cho **kho tổng** hoặc **một work area** của một mùa.
+    Khi mở phiên, **số hệ thống được chụp** cho mọi vật tư đang có tồn (`system_quantity`); mỗi (vị trí, mùa)
+    chỉ có 1 phiên `DRAFT|SUBMITTED` mở (`409 STOCKTAKE_ALREADY_OPEN`).
+  - **Endpoint mới:** `POST /api/v1/stocktakes` (PARISH cho kho tổng; MO của khu hoặc PARISH cho khu),
+    `GET /api/v1/stocktakes`, `GET /{id}`, `PATCH /{id}` (lưu số đếm, If-Match/xmin),
+    `POST /{id}/submit`, `POST /{id}/approve` (PARISH), `POST /{id}/reject` (PARISH, lý do bắt buộc).
+  - **Quy tắc:** mọi dòng phải được đếm mới gửi duyệt; dòng có chênh lệch hoặc có số hỏng/mất phải có lý do
+    (`422 STOCKTAKE_VARIANCE_REASON_REQUIRED`); **người duyệt phải khác người đếm**
+    (`409 STOCKTAKE_APPROVER_MUST_DIFFER`). Chỉ phiên `APPROVED` mới ghi sổ.
+  - **Ghi sổ khi duyệt:** mỗi dòng lệch post **1** dòng ledger — thừa → `ADJUSTMENT_SURPLUS` (+), thiếu →
+    `ADJUSTMENT_LOST` (−) — reference `STOCKTAKE_ITEM` + id dòng (unique index chống post lại). Kho khu dùng
+    `material_transaction` (kèm `StockGuard` + stock lock khu, phát `material.shortage.changed`); kho tổng dùng
+    `parish_material_transaction` (stock lock parish, phát `parish.material.stock.changed`).
+  - **Enum/ledger:** thêm `TransactionType.ADJUSTMENT_SURPLUS` (inflow) và
+    `TransactionReferenceType.STOCKTAKE_ITEM`; nới CHECK constraint dấu số lượng của **cả hai** ledger để nhận
+    `ADJUSTMENT_SURPLUS > 0`.
+  - **Quyền đọc:** PARISH/ADMIN cả giáo xứ; LEADER/MO chỉ phiên của khu mình phụ trách (khu khác → 404).
+- Contract impact: **additive** — thêm 7 operation + 2 kiểu enum mới; không đổi shape endpoint cũ.
+- Migration: **Có** — `20261201153113_F-RES-22_Stocktake` (2 bảng + 2 index + nới 2 CHECK constraint), có `Down()`.
+- Tests: `Resource.UnitTests` **268/268** (thêm 8 test: snapshot kho tổng, thừa/thiếu, bắt buộc lý do,
+  người duyệt ≠ người đếm, 1 phiên mở/vị trí, ghi sổ khu + phát shortage, reject, chặn xem phiên khu khác).
+- Follow-up:
+  - Reporting chưa có báo cáo "tồn cuối mùa vs opening mùa sau" (dữ liệu đã có trong `stocktake_item`);
+    sẽ làm cùng báo cáo FINANCE ở bước "công bố chi thu".
+  - FE web đã có trang `/community/stocktake` + `/material-officer/stocktake` (cùng đợt).
+  - Volume: phiên bị giới hạn 500 vật tư/phiên (đủ cho một khu); nếu cần kiểm kê kho tổng lớn hơn thì tách theo nhóm vật tư.
+
 ## 2026-11-26 (rev 8) — proxy-upload nhận thêm PDF
 - Branch: `feat/backend-workflow-improvements`
 - Service: NotificationAudit

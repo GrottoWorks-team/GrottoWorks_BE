@@ -1,5 +1,29 @@
 # BE Changelog
 
+## 2026-12-02 (rev 19) — Sửa quyền: **leader của task** (không phải trưởng khu) báo cáo vật tư dư
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: Resource + TaskExecution (snapshot)
+- Files: `TaskExecution.Contracts/Events/TaskScopeSnapshot.cs` (thêm `CreatedByUserId`),
+  `TaskExecution.Infrastructure/Events/TaskSnapshotMapper.cs`, `Resource.Domain/Scope/TaskProjection.cs`
+  (`TaskSnapshot.CreatedByUserId`, `TaskProjection.CreatedByUserId`), `Resource.Application/Scope/ScopeReplication.cs`,
+  `Resource.Application/Inventory/MaterialReportHandlers.cs`, `Resource.Infrastructure/Data/Configurations/TaskProjectionConfiguration.cs`,
+  migration `20261201170639_TaskLeaderOnProjection`, test `Inventory/MaterialReportTests.cs`, `Fakes`
+- Change:
+  - Quyền báo cáo vật tư dư đổi từ **trưởng khu** (`work_area.leader_user_id`) sang **leader CỦA VIỆC** —
+    `task.created_by_user_id` (người lập/phụ trách task). Trưởng khu không phải người lập việc thì không báo cáo được.
+  - Để Resource biết người lập việc: `TaskScopeSnapshot` mang thêm `CreatedByUserId`, projection `task_projection`
+    thêm cột `created_by_user_id` (nullable, migration) — snapshot cũ thiếu trường vẫn áp dụng được.
+  - Giữ nguyên kiểm soát: TNV của việc vẫn báo cáo được; việc `CANCELLED` vẫn do assignee hoặc MO của khu;
+    **chỉ MO nghiệm thu mới đổi tồn kho**, phần dư về kho **của khu** (`TASK_RETURN`).
+- Contract impact: **additive** — `TaskScopeSnapshot` thêm trường tuỳ chọn; `POST /tasks/{id}/material-reports` giữ
+  nguyên endpoint/role, chỉ đổi điều kiện chủ thể.
+- Migration: **Có 1** — `TaskLeaderOnProjection` (Resource: `task_projection.created_by_user_id`).
+- Tests: Resource **282** (test đổi sang: leader của việc báo cáo → MO nghiệm thu → 16 đơn vị về kho khu; trưởng khu và
+  leader của việc khác bị 403) — xanh; full BE 1528 xanh; build 0 warning.
+- Follow-up: FE hiện thẻ “Vật tư dư sau khi xong việc” trên trang chi tiết việc (đường LEADER); backend từ chối người
+  không phải leader của việc với `MATERIAL_REPORT_NOT_ASSIGNEE`.
+
 ## 2026-12-02 (rev 18) — Trưởng khu được báo cáo vật tư dư của việc đã xong
 
 - Branch: `feat/backend-workflow-improvements`

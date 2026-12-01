@@ -1,5 +1,22 @@
 # BE Changelog
 
+## 2026-12-02 (rev 22) — Sửa lỗi bật push làm service không khởi động được
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: NotificationAudit
+- Files: `NotificationAudit.Infrastructure/DependencyInjection.cs`
+- Change:
+  - Bỏ `.AddStandardResilienceHandler(...)` khỏi `HttpClient<IPushSender, ExpoPushSender>`. Handler chuẩn của
+    Microsoft yêu cầu `Retry.MaxRetryAttempts >= 1`; đặt `0` (để "không retry") khiến `ValidateOnStart` ném
+    `OptionsValidationException: MaxRetryAttempts ... must be between 1 and 2147483647` và **service chết ngay khi
+    `Push:Enabled=true`** → push thực tế chưa từng chạy được.
+  - Nay dùng `AddHttpClient` thuần với `Timeout = 10s`: đúng ý đồ best-effort, không retry (tránh gửi trùng thông báo),
+    lỗi mạng thì hộp thư in-app vẫn là nguồn sự thật.
+- Contract impact: **không** — chỉ cấu hình nội bộ.
+- Migration: **Không**.
+- Tests: phát hiện bằng kiểm thử thật (bật push trỏ về listener cục bộ, tạo task + phân công TNV → nhận đúng payload);
+  build 0 warning; NotificationAudit 168 test xanh.
+
 ## 2026-12-02 (rev 21) — Push mang `notificationId` để app đánh dấu đã đọc khi chạm
 
 - Branch: `feat/backend-workflow-improvements`

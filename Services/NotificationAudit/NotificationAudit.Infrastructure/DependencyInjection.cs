@@ -45,22 +45,22 @@ public static class DependencyInjection
         var pushEnabled = configuration.GetValue("Push:Enabled", false) && Uri.TryCreate(pushEndpoint, UriKind.Absolute, out _);
         if (pushEnabled)
         {
+            // Push là best effort: KHÔNG bọc `AddStandardResilienceHandler` vì handler đó bắt buộc
+            // `Retry.MaxRetryAttempts >= 1` (đặt 0 sẽ làm `ValidateOnStart` ném OptionsValidationException
+            // và service không khởi động được — phát hiện 02/12/2026 khi bật `Push:Enabled=true`).
+            // Không retry cũng đúng ý đồ: tránh gửi trùng thông báo; lỗi mạng thì hộp thư in-app vẫn có.
             services.AddHttpClient<IPushSender, ExpoPushSender>(client =>
-                {
-                    client.BaseAddress = new Uri(pushEndpoint);
-                    client.Timeout = TimeSpan.FromSeconds(10);
-                })
-                .AddStandardResilienceHandler(options =>
-                {
-                    // Push là best effort: không retry để khỏi gửi trùng thông báo cho người dùng.
-                    options.Retry.MaxRetryAttempts = 0;
-                    options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10);
-                });
+            {
+                client.BaseAddress = new Uri(pushEndpoint);
+                client.Timeout = TimeSpan.FromSeconds(10);
+            });
         }
         else
         {
             services.AddSingleton<IPushSender, DisabledPushSender>();
-        }        services.AddScoped<IUnresolvedNotificationEventStore, UnresolvedNotificationEventStore>();
+        }
+
+        services.AddScoped<IUnresolvedNotificationEventStore, UnresolvedNotificationEventStore>();
         services.AddOptions<NotificationContextReplayOptions>()
             .Bind(configuration.GetSection(NotificationContextReplayOptions.SectionName))
             .Validate(value => value.PollSeconds is >= 5 and <= 300 && value.BatchSize is >= 1 and <= 1000,

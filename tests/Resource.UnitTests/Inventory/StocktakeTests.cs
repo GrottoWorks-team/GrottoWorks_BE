@@ -41,6 +41,7 @@ public sealed class StocktakeTests
     private sealed record Handlers(
         OpenStocktakeCommandHandler Open,
         UpdateStocktakeCountsCommandHandler Update,
+        AddStocktakeItemCommandHandler Add,
         SubmitStocktakeCommandHandler Submit,
         ApproveStocktakeCommandHandler Approve,
         RejectStocktakeCommandHandler Reject,
@@ -58,6 +59,7 @@ public sealed class StocktakeTests
         return new Handlers(
             new OpenStocktakeCommandHandler(access, parishAccess, _inventory, _parishInventory, _stocktakes, _catalog, user, _unitOfWork),
             new UpdateStocktakeCountsCommandHandler(context, _stocktakes, _catalog, _unitOfWork),
+            new AddStocktakeItemCommandHandler(context, _stocktakes, _catalog, _unitOfWork),
             new SubmitStocktakeCommandHandler(context, _stocktakes, _catalog, _unitOfWork),
             new ApproveStocktakeCommandHandler(context, _inventory, _parishInventory, _areaLock, _parishLock, reader, shortages,
                 _catalog, _events, user, _unitOfWork),
@@ -210,6 +212,51 @@ public sealed class StocktakeTests
         var rejected = await approver.Reject.HandleAsync(new RejectStocktakeCommand(opened.Id, null, "Đếm lại"));
         rejected.Status.Should().Be(StocktakeStatus.Rejected);
         _parishInventory.Ledger.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Stock_that_is_not_in_the_ledger_can_be_added_to_the_count()
+    {
+        // P2-4: hàng có thực nhưng hệ thống = 0 phải kiểm kê được (đúng ca “kê khống”).
+        SeedParishStock(5);
+        var counter = For(_parishUser);
+        var opened = await counter.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, null, null));
+        var extra = _catalog.SeedMaterial(_catalog.SeedCategory(), "STAR", "Ngôi sao", "cái");
+
+        var added = await counter.Add.HandleAsync(new AddStocktakeItemCommand(opened.Id, opened.Version, extra.MaterialId));
+
+        added.Items.Should().HaveCount(2);
+        var line = added.Items.Single(item => item.MaterialId == extra.MaterialId);
+        line.SystemQuantity.Should().Be(0);
+
+        (await Fails(() => counter.Add.HandleAsync(new AddStocktakeItemCommand(opened.Id, added.Version, extra.MaterialId))))
+            .Code.Should().Be("STOCKTAKE_DUPLICATE_MATERIAL");
+
+        // Đếm đủ 2 dòng rồi duyệt → dòng ngoài sổ vào kho như ADJUSTMENT_SURPLUS.
+        await counter.Update.HandleAsync(new UpdateStocktakeCountsCommand(
+            opened.Id, added.Version,
+            [
+                new StocktakeCountInput(added.Items[0].Id, 5, 0, 0, null),
+                new StocktakeCountInput(line.Id, 3, 0, 0, "Hàng được tặng chưa vào sổ")
+            ]));
+        await counter.Submit.HandleAsync(new SubmitStocktakeCommand(opened.Id, null));
+        await For(_approver).Approve.HandleAsync(new ApproveStocktakeCommand(opened.Id, null));
+
+        _parishInventory.Ledger.Should().ContainSingle(row =>
+            row.MaterialId == extra.MaterialId && row.Type == TransactionType.AdjustmentSurplus && row.Quantity == 3);
+    }
+
+    [Fact]
+    public async Task An_inactive_material_cannot_be_added()
+    {
+        SeedParishStock(5);
+        var counter = For(_parishUser);
+        var opened = await counter.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, null, null));
+        var retired = _catalog.SeedMaterial(_catalog.SeedCategory(), "OLD", "Đèn cũ", "bộ");
+        retired.Update(null, null, null, Domain.Catalog.CatalogStatus.Inactive, isReferenced: true);
+
+        (await Fails(() => counter.Add.HandleAsync(new AddStocktakeItemCommand(opened.Id, opened.Version, retired.MaterialId))))
+            .Code.Should().Be("MATERIAL_INACTIVE");
     }
 
     [Fact]

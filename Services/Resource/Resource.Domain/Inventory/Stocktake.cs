@@ -186,6 +186,35 @@ public sealed class Stocktake
         _ = now;
     }
 
+    /// <summary>
+    /// P2-4 (01/12/2026): add a material the ledger does not hold (system quantity 0) so the counter can record stock
+    /// that physically exists — the exact “kê khống” case a count must be able to expose. Only while the count is a draft.
+    /// </summary>
+    public void AddOffBookItem(Guid materialId, DateTimeOffset now)
+    {
+        EnsureDraft("Only a draft stocktake can add a material.");
+
+        if (materialId == Guid.Empty)
+        {
+            throw DomainRuleException.Validation("STOCKTAKE_INVALID", "A material is required.");
+        }
+
+        if (_items.Any(item => item.MaterialId == materialId))
+        {
+            throw new DomainRuleException(
+                "STOCKTAKE_DUPLICATE_MATERIAL",
+                "This material is already part of the stocktake — count it on its existing line.");
+        }
+
+        if (_items.Count >= MaxItems)
+        {
+            throw DomainRuleException.Validation("STOCKTAKE_TOO_MANY_ITEMS", $"A stocktake holds at most {MaxItems} materials.");
+        }
+
+        _items.Add(StocktakeItem.Open(StocktakeId, materialId, 0));
+        _ = now;
+    }
+
     /// <summary>Sends the count for approval; every line must be counted and every variance explained.</summary>
     public void Submit(DateTimeOffset now)
     {

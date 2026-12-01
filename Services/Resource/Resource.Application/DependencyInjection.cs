@@ -84,6 +84,7 @@ public static class DependencyInjection
         services.AddScoped<StocktakeContext>();
         services.AddScoped<OpenStocktakeCommandHandler>();
         services.AddScoped<UpdateStocktakeCountsCommandHandler>();
+        services.AddScoped<AddStocktakeItemCommandHandler>();
         services.AddScoped<SubmitStocktakeCommandHandler>();
         services.AddScoped<ApproveStocktakeCommandHandler>();
         services.AddScoped<RejectStocktakeCommandHandler>();

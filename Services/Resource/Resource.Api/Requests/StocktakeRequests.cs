@@ -56,3 +56,12 @@ public sealed class ApproveStocktakeRequest
     [StringLength(500, ErrorMessage = "The self-approval reason must not exceed 500 characters.")]
     public string? SelfApprovalReason { get; init; }
 }
+
+/// <summary>P2-4 <c>addStocktakeItem</c>: a material the ledger does not hold (system quantity 0) that physically exists.</summary>
+public sealed class AddStocktakeItemRequest
+{
+    public long? Version { get; init; }
+
+    [Required(ErrorMessage = "Material is required.")]
+    public Guid? MaterialId { get; init; }
+}

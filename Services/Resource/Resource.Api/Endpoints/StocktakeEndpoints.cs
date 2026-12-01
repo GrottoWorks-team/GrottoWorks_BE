@@ -56,6 +56,18 @@ public static class StocktakeEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // P2-4 (01/12/2026): thêm vật tư “ngoài sổ” (tồn hệ thống 0) để kiểm kê ghi nhận hàng có thực.
+        group.MapPost("/{stocktakeId:guid}/items", AddItemAsync)
+            .WithName("addStocktakeItem")
+            .RequireAuthorization(policy => policy.RequireRole(Writers))
+            .Accepts<AddStocktakeItemRequest>("application/json")
+            .Produces<ApiResponse<StocktakeDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/{stocktakeId:guid}/submit", SubmitAsync)
             .WithName("submitStocktake")
             .RequireAuthorization(policy => policy.RequireRole(Writers))
@@ -153,12 +165,26 @@ public static class StocktakeEndpoints
         VersionedCommandRequest request,
         HttpContext httpContext,
         SubmitStocktakeCommandHandler handler,
-        CancellationToken cancellationToken) =>
-        Results.Ok(ApiResults.Ok(
+        CancellationToken cancellationToken) =>        Results.Ok(ApiResults.Ok(
             await handler.HandleAsync(
                 new SubmitStocktakeCommand(
                     stocktakeId,
                     VersionHeader.Resolve(request.Version, httpContext, "STOCKTAKE_VERSION_MISMATCH")),
+                cancellationToken),
+            httpContext));
+
+    private static async Task<IResult> AddItemAsync(
+        Guid stocktakeId,
+        AddStocktakeItemRequest request,
+        HttpContext httpContext,
+        AddStocktakeItemCommandHandler handler,
+        CancellationToken cancellationToken) =>
+        Results.Ok(ApiResults.Ok(
+            await handler.HandleAsync(
+                new AddStocktakeItemCommand(
+                    stocktakeId,
+                    VersionHeader.Resolve(request.Version, httpContext, "STOCKTAKE_VERSION_MISMATCH"),
+                    request.MaterialId!.Value),
                 cancellationToken),
             httpContext));
 

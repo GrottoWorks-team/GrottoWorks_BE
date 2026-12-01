@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-01 (rev 15) — Kiểm kê thêm vật tư “ngoài sổ” (P2-4)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files: `Resource.Domain/Inventory/Stocktake.cs` (`AddOffBookItem`),
+  `Resource.Application/Inventory/StocktakeHandlers.cs` (`AddStocktakeItemCommand` + handler),
+  `Resource.Application/DependencyInjection.cs`, `Resource.Api/Requests/StocktakeRequests.cs`,
+  `Resource.Api/Endpoints/StocktakeEndpoints.cs`, `tests/Resource.UnitTests/Inventory/StocktakeTests.cs`
+- Change:
+  - `POST /api/v1/stocktakes/{stocktakeId}/items` (MO của khu / PARISH, If-Match): thêm một vật tư **chưa có trong sổ**
+    (tồn hệ thống 0) vào phiên kiểm kê đang `DRAFT`, để đếm được hàng có thực mà hệ thống ghi 0 (hàng được tặng chưa
+    nhập sổ, hàng sót sổ — đúng ca “kê khống” cần phát hiện). Khi duyệt, phần chênh lệch được ghi
+    `ADJUSTMENT_SURPLUS` như mọi dòng khác.
+  - Chặn trùng vật tư trong cùng phiên (`STOCKTAKE_DUPLICATE_MATERIAL`), chặn vật tư ngừng dùng
+    (`MATERIAL_INACTIVE`) và vật tư không tồn tại (`MATERIAL_UNKNOWN`); vẫn giữ trần số dòng của một phiên.
+- Contract impact: **additive** — 1 endpoint mới.
+- Migration: Không (dùng bảng `stocktake_item` sẵn có).
+- Tests: Resource **276** (+2: thêm dòng ngoài sổ rồi đếm/duyệt ghi tồn; vật tư ngừng dùng bị chặn) — xanh.
+- Follow-up: FE đã có nút “Thêm vật tư” ở phiên DRAFT. Còn lại của audit: P2-3 (đồ mượn giảm thiếu hụt + vào báo cáo
+  vật tư — cần thêm `MaterialId` vào `BorrowedItem` + migration + mobile), P2-5 (endpoint tổng hợp “còn vướng gì”
+  trước khi verify), P2-6 (push/offline mobile), P2-10 (thu dọn bắt buộc báo cáo vật tư — cần event
+  Resource → TaskExecution + cột đánh dấu trên task).
+
 ## 2026-12-01 (rev 14) — Sổ quỹ + NO_SHOW/waitlist + báo cáo quyết toán + thông báo 3 luồng + chặn tự duyệt + TNV tự huỷ đơn
 
 - Branch: `feat/backend-workflow-improvements`

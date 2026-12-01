@@ -21,6 +21,8 @@ public sealed record UpdateStocktakeCountsCommand(
 
 public sealed record SubmitStocktakeCommand(Guid StocktakeId, long? Version);
 
+public sealed record AddStocktakeItemCommand(Guid StocktakeId, long? Version, Guid MaterialId);
+
 public sealed record ApproveStocktakeCommand(Guid StocktakeId, long? Version, string? SelfApprovalReason = null);
 
 public sealed record RejectStocktakeCommand(Guid StocktakeId, long? Version, string? Reason);
@@ -204,6 +206,45 @@ public sealed class UpdateStocktakeCountsCommandHandler(
         var materials = (await catalog.GetMaterialsAsync(
                 stocktake.Items.Select(item => item.MaterialId).Distinct().ToList(), cancellationToken))
             .ToDictionary(material => material.MaterialId);
+        return StocktakeDto.From(stocktake, materials, scope?.Name);
+    }
+}
+
+/// <summary>
+/// P2-4 (01/12/2026) <c>addStocktakeItem</c>: add a material the ledger does not hold (system quantity 0) so stock that
+/// physically exists can be counted and posted as ADJUSTMENT_SURPLUS on approval.
+/// </summary>
+public sealed class AddStocktakeItemCommandHandler(
+    StocktakeContext context,
+    IStocktakeStore store,
+    IMaterialCatalogStore catalog,
+    IUnitOfWork unitOfWork)
+{
+    public Task<StocktakeDto> HandleAsync(AddStocktakeItemCommand command, CancellationToken cancellationToken = default) =>
+        unitOfWork.ExecuteAsync(() => HandleInTransactionAsync(command, cancellationToken), cancellationToken);
+
+    private async Task<StocktakeDto> HandleInTransactionAsync(AddStocktakeItemCommand command, CancellationToken cancellationToken)
+    {
+        var (stocktake, scope) = await context.LoadForWriteAsync(command.StocktakeId, cancellationToken);
+        stocktake.EnsureVersion(command.Version);
+
+        var material = (await catalog.GetMaterialsAsync([command.MaterialId], cancellationToken)).SingleOrDefault();
+        if (material is null)
+        {
+            throw DomainRuleException.NotFound("MATERIAL_UNKNOWN", "The material does not exist.");
+        }
+
+        if (material.Status != CatalogStatus.Active)
+        {
+            throw new DomainRuleException("MATERIAL_INACTIVE", "The material is inactive, so it cannot be counted.");
+        }
+
+        stocktake.AddOffBookItem(command.MaterialId, DateTimeOffset.UtcNow);
+        await store.SaveChangesAsync(cancellationToken);
+
+        var materials = (await catalog.GetMaterialsAsync(
+                stocktake.Items.Select(item => item.MaterialId).Distinct().ToList(), cancellationToken))
+            .ToDictionary(row => row.MaterialId);
         return StocktakeDto.From(stocktake, materials, scope?.Name);
     }
 }

@@ -196,6 +196,10 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("last_reminded_on");
 
+                    b.Property<Guid?>("MaterialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("material_id");
+
                     b.Property<Guid>("OfferedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("offered_by_user_id");

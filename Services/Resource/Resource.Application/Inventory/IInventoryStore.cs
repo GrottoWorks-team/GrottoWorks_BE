@@ -42,6 +42,16 @@ public interface IInventoryStore
         Guid? materialId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// P2-3 (01/12/2026): quantity lent to the work area per (work area, material) — borrowed items that the officer
+    /// matched to a catalog material and that are accepted/issued/in use. They are not stock, but they cover the
+    /// requirement, so the parish does not buy again what a parishioner already lent.
+    /// </summary>
+    Task<IReadOnlyList<QuantityByMaterial>> GetBorrowedTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds,
+        Guid? materialId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<MaterialTransaction>> ListTransactionsAsync(TransactionQuery query, CancellationToken cancellationToken = default);
 
     Task SaveChangesAsync(CancellationToken cancellationToken = default);

@@ -44,9 +44,23 @@ public sealed class InventoryCalculatorTests
         figures.Shortage.Should().Be(expectedShortage);
     }
 
-    [Fact]
-    public void Donation_scenario_from_BA_edge_case_17_counts_only_usable()
+    [Theory]
+    // Đồ mượn đã gắn vật tư bù vào nhu cầu: required 50, sổ có 20, mượn 30 → hết thiếu (không mua trùng).
+    [InlineData(50, 20, 30, 0)]
+    [InlineData(50, 20, 10, 20)]
+    [InlineData(50, 50, 30, 0)]
+    public void Borrowed_equipment_covers_the_requirement_without_becoming_stock(
+        decimal required, decimal ledger, decimal borrowed, decimal expectedShortage)
     {
+        var figures = InventoryCalculator.Calculate(required, ledger, 0, 0, borrowed);
+
+        figures.Shortage.Should().Be(expectedShortage);
+        // Đồ mượn không bao giờ vào tồn kho của khu.
+        figures.ConfirmedAvailable.Should().Be(ledger);
+    }
+
+    [Fact]
+    public void Donation_scenario_from_BA_edge_case_17_counts_only_usable()    {
         // MATERIAL donation of 15 with 3 unusable → only 12 are posted (DONATION_RECEIPT +12).
         var ledger = new[]
         {

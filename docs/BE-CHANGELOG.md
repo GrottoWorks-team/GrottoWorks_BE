@@ -1,5 +1,31 @@
 # BE Changelog
 
+## 2026-12-01 (rev 16) — Đồ mượn bù vào thiếu hụt vật tư (P2-3)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files: `Resource.Domain/Contributions/BorrowedItem.cs` (thêm `MaterialId` + `Accept(..., materialId)`),
+  `Resource.Domain/Inventory/InventoryCalculator.cs`, `Resource.Application/Inventory/IInventoryStore.cs`,
+  `Resource.Application/Inventory/InventoryReader.cs`, `Resource.Application/Contributions/BorrowedItemHandlers.cs`
+  (`AcceptLoanOfferCommand.MaterialId`, DTO trả `materialId`), `Resource.Api/Requests/BorrowedItemRequests.cs`,
+  `Resource.Api/Endpoints/BorrowedItemEndpoints.cs`, `Resource.Infrastructure/Inventory/InventoryStore.cs`,
+  `Resource.Infrastructure/Data/Configurations/BorrowedItemConfigurations.cs`, migration `P2-03_BorrowedMaterialLink`,
+  tests `InventoryCalculatorTests`, `BorrowedItemTests`, `Fakes`
+- Change:
+  - **Đồ mượn gắn được vật tư trong danh mục:** khi MO nhận chào cho mượn (`POST /loan-offers/{id}/accept`) có thể chọn
+    `materialId` cho món đồ; `BorrowedItemDto` trả thêm `materialId`. Đồ ngoài danh mục vẫn nhận bình thường (không gắn).
+  - **Thiếu hụt trừ phần đã mượn:** `InventoryCalculator.Calculate` nhận thêm `borrowedAvailable`; `InventoryReader` lấy
+    tổng đồ mượn theo (khu, vật tư) từ các món `ACCEPTED/ISSUED/IN_USE` đã gắn vật tư
+    (`IInventoryStore.GetBorrowedTotalsAsync`). Nhờ vậy giáo xứ **không mua lại** phần giáo dân đã cho mượn, và đồ mượn
+    **không bao giờ** vào tồn kho/ledger (chỉ bù nhu cầu). Khi trả đồ (RETURNED) phần bù tự mất.
+  - Guard mua hiện có (`PurchaseShortageGuard`) dùng cùng con số thiếu hụt nên cũng không đặt mua trùng.
+- Contract impact: **additive** — `AcceptLoanOfferRequest` thêm `materialId` (tuỳ chọn), `BorrowedItemDto` thêm
+  `materialId`; không đổi mã lỗi cũ (thêm `LOAN_MATERIAL_INVALID` cho id rỗng).
+- Migration: **Có 1** — `P2-03_BorrowedMaterialLink` (Resource: `borrowed_item.material_id`, nullable cho dữ liệu cũ).
+- Tests: Resource **280** (+4: bảng bù thiếu hụt theo đồ mượn, gắn/không gắn vật tư khi nhận chào) — xanh; full BE 1526 xanh.
+- Follow-up: FE đã có ô chọn vật tư trong dialog nhận chào. Báo cáo vật tư của Reporting vẫn chưa có cột “đã mượn”
+  (cần event `material.borrowed.changed` + read model) — ghi nhận cho vòng sau cùng P2-5/P2-6/P2-10.
+
 ## 2026-12-01 (rev 15) — Kiểm kê thêm vật tư “ngoài sổ” (P2-4)
 
 - Branch: `feat/backend-workflow-improvements`

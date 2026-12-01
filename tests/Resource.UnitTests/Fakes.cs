@@ -236,9 +236,19 @@ public sealed class FakeInventoryStore(FakeRequirementStore requirements) : Reso
             .Select(g => new Resource.Application.Inventory.QuantityByMaterial(g.Key.WorkAreaId, g.Key.MaterialId, g.Sum(row => row.AllocatedQuantity)))
             .ToList());
 
+    /// <summary>P2-3: đồ mượn đã gắn vật tư, coi như bù được nhu cầu của khu.</summary>
+    public List<(Guid WorkAreaId, Guid MaterialId, decimal Quantity)> Borrowed { get; } = [];
+
+    public Task<IReadOnlyList<Resource.Application.Inventory.QuantityByMaterial>> GetBorrowedTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds, Guid? materialId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Application.Inventory.QuantityByMaterial>>(Borrowed
+            .Where(row => workAreaIds.Contains(row.WorkAreaId) && (materialId is null || row.MaterialId == materialId))
+            .GroupBy(row => (row.WorkAreaId, row.MaterialId))
+            .Select(g => new Resource.Application.Inventory.QuantityByMaterial(g.Key.WorkAreaId, g.Key.MaterialId, g.Sum(row => row.Quantity)))
+            .ToList());
+
     public Task<IReadOnlyList<Resource.Domain.Inventory.MaterialTransaction>> ListTransactionsAsync(
-        Resource.Application.Inventory.TransactionQuery query, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialTransaction>>(Ledger
+        Resource.Application.Inventory.TransactionQuery query, CancellationToken cancellationToken = default) =>        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialTransaction>>(Ledger
             .Where(t => t.MaterialId == query.MaterialId && query.WorkAreaIds.Contains(t.WorkAreaId) &&
                         (query.From is null || t.TransactionDate >= query.From) && (query.To is null || t.TransactionDate <= query.To))
             .OrderByDescending(t => t.TransactionDate)

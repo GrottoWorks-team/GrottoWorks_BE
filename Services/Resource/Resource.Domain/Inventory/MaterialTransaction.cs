@@ -42,7 +42,10 @@ public enum TransactionReferenceType
     ParishPurchaseItem,
 
     /// <summary>An approved stocktake line posting its surplus/lost correction (F-RES-22).</summary>
-    StocktakeItem
+    StocktakeItem,
+
+    /// <summary>Unused stock returned from a work area to the parish warehouse (F-RES-23).</summary>
+    ParishReturnItem
 }
 
 /// <summary>

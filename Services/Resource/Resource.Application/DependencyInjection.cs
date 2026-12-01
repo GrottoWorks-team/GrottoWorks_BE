@@ -90,6 +90,14 @@ public static class DependencyInjection
         services.AddScoped<ListStocktakesQueryHandler>();
         services.AddScoped<GetStocktakeQueryHandler>();
 
+        // F-RES-23 unused stock returned from a work area to the parish warehouse
+        services.AddScoped<ParishReturnAccess>();
+        services.AddScoped<CreateParishReturnCommandHandler>();
+        services.AddScoped<ConfirmParishReturnCommandHandler>();
+        services.AddScoped<CancelParishReturnCommandHandler>();
+        services.AddScoped<ListParishReturnsQueryHandler>();
+        services.AddScoped<GetParishReturnQueryHandler>();
+
         // F-RES-17 task material reports
         services.AddScoped<MaterialReportContext>();
         services.AddScoped<SubmitMaterialReportCommandHandler>();

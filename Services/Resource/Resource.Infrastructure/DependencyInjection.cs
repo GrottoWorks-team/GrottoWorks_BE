@@ -53,6 +53,7 @@ public static class DependencyInjection
         services.AddScoped<IParishInventoryStore, ParishInventoryStore>();
         services.AddScoped<IParishDistributionStore, ParishDistributionStore>();
         services.AddScoped<IStocktakeStore, StocktakeStore>();
+        services.AddScoped<IParishReturnStore, ParishReturnStore>();
         services.AddScoped<IParishStockLock, PostgresParishStockLock>();
         services.AddScoped<IAllocationStore, AllocationStore>();
         services.AddScoped<ITaskMaterialReportStore, TaskMaterialReportStore>();

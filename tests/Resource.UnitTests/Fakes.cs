@@ -484,6 +484,42 @@ public sealed class FakeAllocationStore(FakeInventoryStore inventory) : Resource
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
+/// <summary>In-memory returns of unused stock to the parish warehouse (F-RES-23).</summary>
+public sealed class FakeParishReturnStore : Resource.Application.Inventory.IParishReturnStore
+{
+    public List<Resource.Domain.Inventory.ParishReturn> Returns { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public Task<T> InTransactionAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default) => operation();
+
+    public Task<Resource.Domain.Inventory.ParishReturn?> GetAsync(Guid parishReturnId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Returns.FirstOrDefault(parishReturn => parishReturn.ParishReturnId == parishReturnId));
+
+    public Task<PagedResult<Resource.Domain.Inventory.ParishReturn>> SearchAsync(
+        Resource.Application.Inventory.ParishReturnSearch search,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = Returns
+            .Where(parishReturn => parishReturn.ParishId == search.ParishId &&
+                                   (search.SeasonId is null || parishReturn.SeasonId == search.SeasonId) &&
+                                   (search.WorkAreaIds is null || search.WorkAreaIds.Contains(parishReturn.SourceWorkAreaId)) &&
+                                   (search.Status is null || parishReturn.Status == search.Status))
+            .OrderByDescending(parishReturn => parishReturn.IssuedAt)
+            .ToList();
+        return Task.FromResult(new PagedResult<Resource.Domain.Inventory.ParishReturn>(
+            rows.Skip((search.Page - 1) * search.Size).Take(search.Size).ToList(), rows.Count));
+    }
+
+    public void Add(Resource.Domain.Inventory.ParishReturn parishReturn) => Returns.Add(parishReturn);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>In-memory physical counts (F-RES-22).</summary>
 public sealed class FakeStocktakeStore : Resource.Application.Inventory.IStocktakeStore
 {

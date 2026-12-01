@@ -1,5 +1,39 @@
 # BE Changelog
 
+## 2026-12-01 (rev 10) — F-RES-23 thu hồi vật tư chưa dùng từ khu về kho tổng
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files:
+  - `Resource.Domain/Inventory/ParishReturn.cs` (mới), `Resource.Domain/Inventory/MaterialTransaction.cs`
+  - `Resource.Application/Inventory/ParishReturnContracts.cs`, `ParishReturnHandlers.cs` (mới),
+    `Resource.Application/DependencyInjection.cs`
+  - `Resource.Infrastructure/Inventory/ParishReturnStore.cs` (mới),
+    `Data/Configurations/ParishReturnConfigurations.cs` (mới), `Data/ResourceDbContext.cs`, `DependencyInjection.cs`
+  - `Resource.Api/Requests/ParishReturnRequests.cs`, `Endpoints/ParishReturnEndpoints.cs` (mới), `Endpoints/ResourceEndpoints.cs`
+  - `Data/Migrations/*_F-RES-23_ParishReturn*.cs` (+ snapshot)
+  - `tests/Resource.UnitTests/Inventory/ParishReturnTests.cs` (mới, 5 test), `tests/Resource.UnitTests/Fakes.cs`
+- Change:
+  - **Bảng `parish_return` + `parish_return_item`:** chiều ngược của phiếu phân xuống — vật tư chưa dùng của **một khu**
+    trả về **kho tổng** trước khi chốt mùa. Trạng thái `IN_TRANSIT → RECEIVED | CANCELLED`.
+  - **Endpoint mới:** `POST /api/v1/parish-returns` (MO của khu hoặc PARISH),
+    `GET /api/v1/parish-returns`, `GET /{id}`, `POST /{id}/confirm-receipt` (PARISH),
+    `POST /{id}/cancel` (PARISH/MO, lý do bắt buộc).
+  - **Ghi sổ:** gửi phiếu → `TRANSFER_OUT` ở **sổ khu** (dưới stock lock khu + `StockGuard`: không vượt phần chưa
+    phân bổ; phát `material.shortage.changed`); PARISH xác nhận → chỉ **số dùng được** post
+    `DISTRIBUTION_RETURN` vào **sổ kho tổng** (phát `parish.material.stock.changed`); huỷ trước khi nhận
+    → `TRANSFER_IN` trả hàng về khu.
+  - `received_usable + received_unusable ≤ returned` (`422 PARISH_RETURN_RECEIPT_EXCEEDS_SENT`).
+  - **Reference mới:** `TransactionReferenceType.PARISH_RETURN_ITEM` (mỗi dòng chỉ post một lần/loại nhờ unique index).
+  - **Quyền đọc:** PARISH/ADMIN cả giáo xứ; LEADER/MO chỉ phiếu của khu mình (khu khác → 404).
+- Contract impact: **additive** — 5 operation mới + 1 reference type; không đổi endpoint cũ.
+- Migration: **Có** — `F-RES-23_ParishReturn` (2 bảng + 2 index + 1 CHECK), có `Down()`.
+- Tests: `Resource.UnitTests` **273/273** (thêm 5 test: gửi phiếu rời sổ khu, xác nhận chỉ usable vào kho,
+  nhận vượt số gửi bị chặn, huỷ hoàn hàng về khu, không vượt tồn chưa phân bổ).
+- Follow-up:
+  - FE web đã có `/material-officer/returns` + `/community/warehouse/returns` (cùng đợt).
+  - Báo cáo FINANCE/`công bố chi thu` sẽ dùng dữ liệu phiếu trả + phiếu phân xuống để đối chiếu tồn khu ↔ kho tổng.
+
 ## 2026-12-01 (rev 9) — F-RES-22 kiểm kê vật tư cuối mùa (stocktake)
 
 - Branch: `feat/backend-workflow-improvements`

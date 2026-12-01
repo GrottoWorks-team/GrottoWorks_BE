@@ -1095,6 +1095,112 @@ namespace Resource.Infrastructure.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Resource.Domain.Inventory.ParishReturn", b =>
+                {
+                    b.Property<Guid>("ParishReturnId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parish_return_id");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<Guid>("IssuedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issued_by_user_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("return_note");
+
+                    b.Property<Guid>("ParishId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parish_id");
+
+                    b.Property<DateTimeOffset?>("ReceivedConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_confirmed_at");
+
+                    b.Property<Guid?>("ReceivedConfirmedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("received_confirmed_by_user_id");
+
+                    b.Property<Guid>("SeasonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("season_id");
+
+                    b.Property<Guid>("SourceWorkAreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_work_area_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("return_status");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("ParishReturnId");
+
+                    b.HasIndex(new[] { "ParishId", "SeasonId", "SourceWorkAreaId" }, "ix_parish_return_parish_season_area");
+
+                    b.ToTable("parish_return", (string)null);
+                });
+
+            modelBuilder.Entity("Resource.Domain.Inventory.ParishReturnItem", b =>
+                {
+                    b.Property<Guid>("ParishReturnItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parish_return_item_id");
+
+                    b.Property<Guid>("MaterialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("material_id");
+
+                    b.Property<Guid>("ParishReturnId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parish_return_id");
+
+                    b.Property<decimal?>("ReceivedUnusableQuantity")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("received_unusable_quantity");
+
+                    b.Property<decimal?>("ReceivedUsableQuantity")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("received_usable_quantity");
+
+                    b.Property<decimal>("ReturnedQuantity")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("returned_quantity");
+
+                    b.HasKey("ParishReturnItemId");
+
+                    b.HasIndex("MaterialId");
+
+                    b.HasIndex("ParishReturnId", "MaterialId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_parish_return_item_material");
+
+                    b.ToTable("parish_return_item", null, t =>
+                        {
+                            t.HasCheckConstraint("parish_return_item_valid_quantities", "\"returned_quantity\" > 0 AND (\"received_usable_quantity\" IS NULL OR \"received_usable_quantity\" >= 0) AND (\"received_unusable_quantity\" IS NULL OR \"received_unusable_quantity\" >= 0)");
+                        });
+                });
+
             modelBuilder.Entity("Resource.Domain.Inventory.Stocktake", b =>
                 {
                     b.Property<Guid>("StocktakeId")
@@ -2343,6 +2449,21 @@ namespace Resource.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Resource.Domain.Inventory.ParishReturnItem", b =>
+                {
+                    b.HasOne("Resource.Domain.Catalog.Material", null)
+                        .WithMany()
+                        .HasForeignKey("MaterialId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Resource.Domain.Inventory.ParishReturn", null)
+                        .WithMany("Items")
+                        .HasForeignKey("ParishReturnId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Resource.Domain.Inventory.StocktakeItem", b =>
                 {
                     b.HasOne("Resource.Domain.Catalog.Material", null)
@@ -2488,6 +2609,11 @@ namespace Resource.Infrastructure.Data.Migrations
                 });
 
             modelBuilder.Entity("Resource.Domain.Inventory.ParishPurchaseReceipt", b =>
+                {
+                    b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Resource.Domain.Inventory.ParishReturn", b =>
                 {
                     b.Navigation("Items");
                 });

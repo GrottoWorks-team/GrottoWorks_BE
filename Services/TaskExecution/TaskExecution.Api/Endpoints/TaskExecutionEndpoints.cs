@@ -18,6 +18,7 @@ public static class TaskExecutionEndpoints
         app.MapAttendanceEndpoints();
         app.MapAttendanceReviewEndpoints();
         app.MapCheckOutEndpoints();
+        app.MapAttendanceCloseEndpoints();
         app.MapAttendanceQueryEndpoints();
         app.MapAttendanceCorrectionEndpoints();
         app.MapAttendanceCorrectionReviewEndpoints();

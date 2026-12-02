@@ -1,5 +1,36 @@
 # BE Changelog
 
+## 2026-12-02 (rev 27) — `closeAttendanceSession`: trưởng khu đóng phiên chấm công hộ
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution (+ ApiGateway route)
+- Files: `Application/Attendance/AttendanceClose.cs` (mới),
+  `Application/Scopes/TaskScopeAccess.cs` (`GetWorkAreaForLeaderOrParishWriteAsync`),
+  `Api/Endpoints/AttendanceCloseEndpoints.cs` (mới), `Api/Endpoints/TaskExecutionEndpoints.cs`,
+  `ApiGateway/YarpApiGateway/appsettings.json`, tests `Application/AttendanceCloseTests.cs` (mới),
+  `Api/AttendanceRouteTests.cs`
+- Change:
+  - **`POST /api/v1/attendance/{attendanceId}/close`** (LEADER của khu | PARISH): đóng phiên chấm công đang
+    mở khi TNV quên check-out. Body `{ version, reason }` + `If-Match` (dùng `TaskVersionPrecondition`,
+    thiếu/khác → **412** `ATTENDANCE_VERSION_MISMATCH`); `reason` 5–500 ký tự (ngắn hơn → **422**
+    `ATTENDANCE_CLOSE_REASON_REQUIRED`); phiên đã đóng → **409** `ATTENDANCE_NOT_OPEN`;
+    không có phiên → **404** `ATTENDANCE_NOT_FOUND`.
+  - Trả `AttendanceDto` (id, assignmentId, checkInAt, checkOutAt, approvedMinutes, status, version) + `ETag`.
+  - Quyền: thêm `TaskScopeAccess.GetWorkAreaForLeaderOrParishWriteAsync` — trưởng khu phụ trách khu **hoặc**
+    PARISH/ADMIN cùng giáo xứ, vẫn chặn mùa `ARCHIVED` (`SEASON_READ_ONLY`).
+  - Chạy trong advisory lock theo TNV (`ForVolunteerAsync`) ⇒ không đua với TNV tự check-out.
+  - **Audit/lý do**: bảng `attendance` không có cột lý do nên lý do + người đóng đi kèm event
+    `attendance.hours.approved` (`closedByUserId`, `closedOnBehalf`, `reason`) → NotificationAudit ghi
+    activity log, Reporting cộng giờ (`rm_attendance`).
+  - Gateway: thêm route `task-attendance-close-route` → cluster `task` (trước đó FE nhận **404**).
+- Contract impact: **additive** — 1 endpoint mới, không đổi DTO/route cũ.
+- Migration: **Không**.
+- Tests: TaskExecution **423** (+5: đóng hộ đúng + payload event, TNV bị 403 / PARISH được phép, version cũ 412
+  & đóng lần hai 409, lý do < 5 ký tự 422, phiên không tồn tại 404) — xanh.
+- Kiểm thử thật trên stack Docker: leader `ngan.nguyen@…` đóng phiên `09e78e07-…` → **200**, `status=CLOSED`,
+  `version=2`, `ETag "2"`; TNV gọi → **403**; `If-Match "1"` sau khi đóng → **412**; sự kiện chảy tới
+  `reporting_db.rm_attendance` (510.12 giờ). Sau kiểm thử đã khôi phục phiên về `OPEN` để giữ dữ liệu demo.
+
 ## 2026-12-02 (rev 26) — Bổ sung route gateway còn thiếu: kiểm kê kho, trả vật tư, no-show
 
 - Branch: `feat/backend-workflow-improvements`

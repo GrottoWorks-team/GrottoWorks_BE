@@ -58,6 +58,38 @@ public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser c
         return area;
     }
 
+    /// <summary>
+    /// 02/12/2026: thao tác HỘ dân sự (ví dụ trưởng khu đóng phiên chấm công TNV quên check-out) — cho phép
+    /// trưởng khu phụ trách khu đó, hoặc PARISH/ADMIN cùng giáo xứ; vẫn chặn mùa đã lưu trữ.
+    /// </summary>
+    public async Task<(WorkAreaScope WorkArea, SeasonScope Season)> GetWorkAreaForLeaderOrParishWriteAsync(
+        Guid workAreaId,
+        CancellationToken cancellationToken = default)
+    {
+        var workArea = await GetWorkAreaForReadAsync(workAreaId, cancellationToken);
+        var isAreaLeader = currentUser.Role == GrottoWorksRoles.Leader && workArea.LeaderUserId == currentUser.UserId;
+        var isParishAdmin = currentUser.Role is GrottoWorksRoles.Parish or GrottoWorksRoles.Admin;
+        if (!isAreaLeader && !isParishAdmin)
+        {
+            throw DomainRuleException.Forbidden(
+                "WORK_AREA_ACCESS_DENIED",
+                "Only the leader of this work area or the parish administrator can act on its behalf.");
+        }
+
+        var season = await scopes.GetSeasonAsync(workArea.SeasonId, cancellationToken);
+        if (season is null)
+        {
+            throw DomainRuleException.NotFound("SEASON_NOT_FOUND", "The owning season does not exist in TaskExecution.");
+        }
+
+        if (season.IsReadOnly)
+        {
+            throw new DomainRuleException("SEASON_READ_ONLY", "The archived season is read-only.");
+        }
+
+        return (workArea, season);
+    }
+
     public async Task<(WorkAreaScope WorkArea, SeasonScope Season)> GetWorkAreaForVolunteerWriteAsync(
         Guid workAreaId, CancellationToken cancellationToken = default)
     {

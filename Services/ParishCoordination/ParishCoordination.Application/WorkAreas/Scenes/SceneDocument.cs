@@ -16,13 +16,20 @@ public sealed record SceneLayerDto(
     bool Locked,
     IReadOnlyList<Guid>? TaskIds);
 
+/// <summary>
+/// Một model trong scene. <c>Name</c> là tên hiển thị do người dùng đặt (tuỳ chọn, không đổi
+/// <c>AssetId</c>); <c>Locked</c> khoá riêng model để trình dựng không kéo/xoá/nhân bản.
+/// Hai trường này thêm 02/12/2026 theo kiểu additive: tài liệu cũ không có vẫn đọc được.
+/// </summary>
 public sealed record SceneItemDto(
     string Id,
     string AssetId,
     string LayerId,
     IReadOnlyList<double>? Position,
     IReadOnlyList<double>? Rotation,
-    IReadOnlyList<double>? Scale);
+    IReadOnlyList<double>? Scale,
+    string? Name = null,
+    bool? Locked = null);
 
 public sealed record SceneDocumentDto(
     int SchemaVersion,
@@ -36,6 +43,7 @@ public static class SceneDocumentRules
     public const int MaxLayers = 100;
     public const int MaxItems = 5000;
     public const int MaxJsonBytes = 2 * 1024 * 1024;
+    public const int MaxNameLength = 120;
     public const double MaxScale = 1000d;
 
     /// <summary>Chuẩn hoá JSON để `contentHash` ổn định giữa các lần lưu không đổi nội dung.</summary>
@@ -126,6 +134,11 @@ public static class SceneDocumentRules
             if (!layerIds.Contains(item.LayerId))
             {
                 throw Invalid("SCENE_INVALID", $"Item '{item.Id}' points to unknown layer '{item.LayerId}'.");
+            }
+
+            if (item.Name is not null && (item.Name.Trim().Length is 0 or > MaxNameLength))
+            {
+                throw Invalid("SCENE_INVALID", $"Item '{item.Id}' name must be 1-{MaxNameLength} characters when set.");
             }
 
             RequireVector(item.Position, "position", item.Id, allowZero: true);

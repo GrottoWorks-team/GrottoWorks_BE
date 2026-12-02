@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-02 (rev 28) — Scene 3D: tên hiển thị + khoá riêng từng model (additive, `schemaVersion` vẫn 1)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ParishCoordination
+- Files: `Services/ParishCoordination/ParishCoordination.Application/WorkAreas/Scenes/SceneDocument.cs`,
+  `tests/ParishCoordination.UnitTests/DesignSceneTests.cs`
+- Change:
+  - `SceneItemDto` thêm 2 trường **tuỳ chọn** ở cuối: `Name` (1–120 ký tự khi có) và `Locked` (`bool?`).
+    Đây là `record` positional nên JSON cũ thiếu 2 trường vẫn deserialize bình thường (`null`).
+  - `SceneDocumentRules.EnsureValid`: `Name` có mà rỗng/toàn khoảng trắng hoặc > 120 ký tự → **422**
+    `SCENE_INVALID`; `Locked` không cần kiểm (bool).
+  - Không đổi `SupportedSchemaVersion = 1`, không đổi giới hạn layer/item/vector.
+- Contract impact: **additive** — thêm field tuỳ chọn trong tài liệu `scene` của
+  `GET/PUT /api/v1/work-areas/{id}/design-scene`; client cũ (không gửi field) vẫn chạy đúng.
+- Migration: **Không** (scene lưu trong cột `jsonb` `scene_json`).
+- Lưu ý vận hành: `Serialize()` không bỏ giá trị null nên tài liệu lưu mới có thêm
+  `"name":null,"locked":null`; lần Lưu đầu tiên sau khi cập nhật `contentHash` của scene cũ đổi ⇒ tạo
+  **1** `scene_version` dù bố cục không đổi, các lần sau ổn định lại.
+- Tests: ParishCoordination **359** (+2: lưu `name`/`locked` và vẫn `schemaVersion = 1`; tên rỗng → 422) — xanh.
+- FE (cùng ngày): chọn nhiều model (Ctrl/Shift), khoá/mở khoá từng model, đổi tên model, chuyển model
+  đang chọn sang lớp khác, xuất GLB (`GLTFExporter`) + xuất JSON của scene; sửa copy "Lưu trên máy" →
+  "Lưu bản thiết kế" (scene đã lưu server từ giai đoạn B).
+
 ## 2026-12-02 (rev 27) — `closeAttendanceSession`: trưởng khu đóng phiên chấm công hộ
 
 - Branch: `feat/backend-workflow-improvements`

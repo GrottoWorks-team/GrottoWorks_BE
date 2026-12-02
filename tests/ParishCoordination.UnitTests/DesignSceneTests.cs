@@ -156,10 +156,35 @@ public sealed class DesignSceneTests
         exception.Which.StatusCode.Should().Be(403);
     }
 
+    [Fact]
+    public async Task Item_name_and_lock_are_persisted_without_changing_schema_version()
+    {
+        var store = new FakeSceneStore();
+        var document = Document() with
+        {
+            Items =
+            [
+                new SceneItemDto(
+                    "i1", "da-01", "fnd", [0, 0, 0], [0, 0, 0], [1, 1, 1], "Cột trụ chính", true)
+            ]
+        };
+
+        var result = await Handler(store, Leader())
+            .HandleAsync(new SaveWorkAreaSceneCommand(WorkAreaId, 1, document, null, null));
+
+        result.Outcome.Should().Be(SaveSceneOutcome.Success);
+        result.Scene!.SchemaVersion.Should().Be(1);
+        var items = result.Scene.Scene.Items!;
+        items.Should().ContainSingle();
+        items[0].Name.Should().Be("Cột trụ chính");
+        items[0].Locked.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("ITEM_IN_UNKNOWN_LAYER")]
     [InlineData("ZERO_SCALE")]
     [InlineData("UNSUPPORTED_SCHEMA")]
+    [InlineData("EMPTY_ITEM_NAME")]
     public async Task Invalid_documents_are_rejected_with_422(string scenario)
     {
         var store = new FakeSceneStore();
@@ -172,6 +197,10 @@ public sealed class DesignSceneTests
             "ZERO_SCALE" => Document() with
             {
                 Items = [new SceneItemDto("i1", "da-01", "fnd", [0, 0, 0], [0, 0, 0], [0, 1, 1])]
+            },
+            "EMPTY_ITEM_NAME" => Document() with
+            {
+                Items = [new SceneItemDto("i1", "da-01", "fnd", [0, 0, 0], [0, 0, 0], [1, 1, 1], "   ")]
             },
             _ => Document() with { SchemaVersion = 99 }
         };

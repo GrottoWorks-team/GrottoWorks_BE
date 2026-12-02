@@ -1,5 +1,24 @@
 # BE Changelog
 
+## 2026-12-02 (rev 26) — Bổ sung route gateway còn thiếu: kiểm kê kho, trả vật tư, no-show
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ApiGateway (YARP)
+- Files: `ApiGateway/YarpApiGateway/appsettings.json`
+- Change:
+  - Thêm route `resource-parish-returns-route` → `/api/v1/parish-returns/{**catch-all}` (Resource).
+  - Thêm route `resource-stocktakes-route` → `/api/v1/stocktakes/{**catch-all}` (Resource).
+  - Thêm route `task-assignment-no-show-route` → `/api/v1/task-assignments/{assignmentId}/no-show` (Task).
+  - Trước đó FE gọi 3 đường này qua gateway đều **404** dù service đã có endpoint
+    (`ParishReturnEndpoints`, `StocktakeEndpoints`, `AssignmentEndpoints`).
+- Contract impact: **additive** — chỉ mở đường qua gateway.
+- Migration: **Không**.
+- Kiểm thử thật (gateway 6102, token MO): `GET /stocktakes?seasonId=…` → **200**, `GET /parish-returns?seasonId=…`
+  → **200** (0 dòng vì seed chưa có dữ liệu 2 luồng này).
+- Ghi nhận còn thiếu (chưa sửa): **BE chưa có** `POST /api/v1/attendance/{attendanceId}/close` (FE
+  `useCloseAttendanceSession` đang gọi → sẽ 404) — cần handler + audit khi muốn bật tính năng
+  "trưởng khu đóng phiên hộ".
+
 ## 2026-12-02 (rev 25) — Sửa thiếu route gateway cho sổ quỹ & quyết toán chi thu
 
 - Branch: `feat/backend-workflow-improvements`

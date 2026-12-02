@@ -69,6 +69,14 @@ public static class InventoryEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
+        app.MapGet("/api/v1/support-response-materials/{itemId:guid}/support-transfer", GetSupportTransferAsync)
+            .WithName("getSupportTransfer")
+            .WithTags("Support")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer))
+            .Produces<ApiResponse<SupportTransferDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         app.MapPost("/api/v1/support-response-materials/{itemId:guid}/confirm-receipt", ConfirmTransferReceiptAsync)
             .WithName("confirmSupportMaterialReceipt")
             .WithTags("Support")
@@ -158,8 +166,14 @@ public static class InventoryEndpoints
         return Results.Json(ApiResults.Ok(transaction, httpContext), statusCode: StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> ConfirmTransferReceiptAsync(
+    private static async Task<IResult> GetSupportTransferAsync(
         Guid itemId,
+        HttpContext httpContext,
+        GetSupportTransferQueryHandler handler,
+        CancellationToken cancellationToken) =>
+        Results.Ok(ApiResults.Ok(await handler.HandleAsync(itemId, cancellationToken), httpContext));
+
+    private static async Task<IResult> ConfirmTransferReceiptAsync(        Guid itemId,
         ConfirmTransferReceiptRequest request,
         HttpContext httpContext,
         ConfirmTransferReceiptCommandHandler handler,

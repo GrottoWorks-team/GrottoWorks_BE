@@ -48,6 +48,18 @@ public static class SupportResponseEndpoints
             .WithName("listPendingSourceOffers")
             .RequireAuthorization(policy=>policy.RequireRole(GrottoWorksRoles.Leader))
             .Produces<ApiResponse<IReadOnlyList<SupportSourceOfferDto>>>().Produces<ProblemDetails>(401).Produces<ProblemDetails>(403);
+        // 02/12/2026: MO vừa xác nhận nhận vật tư ở Resource → kéo snapshot ngay, không chờ worker 15 giây.
+        group.MapPost("/api/v1/support-response-materials/{itemId:guid}/reconcile",ReconcileReceiptAsync)
+            .WithName("reconcileSupportMaterialReceipt")
+            .RequireAuthorization(policy=>policy.RequireRole(GrottoWorksRoles.Leader,GrottoWorksRoles.MaterialOfficer))
+            .Produces<ApiResponse<SupportReceiptReconciliationDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
+            .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(422).Produces<ProblemDetails>(503);
+    }
+    private static async Task<IResult> ReconcileReceiptAsync(Guid itemId,ReconcileSupportMaterialReceiptHandler handler,
+        HttpContext context,CancellationToken ct)
+    {
+        var result=await handler.HandleAsync(itemId,ct);
+        return Results.Ok(ApiResults.Ok(result,context));
     }
     private static async Task<IResult> ApproveSourceAsync(Guid requestId,Guid materialId,
         [FromBody(EmptyBodyBehavior=Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] VersionedCommandRequest? request,

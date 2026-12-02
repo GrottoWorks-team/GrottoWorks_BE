@@ -1,5 +1,29 @@
 # BE Changelog
 
+## 2026-12-02 (rev 36) — Bổ sung 2 endpoint FE đang gọi thiếu: đọc phiếu chuyển + đồng bộ nhận vật tư hỗ trợ
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource + TaskExecution
+- Files: Resource `Api/Endpoints/InventoryEndpoints.cs`, `Application/Inventory/SupportTransferHandlers.cs`,
+  `Application/DependencyInjection.cs`; TaskExecution `Api/Endpoints/SupportResponseEndpoints.cs`,
+  `Application/Support/ReconcileSupportMaterialReceipt.cs`, `Application/DependencyInjection.cs`
+- Change:
+  - **Resource**: thêm `GET /api/v1/support-response-materials/{itemId}/support-transfer`
+    (`getSupportTransfer`, PARISH/LEADER/MO) trả `SupportTransferDto` **kèm `version`**; quyền đọc theo
+    `WorkAreaAccess.ForReadAsync(targetWorkAreaId)`, thiếu phiếu → 404 `SUPPORT_TRANSFER_NOT_FOUND`.
+    Trước đây FE gọi endpoint này nhưng BE không có → màn “Nhận vật tư hỗ trợ chéo khu” không lấy được `version`
+    nên **không thể xác nhận nhận hàng**.
+  - **TaskExecution**: thêm `POST /api/v1/support-response-materials/{itemId}/reconcile`
+    (`reconcileSupportMaterialReceipt`, LEADER/MO) — gọi `SupportTransferSynchronization.ReconcileAsync` để kéo snapshot
+    `support_transfer` ngay, trả `{ supportRequestId, status, version, item }`; khu đích không đọc được → 403,
+    dữ liệu Resource lệch → 503 `SUPPORT_TRANSFER_SYNC_PENDING` (worker vẫn thử lại 15 giây/lần).
+- Contract impact: **additive** (2 endpoint; không đổi DTO cũ).
+- Migration: **Không**.
+- Tests: TaskExecution **430**, Resource **294** — xanh (route mới đăng ký DI đầy đủ).
+- Dọn hiển thị (cùng ngày): FE bổ sung 33 khoá i18n còn thiếu (7 khoá từng hiện **chữ thô** như `common.update`,
+  `common.remove`, `features.purchases.*`, `features.tasks.noDescription`) và mobile sửa **53 chuỗi mojibake**
+  trong `en.json` (`â€”`, `â€¦`, `â€œ`) — audit lại: FE vi/en 0 key thiếu, mobile 0 key thiếu.
+
 ## 2026-12-02 (rev 35) — Phiếu hoàn tiền vật tư cho trưởng nhóm nhiệm vụ: MO nhập, PARISH duyệt chi → sổ quỹ
 
 - Branch: `feat/backend-workflow-improvements`
@@ -29,8 +53,9 @@
 - Tests: Resource **294** (+3: phiếu chờ duyệt → duyệt phát event đúng số tiền và không phát lại; từ chối đòi lý do và
   không có bút toán; trưởng nhóm gửi hoá đơn còn người lạ bị chặn), Reporting **99** (+3: duyệt → 1 bút toán Chi/Purchase;
   redelivery không ghi trùng; event thiếu payee bị từ chối) — xanh.
-- Còn lại (UI): web PARISH hàng đợi duyệt chi + MO nhập phiếu hoàn; mobile thay `EmergencyPurchaseScreen` bằng
-  “Đã mua giúp — gửi hoá đơn” gọi `/tasks/{id}/reimbursements`.
+- UI (FE cùng ngày): panel **“Phiếu hoàn tiền chờ duyệt chi”** trên trang tài chính của PARISH (duyệt/từ chối kèm ghi chú,
+  cảnh báo từ chối phải có lý do) + cột trạng thái chi trong bảng phiếu. Mobile: màn `EmergencyPurchaseScreen` đổi thành
+  **“Đã mua giúp — gửi hoá đơn”** và gọi `POST /tasks/{id}/reimbursements`, báo “chờ Ban hành giáo duyệt chi”.
 
 ## 2026-12-02 (rev 34) — Yêu cầu vật tư kêu gọi toàn TNV/giáo dân: thông báo toàn giáo xứ
 

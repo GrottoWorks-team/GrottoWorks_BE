@@ -116,6 +116,7 @@ public static class DependencyInjection
         services.AddScoped<ISupportTransferStarter>(provider => provider.GetRequiredService<StartSupportTransferCommandHandler>());
         services.AddScoped<SupportTransferOperationHandler>();
         services.AddScoped<ConfirmTransferReceiptCommandHandler>();
+        services.AddScoped<GetSupportTransferQueryHandler>();
 
         // F-RES-05 shortages
         services.AddScoped<ShortageTracker>();

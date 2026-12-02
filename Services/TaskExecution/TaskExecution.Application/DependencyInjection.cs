@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<TaskExecution.Application.Support.ReviewSupportMemberHandler>();
         services.AddScoped<TaskExecution.Application.Support.ReviewSupportMaterialHandler>();
         services.AddScoped<TaskExecution.Application.Support.ApproveSupportMaterialSourceHandler>();
+        services.AddScoped<TaskExecution.Application.Support.ReconcileSupportMaterialReceiptHandler>();
         services.AddScoped<TaskExecution.Application.Support.ListPendingSourceOffersHandler>();
         services.AddScoped<TaskExecution.Application.Support.SupportMaterialApprovalProcessor>();
         services.AddScoped<TaskExecution.Application.Support.SupportMaterialReviewEvents>();

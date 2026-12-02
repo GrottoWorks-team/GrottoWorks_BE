@@ -31,6 +31,9 @@
     (`SeasonClonedPayload`, mapping source→target) trong cùng transaction; **Resource** copy `material_requirement`
     (chỉ dòng `ACTIVE`), **Readiness** copy phiếu + hạng mục (về `PLANNING`, xoá kết quả/minh chứng). Hai consumer
     dùng inbox chống trùng và bỏ qua nếu khu đích đã có dữ liệu. FE **bỏ** đoạn copy ước lượng phía client.
+  - **`material_requirement` thành nguồn sự thật của “nhu cầu vật tư”**: `MaterialRequirementStore.ListByWorkAreaAsync`
+    đọc dòng ước lượng `ACTIVE` trước, chỉ khi khu chưa có ước lượng mới suy ra từ `task_material_plan` (fallback cho khu
+    cũ). Nhờ vậy tab **Nhu cầu vật tư** và giới hạn **phân ban đầu (F2)** dùng đúng con số ban hành giáo đã nhập.
 - Contract impact: **additive** (1 endpoint mới `submitReadinessForReview`, 1 event mới); **breaking theo quyền**
   (MO mất quyền ghi ước lượng; LEADER mất quyền tạo/nghiệm thu/duyệt readiness) — FE đã cập nhật cùng ngày.
 - Migration: **Không** (không đổi schema).

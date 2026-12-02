@@ -122,4 +122,68 @@ public sealed class SelfPurchaseTests
         _files.Calls.Should().ContainSingle().Which.Purpose.Should().Be(FilePurposes.PurchaseReceipt);
         _unitOfWork.Committed.Should().Be(1);
     }
+
+    private DecideSelfPurchaseCommandHandler Approver(Guid parishUserId) =>
+        new(new ParishWarehouseAccess(_scopes, new FakeCurrentUser(parishUserId, GrottoWorksRoles.Parish, Parish)),
+            _receipts, _catalog, _events, new FakeCurrentUser(parishUserId, GrottoWorksRoles.Parish, Parish), _unitOfWork);
+
+    [Fact]
+    public async Task Receipt_waits_for_the_parish_before_it_becomes_an_expense()
+    {
+        var created = await Handler(_volunteer).HandleAsync(Bought());
+
+        created.Status.Should().Be(SelfPurchaseStatus.PendingApproval);
+        created.PayeeUserId.Should().Be(_volunteer);
+
+        var parishUser = Guid.NewGuid();
+        var approved = await Approver(parishUser).HandleAsync(new DecideSelfPurchaseCommand(created.Id, true, "Đồng ý chi"));
+
+        approved.Status.Should().Be(SelfPurchaseStatus.Approved);
+        approved.ApprovedBy.Should().Be(parishUser);
+        var published = _events.Events.Single(e => e.EventType == "self_purchase.approved").Payload
+            .Should().BeOfType<Resource.Contracts.Events.SelfPurchaseApproved>().Which;
+        published.Amount.Should().Be(100_000m);
+        published.PaidByUserId.Should().Be(_volunteer);
+        published.ParishId.Should().Be(Parish);
+        published.SeasonId.Should().Be(_area.SeasonId);
+
+        // Duyệt lại bởi cùng người là no-op (client retry an toàn) — không sinh bút toán thứ hai.
+        await Approver(parishUser).HandleAsync(new DecideSelfPurchaseCommand(created.Id, true, null));
+        _events.Events.Count(e => e.EventType == "self_purchase.approved").Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Rejection_requires_a_reason_and_emits_no_expense()
+    {
+        var created = await Handler(_volunteer).HandleAsync(Bought());
+
+        (await Fails(() => Approver(Guid.NewGuid()).HandleAsync(new DecideSelfPurchaseCommand(created.Id, false, null))))
+            .Code.Should().Be("SELF_PURCHASE_REJECT_REASON_REQUIRED");
+
+        var rejected = await Approver(Guid.NewGuid()).HandleAsync(new DecideSelfPurchaseCommand(created.Id, false, "Hoá đơn không hợp lệ"));
+        rejected.Status.Should().Be(SelfPurchaseStatus.Rejected);
+        _events.Events.Should().NotContain(e => e.EventType == "self_purchase.approved");
+    }
+
+    [Fact]
+    public async Task Task_leader_can_send_a_reimbursement_but_a_stranger_cannot()
+    {
+        _tasks.Creator = _officer;
+        var leaderTask = _tasks.Seed(_area.WorkAreaId, ProjectedTaskStatus.InProgress);
+        var leader = new FakeCurrentUser(_officer, GrottoWorksRoles.Leader, Parish);
+        var handler = new RecordEmergencyPurchaseCommandHandler(
+            new WorkAreaAccess(_scopes, leader), _tasks, _catalog, _receipts, _inventory,
+            new ShortageTracker(new InventoryReader(_inventory, _catalog), _events), _files, leader, _unitOfWork);
+
+        var dto = await handler.HandleLeaderReimbursementAsync(Bought() with { TaskId = leaderTask.TaskId });
+
+        dto.Source.Should().Be("TASK_LEADER_REIMBURSEMENT");
+        dto.PayeeUserId.Should().Be(_officer);
+        dto.Status.Should().Be(SelfPurchaseStatus.PendingApproval);
+
+        _tasks.Creator = Guid.NewGuid();
+        var foreignTask = _tasks.Seed(_area.WorkAreaId, ProjectedTaskStatus.InProgress);
+        (await Fails(() => handler.HandleLeaderReimbursementAsync(Bought() with { TaskId = foreignTask.TaskId }))).Code
+            .Should().Be("EMERGENCY_PURCHASE_NOT_ASSIGNEE");
+    }
 }

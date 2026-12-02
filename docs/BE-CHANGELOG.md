@@ -1,5 +1,37 @@
 # BE Changelog
 
+## 2026-12-02 (rev 35) — Phiếu hoàn tiền vật tư cho trưởng nhóm nhiệm vụ: MO nhập, PARISH duyệt chi → sổ quỹ
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource + Reporting
+- Files: Resource `Domain/Purchases/SelfPurchaseReceipt.cs`, `Application/Inventory/SelfPurchaseHandlers.cs`,
+  `Application/Inventory/ISelfPurchaseStore.cs`, `Infrastructure/Inventory/SelfPurchaseStore.cs`,
+  `Infrastructure/Data/Configurations/SelfPurchaseConfigurations.cs`, `Application/DependencyInjection.cs`,
+  `Api/Endpoints/SelfPurchaseEndpoints.cs`, `Api/Requests/EmergencyPurchaseRequests.cs`,
+  `Resource.Contracts/Events/SelfPurchaseApproved.cs`, migration `P2-20_SelfPurchaseApproval`,
+  tests `Inventory/SelfPurchaseTests.cs`; Reporting `Application/Ingestion/IntegrationEventHandler.cs`,
+  tests `ReimbursementFundTests.cs`
+- Change:
+  - `self_purchase_receipt` thêm `receipt_status` (`PENDING_APPROVAL` | `APPROVED` | `REJECTED`), `payee_user_id`,
+    `approved_by_user_id`, `decided_at`, `decision_note`; DTO trả `status/payeeUserId/approvedBy/decidedAt/decisionNote`.
+    Dữ liệu cũ nhận `APPROVED` khi migrate (đã ghi nhận xong, không phát sinh chi trùng).
+  - Luồng mới **trưởng nhóm nhiệm vụ tự mua**: `POST /api/v1/tasks/{taskId}/reimbursements` (LEADER hoặc VOLUNTEER là
+    người lập việc/được nhận việc) — source `TASK_LEADER_REIMBURSEMENT`, hoá đơn bắt buộc, **tổng < 500.000đ**,
+    `payee_user_id` = người gửi để PARISH biết hoàn cho ai. Stock vào sổ khu ngay như luồng tự mua cũ.
+  - **PARISH duyệt chi**: `POST /api/v1/self-purchases/{id}/approve|reject` (`DecideSelfPurchaseCommandHandler`).
+    Từ chối bắt buộc lý do (`SELF_PURCHASE_REJECT_REASON_REQUIRED`); duyệt lại bởi cùng người là no-op, người khác
+    duyệt lại → 409 `SELF_PURCHASE_ALREADY_APPROVED`; sai trạng thái → 422 `SELF_PURCHASE_INVALID_STATE`.
+  - Duyệt chi phát `self_purchase.approved` (Resource.Contracts) → **Reporting** ghi đúng **một** bút toán
+    `EXPENSE`/`PURCHASE` vào `fund_transaction` (số tiền server tính, `paid_by_user_id` = người đã trả tiền,
+    `receipt_reference` = mã phiếu `SP-XXXXXXXXXX`); inbox chống ghi trùng khi redelivery.
+- Contract impact: **additive** (2 endpoint mới + 1 endpoint hoàn tiền + 5 field DTO + 1 event mới).
+- Migration: **Có 1** — `P2-20_SelfPurchaseApproval` (5 cột nullable/không-null có default + index hàng đợi duyệt).
+- Tests: Resource **294** (+3: phiếu chờ duyệt → duyệt phát event đúng số tiền và không phát lại; từ chối đòi lý do và
+  không có bút toán; trưởng nhóm gửi hoá đơn còn người lạ bị chặn), Reporting **99** (+3: duyệt → 1 bút toán Chi/Purchase;
+  redelivery không ghi trùng; event thiếu payee bị từ chối) — xanh.
+- Còn lại (UI): web PARISH hàng đợi duyệt chi + MO nhập phiếu hoàn; mobile thay `EmergencyPurchaseScreen` bằng
+  “Đã mua giúp — gửi hoá đơn” gọi `/tasks/{id}/reimbursements`.
+
 ## 2026-12-02 (rev 34) — Yêu cầu vật tư kêu gọi toàn TNV/giáo dân: thông báo toàn giáo xứ
 
 - Branch: `feat/backend-workflow-improvements`

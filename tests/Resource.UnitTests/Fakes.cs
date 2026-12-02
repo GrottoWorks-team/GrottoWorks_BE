@@ -724,6 +724,9 @@ public sealed class FakeSelfPurchaseStore : Resource.Application.Inventory.ISelf
 
     public void Add(Resource.Domain.Purchases.SelfPurchaseReceipt receipt) => Receipts.Add(receipt);
 
+    public Task<Resource.Domain.Purchases.SelfPurchaseReceipt?> GetAsync(Guid selfPurchaseReceiptId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Receipts.FirstOrDefault(receipt => receipt.SelfPurchaseReceiptId == selfPurchaseReceiptId));
+
     public Task<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseReceipt>> ListAsync(
         Guid parishId, Guid? workAreaId, Guid? seasonId, int limit, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseReceipt>>(Receipts

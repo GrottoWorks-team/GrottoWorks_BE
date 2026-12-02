@@ -1966,6 +1966,10 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("self_purchase_receipt_id");
 
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by_user_id");
+
                     b.Property<string>("BuyerName")
                         .IsRequired()
                         .HasMaxLength(150)
@@ -1975,6 +1979,15 @@ namespace Resource.Infrastructure.Data.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("decision_note");
 
                     b.PrimitiveCollection<Guid[]>("InvoiceFileIds")
                         .IsRequired()
@@ -1989,6 +2002,10 @@ namespace Resource.Infrastructure.Data.Migrations
                     b.Property<Guid>("ParishId")
                         .HasColumnType("uuid")
                         .HasColumnName("parish_id");
+
+                    b.Property<Guid?>("PayeeUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payee_user_id");
 
                     b.Property<DateOnly>("PurchaseDate")
                         .HasColumnType("date")
@@ -2010,6 +2027,12 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasDefaultValue("MO_SELF_PURCHASE")
                         .HasColumnName("source");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("receipt_status");
+
                     b.Property<string>("SupplierName")
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
@@ -2029,6 +2052,8 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnName("work_area_id");
 
                     b.HasKey("SelfPurchaseReceiptId");
+
+                    b.HasIndex(new[] { "ParishId", "Status" }, "ix_self_purchase_approval_queue");
 
                     b.HasIndex(new[] { "SeasonId", "PurchaseDate" }, "ix_self_purchase_season_date");
 

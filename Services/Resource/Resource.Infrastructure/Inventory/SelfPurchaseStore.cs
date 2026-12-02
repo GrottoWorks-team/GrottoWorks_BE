@@ -11,6 +11,11 @@ public sealed class SelfPurchaseStore(ResourceDbContext dbContext) : ISelfPurcha
 {
     public void Add(SelfPurchaseReceipt receipt) => dbContext.SelfPurchaseReceipts.Add(receipt);
 
+    public Task<SelfPurchaseReceipt?> GetAsync(Guid selfPurchaseReceiptId, CancellationToken cancellationToken = default) =>
+        dbContext.SelfPurchaseReceipts
+            .Include(receipt => receipt.Items)
+            .FirstOrDefaultAsync(receipt => receipt.SelfPurchaseReceiptId == selfPurchaseReceiptId, cancellationToken);
+
     public async Task<IReadOnlyList<SelfPurchaseReceipt>> ListAsync(
         Guid parishId, Guid? workAreaId, Guid? seasonId, int limit, CancellationToken cancellationToken = default)
     {

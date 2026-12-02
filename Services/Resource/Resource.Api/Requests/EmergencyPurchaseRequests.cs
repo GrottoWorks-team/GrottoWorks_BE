@@ -39,3 +39,13 @@ public sealed class RecordEmergencyPurchaseRequest
     [StringLength(500)]
     public string? Note { get; init; }
 }
+
+/// <summary>
+/// <c>approveSelfPurchaseReceipt</c> / <c>rejectSelfPurchaseReceipt</c> (02/12/2026, PARISH): quyết định chi cho phiếu
+/// mà MO đã nhập từ hoá đơn. Từ chối bắt buộc có lý do.
+/// </summary>
+public sealed class DecideSelfPurchaseRequest
+{
+    [StringLength(300)]
+    public string? Note { get; init; }
+}

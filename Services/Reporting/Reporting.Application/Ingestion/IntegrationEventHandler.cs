@@ -4,6 +4,7 @@ using Reporting.Application.ReadModels;
 using TaskExecution.Contracts.Events;
 using Reporting.Application.Recognition;
 using Reporting.Domain;
+using Reporting.Domain.Finance;
 using Reporting.Domain.Inbox;
 using Reporting.Domain.Recognition;
 using Resource.Contracts.Events;
@@ -45,7 +46,8 @@ public interface IInboxStore
 /// will call this handler; until the outbox exists the producers (or a seed script) post to <c>POST /internal/events</c>.
 /// Events not used by Reporting are acknowledged as IGNORED.
 /// </summary>
-public sealed class IntegrationEventHandler(IInboxStore inbox, ContributionRecorder recorder, ReadModelProjector projector, IReadModelStore readModels)
+public sealed class IntegrationEventHandler(IInboxStore inbox, ContributionRecorder recorder, ReadModelProjector projector, IReadModelStore readModels,
+    Reporting.Application.Finance.IFundLedgerStore? fundLedger = null)
 {
     /// <summary>Raised by the store when the same event id was committed concurrently.</summary>
     public const string AlreadyProcessed = "EVENT_ALREADY_PROCESSED";
@@ -66,6 +68,8 @@ public sealed class IntegrationEventHandler(IInboxStore inbox, ContributionRecor
         }
 
         var hours = incoming.EventType == TaskHoursApproved.EventType ? await HoursAsync(incoming, readModels, cancellationToken) : null;
+        // 02/12/2026: PARISH duyệt chi phiếu hoàn tiền của trưởng nhóm nhiệm vụ → một bút toán Chi trong sổ quỹ.
+        var fundRecorded = await RecordFundAsync(incoming, cancellationToken);
         var drafts = incoming.EventType switch
         {
             TaskCompletionReviewed.EventType => await FromTaskReviewAsync(incoming, cancellationToken),
@@ -79,7 +83,7 @@ public sealed class IntegrationEventHandler(IInboxStore inbox, ContributionRecor
 
         var projected = await projector.ApplyAsync(incoming, type => Read(incoming, type), hours, cancellationToken);
         var now = DateTimeOffset.UtcNow;
-        if (drafts is null && !projected)
+        if (drafts is null && !projected && !fundRecorded)
         {
             inbox.Add(ProcessedEvent.Record(incoming.EventId, incoming.EventType, nameof(IngestionOutcome.Ignored), now));
             return await SaveAsync(cancellationToken)
@@ -127,6 +131,63 @@ public sealed class IntegrationEventHandler(IInboxStore inbox, ContributionRecor
     }
 
     private static TPayload Read<TPayload>(IncomingEvent incoming) => (TPayload)Read(incoming, typeof(TPayload));
+
+    /// <summary>
+    /// 02/12/2026: <c>self_purchase.approved</c> — PARISH đã duyệt chi một phiếu hoàn tiền vật tư; mỗi phiếu đúng một
+    /// bút toán <c>EXPENSE</c>/<c>PURCHASE</c> (inbox chống ghi trùng khi redelivery). Số tiền do server tính ở Resource.
+    /// </summary>
+    private async Task<bool> RecordFundAsync(IncomingEvent incoming, CancellationToken cancellationToken)
+    {
+        if (incoming.EventType != SelfPurchaseApproved.EventType || fundLedger is null)
+        {
+            return false;
+        }
+
+        var approved = Read<SelfPurchaseApproved>(incoming);
+        if (approved.ParishId == Guid.Empty || approved.SeasonId == Guid.Empty || approved.Amount <= 0 ||
+            approved.PaidByUserId == Guid.Empty)
+        {
+            throw DomainRuleException.Validation(
+                "EVENT_PAYLOAD_INVALID",
+                "self_purchase.approved needs parishId, seasonId, a positive amount and the user who paid.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var occurredOn = DateOnly.FromDateTime(approved.ApprovedAt.UtcDateTime);
+        var today = ParishClock.Today(now);
+        if (occurredOn > today)
+        {
+            occurredOn = today;
+        }
+
+        FundTransaction transaction;
+        try
+        {
+            transaction = FundTransaction.Create(
+                approved.ParishId,
+                approved.SeasonId,
+                FundTransactionKind.Expense,
+                FundTransactionCategory.Purchase,
+                approved.Amount,
+                occurredOn,
+                approved.PaidByUserId,
+                approved.PayeeName,
+                string.IsNullOrWhiteSpace(approved.VoucherReference) ? null : approved.VoucherReference,
+                string.IsNullOrWhiteSpace(approved.Description)
+                    ? $"Hoàn tiền vật tư nhiệm vụ ({approved.Currency})"
+                    : approved.Description,
+                approved.ApprovedByUserId,
+                now,
+                today);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw DomainRuleException.Validation("FUND_TRANSACTION_INVALID", exception.Message);
+        }
+
+        fundLedger.Add(transaction);
+        return true;
+    }
 
     private static object Read(IncomingEvent incoming, Type type)
     {

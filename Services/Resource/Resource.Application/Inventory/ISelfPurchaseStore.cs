@@ -7,6 +7,9 @@ public interface ISelfPurchaseStore
 {
     void Add(SelfPurchaseReceipt receipt);
 
+    /// <summary>Tracked, items included — used by the parish approval decision.</summary>
+    Task<SelfPurchaseReceipt?> GetAsync(Guid selfPurchaseReceiptId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<SelfPurchaseReceipt>> ListAsync(
         Guid parishId,
         Guid? workAreaId,

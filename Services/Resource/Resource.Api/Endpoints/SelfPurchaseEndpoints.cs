@@ -47,6 +47,85 @@ public static class SelfPurchaseEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // 02/12/2026: trưởng nhóm nhiệm vụ tự đi mua vật tư thiếu và gửi hoá đơn về (MO nhập → PARISH duyệt chi).
+        app.MapPost("/api/v1/tasks/{taskId:guid}/reimbursements", RecordReimbursementAsync)
+            .WithName("recordTaskReimbursement")
+            .WithTags("Materials")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.Volunteer))
+            .Accepts<RecordEmergencyPurchaseRequest>("application/json")
+            .Produces<ApiResponse<SelfPurchaseReceiptDto>>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // 02/12/2026: PARISH duyệt/từ chối chi phiếu hoàn tiền (duyệt → Reporting ghi bút toán Chi).
+        app.MapPost("/api/v1/self-purchases/{selfPurchaseId:guid}/approve", ApproveAsync)
+            .WithName("approveSelfPurchaseReceipt")
+            .WithTags("Materials")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish))
+            .Accepts<DecideSelfPurchaseRequest>("application/json")
+            .Produces<ApiResponse<SelfPurchaseReceiptDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+
+        app.MapPost("/api/v1/self-purchases/{selfPurchaseId:guid}/reject", RejectAsync)
+            .WithName("rejectSelfPurchaseReceipt")
+            .WithTags("Materials")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish))
+            .Accepts<DecideSelfPurchaseRequest>("application/json")
+            .Produces<ApiResponse<SelfPurchaseReceiptDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    private static async Task<IResult> ApproveAsync(
+        Guid selfPurchaseId,
+        DecideSelfPurchaseRequest request,
+        HttpContext httpContext,
+        DecideSelfPurchaseCommandHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await handler.HandleAsync(
+            new DecideSelfPurchaseCommand(selfPurchaseId, true, Text.Clean(request.Note)), cancellationToken);
+        return Results.Ok(ApiResults.Ok(receipt, httpContext));
+    }
+
+    private static async Task<IResult> RejectAsync(
+        Guid selfPurchaseId,
+        DecideSelfPurchaseRequest request,
+        HttpContext httpContext,
+        DecideSelfPurchaseCommandHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await handler.HandleAsync(
+            new DecideSelfPurchaseCommand(selfPurchaseId, false, Text.Clean(request.Note)), cancellationToken);
+        return Results.Ok(ApiResults.Ok(receipt, httpContext));
+    }
+
+    private static async Task<IResult> RecordReimbursementAsync(
+        Guid taskId,
+        RecordEmergencyPurchaseRequest request,
+        HttpContext httpContext,
+        RecordEmergencyPurchaseCommandHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await handler.HandleLeaderReimbursementAsync(
+            new RecordEmergencyPurchaseCommand(
+                taskId,
+                request.BuyerName,
+                request.SupplierName,
+                request.PurchaseDate,
+                request.Items!.Select(item => new SelfPurchaseLineInput(item.MaterialId!.Value, item.Quantity, item.UnitPrice)).ToList(),
+                (request.Invoices ?? []).Select(file => file.Id!.Value).ToList(),
+                request.Note),
+            cancellationToken);
+        return Results.Json(ApiResults.Ok(receipt, httpContext), statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> RecordEmergencyAsync(

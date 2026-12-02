@@ -1,5 +1,33 @@
 # BE Changelog
 
+## 2026-12-02 (rev 33) — Bỏ luồng "leader tạo nhiệm vụ đi mua / TNV đi mua"
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution + Resource
+- Files: TaskExecution `Api/Endpoints/SpecialTaskEndpoints.cs`, `Application/Tasks/SpecialTaskService.cs`,
+  `Infrastructure/Tasks/SpecialTaskStore.cs`, `Infrastructure/Tasks/PurchaseTaskConsumer.cs`, `README.md`,
+  tests `SpecialTaskTests.cs`; Resource `Domain/Purchases/Purchase.cs`,
+  `Infrastructure/Data/Configurations/PurchaseConfigurations.cs`, `Application/Purchases/PurchaseHandlers.cs`,
+  `Resource.Contracts/Events/PurchaseDeliveryConfirmed.cs`, `Resource.Contracts/Purchases/InternalPurchaseContracts.cs`,
+  `Infrastructure/Purchases/InternalPurchaseReadStore.cs`, migration `P2-19_PurchaseWithoutTask`,
+  tests `PurchaseTests.cs`; Gateway `ApiGateway/YarpApiGateway/appsettings.json`; `Services/Resource/README.md`
+- Change:
+  - **Bỏ** `POST /api/v1/purchase-requests/{requestId}/purchase-tasks` (+ route YARP), `SpecialTaskService.PurchaseAsync`
+    và `ISpecialTaskStore.FindPurchaseAsync`: leader khu không còn tạo nhiệm vụ đi mua, TNV không còn nhận việc đi mua.
+    Nhiệm vụ `PURCHASE` cũ (nếu có) vẫn đọc/hiển thị bình thường.
+  - `purchase.task_id` → **nullable**; `PurchaseDto.TaskId` và event `purchase.delivery.confirmed.TaskId` → `Guid?`.
+    Khi lần mua không gắn nhiệm vụ: **MO ghi nhận chính là người mua** trên chứng từ (bỏ `PURCHASE_TASK_REQUIRED`);
+    nếu còn nhiệm vụ cũ thì giữ nguyên luật cũ (`PURCHASE_BUYER_NOT_PARISH`).
+  - Consumer `task-purchase-events`: delivery **không có task** thì bỏ qua (trước đây sẽ ném lỗi/retry).
+- Contract impact: **breaking nhẹ** — endpoint tạo nhiệm vụ đi mua bị xoá; `TaskId` thành nullable trong DTO + 1 event
+  (consumer duy nhất là TaskExecution đã cập nhật, Reporting/NotificationAudit không dùng `TaskId`).
+- Migration: **Có 1** — `P2-19_PurchaseWithoutTask` (`purchase.task_id` cho phép NULL).
+- Tests: TaskExecution **430** (−2 test của luồng đã bỏ), Resource **291** (+1: ghi nhận lần mua không có nhiệm vụ →
+  `TaskId = null`, buyer = MO), Reporting **96** — xanh.
+- FE (cùng ngày): bỏ hook `useCreatePurchaseTask`, nút + dialog “Tạo việc đi mua” trong chi tiết yêu cầu mua.
+  Mobile: nhãn `PURCHASE` giữ lại để hiển thị dữ liệu cũ; luồng mua khẩn cấp của TNV sẽ được thay bằng phiếu hoàn
+  trưởng nhóm nhiệm vụ ở đợt E.
+
 ## 2026-12-02 (rev 32) — Phiếu phân xuống phải phân biệt "phân ban đầu" và "phân bổ sung"
 
 - Branch: `feat/backend-workflow-improvements`

@@ -1,7 +1,7 @@
 namespace Resource.Contracts.Purchases;
 
 public sealed record InternalPurchaseRequestLine(Guid PurchaseRequestItemId, Guid MaterialId, decimal RequestedQuantity, decimal? EstimatedCost);
-public sealed record InternalPurchaseDelivery(Guid PurchaseId, Guid TaskId, string Status, DateTimeOffset? ConfirmedAt, long Version,
+public sealed record InternalPurchaseDelivery(Guid PurchaseId, Guid? TaskId, string Status, DateTimeOffset? ConfirmedAt, long Version,
     Guid? ConfirmedByUserId=null,Guid? BuyerUserId=null);
 public sealed record InternalPurchaseRequestSnapshot(Guid Id, Guid PurchaseRequestId, Guid WorkAreaId, Guid SeasonId, Guid ParishId,
     string Status, long Version, Guid? ApprovedByUserId, DateTimeOffset? ApprovedAt,

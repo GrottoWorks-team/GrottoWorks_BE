@@ -16,7 +16,8 @@ public sealed class PurchaseConfiguration : IEntityTypeConfiguration<Purchase>
         builder.Property(purchase => purchase.PurchaseId).HasColumnName("purchase_id").ValueGeneratedNever();
         builder.Property(purchase => purchase.PurchaseRequestId).HasColumnName("purchase_request_id").IsRequired();
         // task_id and user ids reference other services: no FK (spec 2.1).
-        builder.Property(purchase => purchase.TaskId).HasColumnName("task_id").IsRequired();
+        // 02/12/2026: task_id is nullable — a purchase no longer needs a PURCHASE task.
+        builder.Property(purchase => purchase.TaskId).HasColumnName("task_id");
         builder.Property(purchase => purchase.BuyerUserId).HasColumnName("buyer_user_id").IsRequired();
         builder.Property(purchase => purchase.RecordedByUserId).HasColumnName("recorded_by_user_id");
         builder.Property(purchase => purchase.ConfirmedByUserId).HasColumnName("confirmed_by_user_id");

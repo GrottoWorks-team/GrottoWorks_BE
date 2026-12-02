@@ -32,7 +32,7 @@ public sealed record PurchaseItemDto(
 public sealed record PurchaseDto(
     Guid Id,
     Guid PurchaseRequestId,
-    Guid TaskId,
+    Guid? TaskId,
     Guid BuyerUserId,
     Guid? RecordedBy,
     string? SupplierName,
@@ -149,9 +149,10 @@ public sealed class PurchaseContext(IPurchaseStore purchases, PurchaseRequestLoa
 }
 
 /// <summary>
-/// F-RES-09 <c>recordPurchase</c> (MO of the work area records the trip; buyer = the parish user assigned to the
-/// PURCHASE task of the request, else the parish user who approved it — BR-30):
-/// lines of the request, quantities and prices; request → PURCHASED; stock does <b>not</b> change (BR-26).
+/// F-RES-09 <c>recordPurchase</c> (MO of the work area records the trip): lines of the request, quantities and prices;
+/// request → PURCHASED; stock does <b>not</b> change (BR-26).
+/// 02/12/2026 — the leader no longer creates a PURCHASE task and volunteers no longer buy, so the task is optional:
+/// with a legacy task the buyer is its parish assignee (BR-30), without one the officer recording the trip is the buyer.
 /// </summary>
 public sealed class RecordPurchaseCommandHandler(
     PurchaseRequestLoader requests,
@@ -168,22 +169,19 @@ public sealed class RecordPurchaseCommandHandler(
         var (request, scope) = await requests.ForReadAsync(command.PurchaseRequestId, cancellationToken);
         await access.ForMaterialOfficerWriteAsync(request.WorkAreaId, cancellationToken);
 
-        // BR-30 (changed): the material officer records the trip; the buyer is the parish user assigned to the
-        // PURCHASE task of this request, or — when the officer/leader assignment holds a non-parish user — the
-        // parish user who approved the request.
+        // Legacy data may still carry a PURCHASE task; new purchases are recorded without one.
         var task = (await tasks.ListByPurchaseRequestAsync(request.PurchaseRequestId, cancellationToken))
             .Where(candidate => candidate.Status != ProjectedTaskStatus.Cancelled)
             .OrderBy(candidate => candidate.TaskId)
-            .FirstOrDefault()
-            ?? throw new DomainRuleException(
-                "PURCHASE_TASK_REQUIRED",
-                "Create the PURCHASE task of this request before recording the purchase.");
+            .FirstOrDefault();
 
-        var buyer = await ResolveBuyerAsync(task.AssigneeUserIds, request.ApprovedByUserId, scope, cancellationToken);
+        var buyer = task is null
+            ? await ResolveRecordingOfficerAsync(cancellationToken)
+            : await ResolveBuyerAsync(task.AssigneeUserIds, request.ApprovedByUserId, scope, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
         var today = ParishClock.Today(now);
-        var purchase = Purchase.Record(request.PurchaseRequestId, task.TaskId, buyer.UserId, currentUser.UserId,
+        var purchase = Purchase.Record(request.PurchaseRequestId, task?.TaskId, buyer.UserId, currentUser.UserId,
             request.Items.ToDictionary(item => item.PurchaseRequestItemId, item => item.MaterialId),
             command.Items, command.SupplierName, command.PurchaseDate ?? today, command.ReceiptFileIds, today, now);
         request.MarkPurchased(currentUser.UserId, now);
@@ -192,6 +190,34 @@ public sealed class RecordPurchaseCommandHandler(
         store.Add(purchase);
         await store.SaveChangesAsync(cancellationToken);
         return await context.ToDtoAsync(purchase, request, cancellationToken);
+    }
+
+    /// <summary>
+    /// 02/12/2026: without a PURCHASE task there is no assigned parish buyer — the material officer of the work area who
+    /// enters the trip is the buyer on the receipt (no parish-role check: the parish buys through its officer).
+    /// </summary>
+    private async Task<Resource.Application.Users.IdentityUser> ResolveRecordingOfficerAsync(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var officer = await users.GetByIdAsync(currentUser.UserId, cancellationToken);
+            if (officer is not null && string.Equals(officer.Status, "ACTIVE", StringComparison.OrdinalIgnoreCase))
+            {
+                return officer;
+            }
+        }
+        catch (IdentityUserLookupUnavailableException)
+        {
+            throw new DomainRuleException(
+                "IDENTITY_SERVICE_UNAVAILABLE",
+                "The buyer could not be verified with Identity. Try again later.",
+                DomainErrorKind.ServiceUnavailable);
+        }
+
+        throw new DomainRuleException(
+            "PURCHASE_BUYER_NOT_ASSIGNED",
+            "The recording user must be an active user of the parish.");
     }
 
     private async Task<Resource.Application.Users.IdentityUser> ResolveBuyerAsync(

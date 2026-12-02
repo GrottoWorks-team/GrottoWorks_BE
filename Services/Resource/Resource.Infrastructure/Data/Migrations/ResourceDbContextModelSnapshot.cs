@@ -1679,7 +1679,7 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(150)")
                         .HasColumnName("supplier_name");
 
-                    b.Property<Guid>("TaskId")
+                    b.Property<Guid?>("TaskId")
                         .HasColumnType("uuid")
                         .HasColumnName("task_id");
 

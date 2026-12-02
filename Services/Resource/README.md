@@ -310,7 +310,7 @@ Event (bảng "Event" ở trên) ghi vào `integration_event_outbox`, `OutboxDis
 - `recordPurchase` cần `Idempotency-Key` (F-PLT-07); file hóa đơn chờ F-NTF-01.
 - `recordDirectDonation` cần `Idempotency-Key` (Contract 4.1) nhưng `IdempotencyFilter` (F-PLT-07, Lâm) chưa có → client
   retry có thể ghi trùng donation. Bằng chứng ảnh (`evidenceFileIds`) chờ F-NTF-01.
-- Gateway: `/purchase-requests/{id}/purchase-tasks` thuộc Task (F-TSK-17) — khi Lâm thêm cần route riêng `Order: -1`.
+- Gateway: `/purchase-requests/{id}/purchase-tasks` đã **bỏ** 02/12/2026 (leader khu không còn tạo nhiệm vụ đi mua).
 - Chưa có integration test tự động (Testcontainers); đã smoke E2E trên PostgreSQL 16 + gateway.
 - **Kho tổng (26/11/2026)**: Reporting đã consume `parish.material.stock.changed` → `rm_parish_material_line` + dòng
   "Kho tổng giáo xứ" trong báo cáo vật tư; NotificationAudit đã map `parish.distribution.issued/received` và báo ban

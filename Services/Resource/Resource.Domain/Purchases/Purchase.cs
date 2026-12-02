@@ -40,9 +40,13 @@ public sealed class Purchase
 
     public Guid PurchaseRequestId { get; private set; }
 
-    public Guid TaskId { get; private set; }
+    /// <summary>
+    /// PURCHASE task that bought the goods (BR-65) — <c>null</c> since 02/12/2026: the leader no longer creates a
+    /// purchase task and volunteers no longer buy; the material officer records the parish's own purchase.
+    /// </summary>
+    public Guid? TaskId { get; private set; }
 
-    /// <summary>The parish user who actually buys (assignee of the PURCHASE task).</summary>
+    /// <summary>The user who actually buys: the assignee of the PURCHASE task (legacy) or the officer recording it.</summary>
     public Guid BuyerUserId { get; private set; }
 
     /// <summary>
@@ -83,7 +87,7 @@ public sealed class Purchase
     /// <param name="requestLines">Lines of the purchase request: id → material.</param>
     public static Purchase Record(
         Guid purchaseRequestId,
-        Guid taskId,
+        Guid? taskId,
         Guid buyerUserId,
         Guid recordedByUserId,
         IReadOnlyDictionary<Guid, Guid> requestLines,

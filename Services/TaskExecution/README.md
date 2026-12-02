@@ -1,8 +1,8 @@
 # TaskExecution integration
 
-## Purchase task buyer (26/11/2026)
+## Purchase task (retired 02/12/2026)
 
-A `PURCHASE` task is assigned to a **parish user** (behaviour role `PARISH`, the buyer) instead of a volunteer: `POST /tasks/{taskId}/assignments` validates the assignee as an ACTIVE `PARISH` user of the work area's parish, and `POST /task-assignments/{id}/accept|decline` plus `GET /users/me/assignments` accept both `VOLUNTEER` and `PARISH`. Any other task type keeps the volunteer-only rule. The Leader still creates the purchase task (§`createPurchaseTask`) and picks the buyer; Resource's `recordPurchase` then resolves the buyer from the accepted assignment (falling back to the parish user who approved the request), and the delivery confirmation closes the task.
+The Leader no longer creates a `PURCHASE` task and volunteers no longer buy: `POST /api/v1/purchase-requests/{requestId}/purchase-tasks` and `SpecialTaskService.PurchaseAsync` were removed. A legacy `PURCHASE` task (assigned to a parish user, behaviour role `PARISH`) still resolves through the existing assignment rules and `purchase.delivery.confirmed` still closes it; new deliveries carry no task id and the consumer simply ignores them. Purchases are recorded by the material officer (`recordPurchase`) and the parish buys, so the supplement flow (Resource `parish_distribution` + `purchase_request_id`) is what closes a request.
 
 ## Support publication
 
@@ -111,7 +111,7 @@ with bounded backoff. Operations already released by recovery cannot later commi
 Configure `NotificationAuditClient:BaseAddress` (default `http://localhost:6107/`)
 and the shared `InternalApi:ApiKey` (minimum 32 characters).
 
-`POST /api/v1/purchase-requests/{requestId}/purchase-tasks` takes the flat planning
+`POST /api/v1/purchase-requests/{requestId}/purchase-tasks` (removed 02/12/2026 — the leader no longer creates purchase tasks; volunteers no longer buy) takes the flat planning
 fields `name`, `description`, `completionCriteria`, `priority`, `estimatedMinutes`,
 `startAt`, `deadline`. Work Area comes from the authoritative Resource snapshot;
 Task has exactly one buyer slot. Creation requires APPROVED from Resource. Buyer

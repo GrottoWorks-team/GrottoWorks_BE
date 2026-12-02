@@ -1,5 +1,21 @@
 # BE Changelog
 
+## 2026-12-02 (rev 25) — Sửa thiếu route gateway cho sổ quỹ & quyết toán chi thu
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ApiGateway (YARP)
+- Files: `ApiGateway/YarpApiGateway/appsettings.json`
+- Change:
+  - Thêm 2 route còn thiếu về cluster `reporting`:
+    `/api/v1/seasons/{seasonId}/fund-ledger/{**catch-all}` (P1-5) và
+    `/api/v1/seasons/{seasonId}/finance-statement/{**catch-all}` (F-RPT-07).
+  - Trước đó FE gọi qua gateway nhận **404** dù Reporting đã có endpoint (`FundLedgerEndpoints`,
+    `FinanceStatementEndpoints`); chỉ gọi thẳng cổng service mới chạy.
+- Contract impact: **additive** — không đổi endpoint/shape, chỉ mở đường qua gateway.
+- Migration: **Không**.
+- Kiểm thử thật trên stack Docker (sau rebuild gateway): `GET /seasons/{id}/fund-ledger` → **200**;
+  `GET /seasons/{id}/finance-statement` mùa 2025 → `moneyIn = 80.000.000`, `fundBalance = 80.000.000`.
+
 ## 2026-12-02 (rev 24) — Catalog mẫu model 3D (`.glb`) do ADMIN quản lý (3D giai đoạn C)
 
 - Branch: `feat/backend-workflow-improvements`

@@ -196,7 +196,7 @@ public sealed partial class SupportRequest
         var receipts=responses.SelectMany(row=>row.Materials).Where(row=>row.Status==SupportMaterialStatus.Transferred).ToList();
         var materialSatisfied=materials.Count>0 && materials.All(demand=>receipts.Where(row=>row.RequestMaterialId==demand.Id)
             .Sum(row=>row.ReceivedUsableQuantity ?? 0)>=demand.RequiredQuantity);
-        var fulfilled=(SupportType==SupportType.Material || staffingSatisfied) && (SupportType==SupportType.Staffing || materialSatisfied);
+        var fulfilled = SupportType == SupportType.Staffing ? staffingSatisfied : materialSatisfied;
         Status=fulfilled ? SupportRequestStatus.Fulfilled
             : accepted.Count>0 || receipts.Any(row=>row.ReceivedUsableQuantity>0) ? SupportRequestStatus.PartiallyFulfilled : SupportRequestStatus.Published;
     }
@@ -226,7 +226,7 @@ public sealed partial class SupportRequest
 
     public void ValidateMaterialOffers(IReadOnlyList<SupportMaterialOfferInput> offers)
     {
-        if(offers.Count>0 && SupportType==SupportType.Staffing)
+        if(offers.Count>0 && SupportType!=SupportType.Material)
             throw DomainRuleException.Validation("SUPPORT_TYPE_MISMATCH","This request does not accept material offers.");
         if(offers.Any(offer=>!materials.Any(demand=>demand.Id==offer.RequestMaterialId)))
             throw DomainRuleException.Validation("SUPPORT_MATERIAL_MEMBERSHIP_INVALID","A material demand belongs to another request.");
@@ -241,7 +241,10 @@ public sealed partial class SupportRequest
         IReadOnlyList<SupportMaterialOfferInput> offers,string? note,DateTimeOffset now)
     {
         EnsureAcceptsResponses();
-        if(inputs.Count>0 && SupportType==SupportType.Material)
+        if(SupportType==SupportType.MaterialDonation)
+            throw new DomainRuleException("SUPPORT_TYPE_MISMATCH",
+                "A material donation request is fulfilled through pledges, not support responses.");
+        if(inputs.Count>0 && SupportType!=SupportType.Staffing)
             throw DomainRuleException.Validation("SUPPORT_TYPE_MISMATCH","This request does not recruit volunteers.");
         if(inputs.Any(member=>!positions.Any(position=>position.Id==member.PositionId)))
             throw DomainRuleException.Validation("SUPPORT_POSITION_MEMBERSHIP_INVALID","Each position must belong to this support request.");

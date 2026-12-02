@@ -46,13 +46,21 @@ public sealed class SupportPublicationTests
     [Theory]
     [InlineData(SupportType.Staffing, "SUPPORT_POSITION_REQUIRED")]
     [InlineData(SupportType.Material, "SUPPORT_MATERIAL_REQUIRED")]
-    [InlineData(SupportType.Mixed, "SUPPORT_POSITION_REQUIRED")]
+    [InlineData(SupportType.MaterialDonation, "SUPPORT_MATERIAL_REQUIRED")]
     public void Publication_requires_the_lines_for_its_support_type(SupportType type, string code)
     {
         var request = SupportRequest.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), type, null, null, [], [], DateTimeOffset.UtcNow);
         Action publish = () => request.Publish(1, DateTimeOffset.UtcNow);
         publish.Should().Throw<DomainRuleException>().Which.Code.Should().Be(code);
         request.Version.Should().Be(1);
+    }
+
+    [Fact]
+    public void Combined_request_type_is_retired_at_creation()
+    {
+        Action create = () => SupportRequest.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            SupportType.Mixed, null, null, [], [], DateTimeOffset.UtcNow);
+        create.Should().Throw<DomainRuleException>().Which.Code.Should().Be("SUPPORT_TYPE_RETIRED");
     }
 
     [Fact]

@@ -1,5 +1,32 @@
 # BE Changelog
 
+## 2026-12-02 (rev 30) — Tách loại yêu cầu hỗ trợ: nhân lực (LEADER) vs vật tư (MO), bỏ "nhân lực + vật tư"
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files: `Domain/Support/SupportRequest.cs`, `Domain/Support/SupportRequest.Publication.cs`,
+  `Domain/Support/SupportResponse.cs`, `Application/Scopes/TaskScopeAccess.cs`,
+  `Application/Support/SupportRequests.cs`, `Application/Support/PublishSupportRequest.cs`,
+  `Api/Endpoints/SupportRequestEndpoints.cs`, tests `SupportRequestTests.cs`, `SupportPublicationTests.cs`,
+  `SupportMaterialOfferTests.cs`, `SupportRequestRouteTests.cs`
+- Change:
+  - `SupportType` thêm **`MaterialDonation`** (kêu gọi toàn bộ TNV/giáo dân hỗ trợ vật tư). `Material` nay mang nghĩa
+    **chuyển vật tư giữa các khu** (offer theo `sourceWorkAreaId`). **`Mixed` ngừng dùng** — tạo/sửa/phát hành trả
+    **422** `SUPPORT_TYPE_RETIRED`; dữ liệu cũ vẫn đọc được (cột `support_type` là text, **không cần migration**).
+  - Phân quyền theo loại: `Staffing` → **LEADER** của khu (`GetWorkAreaForLeaderWriteAsync`); `Material` /
+    `MaterialDonation` → **MO** của khu (`TaskScopeAccess.GetWorkAreaForMaterialOfficerWriteAsync`, mới).
+    Endpoint tạo/sửa/phát hành cho phép `LEADER` **và** `MO`; service từ chối sai vai trò bằng `WORK_AREA_ACCESS_DENIED`.
+  - Kiểm khi phát hành: `Staffing` đòi ≥1 vị trí + không có dòng vật tư; `Material`/`MaterialDonation` đòi ≥1 dòng vật tư
+    + không có vị trí (`SUPPORT_TYPE_MISMATCH`). Vị trí chỉ kiểm task cho `Staffing`.
+  - Phản hồi: chỉ `Staffing` nhận thành viên, chỉ `Material` nhận offer vật tư; `MaterialDonation` **không nhận response**
+    (hỗ trợ qua pledge của module quyên góp) — `SUPPORT_TYPE_MISMATCH`.
+- Contract impact: **additive** (thêm giá trị enum + mã lỗi); `Mixed` không còn tạo mới được.
+- Migration: **Không**.
+- Tests: TaskExecution **431** (+3: MO tạo YC vật tư / LEADER không tạo được vật tư / MO không tạo được nhân lực;
+  `Mixed`→`SUPPORT_TYPE_RETIRED`; phát hành đòi đúng dòng theo loại) — xanh.
+- FE (cùng ngày): form YC hỗ trợ chọn loại theo vai trò (LEADER = nhân lực; MO = vật tư từ khu khác / kêu gọi giáo dân),
+  thêm route + menu `/material-officer/support`.
+
 ## 2026-12-02 (rev 29) — Luật đăng ký nhiệm vụ của TNV: chỉ khu mình, hoặc khu khác có YC hỗ trợ nhân lực
 
 - Branch: `feat/backend-workflow-improvements`

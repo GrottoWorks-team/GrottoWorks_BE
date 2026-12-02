@@ -50,8 +50,32 @@ public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser c
         return (workArea, season);
     }
 
-    public async Task<WorkAreaScope> GetWorkAreaForLeaderReadAsync(Guid workAreaId, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// 02/12/2026: yêu cầu hỗ trợ VẬT TƯ do trưởng ban vật tư (MO) của khu tạo/quản lý.
+    /// </summary>
+    public async Task<(WorkAreaScope WorkArea, SeasonScope Season)> GetWorkAreaForMaterialOfficerWriteAsync(
+        Guid workAreaId,
+        CancellationToken cancellationToken = default)
     {
+        var workArea = await GetWorkAreaForReadAsync(workAreaId, cancellationToken);
+        if (currentUser.Role != GrottoWorksRoles.MaterialOfficer || workArea.MaterialOfficerUserId != currentUser.UserId)
+        {
+            throw DomainRuleException.Forbidden(
+                "WORK_AREA_ACCESS_DENIED",
+                "Only the material officer assigned to this work area can manage its material support requests.");
+        }
+
+        var season = await scopes.GetSeasonAsync(workArea.SeasonId, cancellationToken)
+            ?? throw DomainRuleException.NotFound("SEASON_NOT_FOUND", "The owning season does not exist in TaskExecution.");
+        if (season.IsReadOnly)
+        {
+            throw new DomainRuleException("SEASON_READ_ONLY", "The archived season is read-only.");
+        }
+
+        return (workArea, season);
+    }
+
+    public async Task<WorkAreaScope> GetWorkAreaForLeaderReadAsync(Guid workAreaId, CancellationToken cancellationToken = default)    {
         var area = await GetWorkAreaForReadAsync(workAreaId, cancellationToken);
         if (currentUser.Role != GrottoWorksRoles.Leader || area.LeaderUserId != currentUser.UserId)
             throw DomainRuleException.Forbidden("WORK_AREA_ACCESS_DENIED", "Only the assigned leader can read this information.");

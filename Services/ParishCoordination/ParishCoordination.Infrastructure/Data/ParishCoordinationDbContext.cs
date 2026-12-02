@@ -160,6 +160,24 @@ public sealed class ParishCoordinationDbContext(DbContextOptions<ParishCoordinat
             JsonSerializer.SerializeToElement(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web))));
     }
 
+    /// <summary>
+    /// 02/12/2026: stages <c>planning.season.cloned</c> in the same transaction as the cloned season/work areas, so
+    /// Resource (material estimate) and Readiness (checklist + items) copy their work-area data.
+    /// </summary>
+    public Task StageSeasonClonedAsync(
+        Season season,
+        Guid sourceSeasonId,
+        IReadOnlyList<ParishCoordination.Contracts.Events.ClonedWorkArea> areas,
+        CancellationToken cancellationToken = default)
+    {
+        var snapshot = PlanningSnapshotMapper.Scope(season);
+        var payload = new ParishCoordination.Contracts.Events.SeasonClonedPayload(
+            season.Id, sourceSeasonId, season.ParishId, areas);
+        return StageAsync(
+            DomainEvent(snapshot, ParishCoordination.Contracts.Events.SeasonClonedPayload.EventType, "season", payload),
+            cancellationToken);
+    }
+
     private async Task StageAsync(PlanningEventOutboxMessage message, CancellationToken cancellationToken)
     {
         if (PlanningEventOutbox.Local.Any(row => row.AggregateId == message.AggregateId &&

@@ -10,9 +10,11 @@ namespace Resource.Api.Endpoints;
 /// <summary>F-RES-03: material requirements of a work area (tag Materials).</summary>
 public static class RequirementEndpoints
 {
-    /// <summary>26/11/2026: the material officer owns the area estimate; the parish sets it while planning the season.</summary>
-    private static readonly string[] EstimateWriters =
-        [GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Parish, GrottoWorksRoles.Admin];
+    /// <summary>
+    /// 02/12/2026: only the parish board writes the estimate (together with the work area, while the season is still
+    /// PLANNING). The material officer no longer edits it — a running season changes stock through a distribution request.
+    /// </summary>
+    private static readonly string[] EstimateWriters = [GrottoWorksRoles.Parish, GrottoWorksRoles.Admin];
 
     public static void MapRequirementEndpoints(this IEndpointRouteBuilder app)
     {

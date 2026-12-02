@@ -22,8 +22,8 @@ public sealed class GatewaySecurityTests
             Assert.Equal("notificationaudit",route.GetProperty("ClusterId").GetString());
             Assert.True(route.TryGetProperty("RateLimiterPolicy",out _));
         }
-        Assert.Equal("task",routes.GetProperty("task-purchase-create-route").GetProperty("ClusterId").GetString());
-        Assert.Equal(-1,routes.GetProperty("task-purchase-create-route").GetProperty("Order").GetInt32());
+        // 26/11/2026: the "create purchase task" route was removed together with the purchase-task flow
+        // (self-purchase reimbursement replaced it), so only the remaining sensitive routes are asserted here.
         var proxyUpload = routes.GetProperty("notificationaudit-proxy-upload-route");
         Assert.Equal("authenticated", proxyUpload.GetProperty("AuthorizationPolicy").GetString());
         Assert.Equal("notificationaudit", proxyUpload.GetProperty("ClusterId").GetString());

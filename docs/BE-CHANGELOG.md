@@ -1,5 +1,46 @@
 # BE Changelog
 
+## 2026-12-02 (rev 37) — Ước lượng + readiness do PARISH sở hữu, clone mùa copy dữ liệu khu, mobile báo tiến độ %
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource + Readiness + ParishCoordination
+- Files:
+  - Resource: `Application/Requirements/RequirementHandlers.cs` (`MaterialEstimatePolicy`),
+    `Api/Endpoints/RequirementEndpoints.cs`, `Infrastructure/Messaging/SeasonClonedConsumer.cs`,
+    tests `Requirements/RequirementTests.cs`
+  - Readiness: `Domain/Checklists/ReadinessChecklist.cs` (`SubmitForReview`),
+    `Application/Scope/ScopeHandlers.cs` (`ForParishWriteAsync`, `ForParishPlanningAsync`),
+    `Application/Checklists/ChecklistHandlers.cs` (`SubmitChecklistForReviewCommandHandler` + đổi loader),
+    `Application/DependencyInjection.cs`, `Api/Endpoints/ChecklistEndpoints.cs`,
+    `Infrastructure/Messaging/SeasonClonedConsumer.cs`, tests `ChecklistHandlerTests.cs`
+  - ParishCoordination: `Contracts/Events/SeasonCloned.cs`,
+    `Application/Seasons/ISeasonRepository.cs`, `Application/Seasons/Commands/CloneSeason/CloneSeasonCommand.cs`,
+    `Infrastructure/Data/ParishCoordinationDbContext.cs` (`StageSeasonClonedAsync`),
+    `Infrastructure/Repositories/SeasonRepository.cs`, tests `CloneSeasonTests.cs`
+- Change:
+  - **Ước lượng vật tư = của ban hành giáo** (`MaterialEstimatePolicy`): chỉ `PARISH`/`ADMIN` và chỉ khi mùa `PLANNING`;
+    **MO không còn tạo/sửa** (endpoint `create/updateMaterialRequirement` bỏ `MATERIAL_OFFICER`). Lý do: ước lượng nhập
+    cùng lần tạo khu, kích hoạt mùa là đóng băng; mùa đang chạy thay đổi qua phân bổ/phiếu yêu cầu.
+  - **Readiness do PARISH sở hữu**: `createReadinessCheck` + `replaceReadinessItems` = PARISH & mùa `PLANNING`
+    (FE đã tạo phiếu ngay trong form tạo khu — trước đây gọi bằng PARISH nên **luôn 403**);
+    `recordReadinessResult`, `recheck`, `corrective-task`, `confirm`, `reopen` = PARISH. LEADER chỉ còn
+    `attachReadinessEvidence` và **endpoint mới** `POST /api/v1/readiness-checks/{id}/submit`
+    (`submitReadinessForReview`, LEADER): bắt buộc mọi mục bắt buộc đã có ≥1 minh chứng, thiếu → 422
+    `READINESS_EVIDENCE_MISSING`; phiếu → `IN_REVIEW` để ban hành giáo nghiệm thu.
+  - **Clone mùa copy dữ liệu theo khu**: `cloneSeason` phát event `planning.season.cloned`
+    (`SeasonClonedPayload`, mapping source→target) trong cùng transaction; **Resource** copy `material_requirement`
+    (chỉ dòng `ACTIVE`), **Readiness** copy phiếu + hạng mục (về `PLANNING`, xoá kết quả/minh chứng). Hai consumer
+    dùng inbox chống trùng và bỏ qua nếu khu đích đã có dữ liệu. FE **bỏ** đoạn copy ước lượng phía client.
+- Contract impact: **additive** (1 endpoint mới `submitReadinessForReview`, 1 event mới); **breaking theo quyền**
+  (MO mất quyền ghi ước lượng; LEADER mất quyền tạo/nghiệm thu/duyệt readiness) — FE đã cập nhật cùng ngày.
+- Migration: **Không** (không đổi schema).
+- Tests: Resource **294**, Readiness **55** (+1 test luồng leader gửi duyệt, +1 test định nghĩa đóng băng sau kích hoạt),
+  ParishCoordination **360** (+1 test clone ghi mapping) — xanh.
+- UI cùng ngày: FE `ChecklistPage` đổi vai trò (LEADER: tải minh chứng + **Gửi duyệt sẵn sàng**; ban hành giáo: ghi
+  Đạt/Không đạt + **Duyệt khu vực sẵn sàng** + mở lại), `CloneSeasonDialog` bỏ copy client, `AreaFormDialog` chỉ cho
+  nhập ước lượng khi mùa `PLANNING`; mobile thêm **Cập nhật tiến độ** (`POST /tasks/{id}/progress`, 5–95 %, ghi chú +
+  ảnh tuỳ chọn) bên cạnh nút gửi duyệt hoàn thành.
+
 ## 2026-12-02 (rev 36) — Bổ sung 2 endpoint FE đang gọi thiếu: đọc phiếu chuyển + đồng bộ nhận vật tư hỗ trợ
 
 - Branch: `feat/backend-workflow-improvements`

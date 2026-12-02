@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddScoped<ChecklistDefinitionHandler>();
         services.AddScoped<InspectionCommandHandler>();
         services.AddScoped<AttachEvidenceCommandHandler>();
+        services.AddScoped<SubmitChecklistForReviewCommandHandler>();
         services.AddScoped<ReadinessDecisionHandler>();
         services.AddScoped<GetSeasonReadinessQueryHandler>();
         services.AddScoped<CorrectiveTaskSync>();

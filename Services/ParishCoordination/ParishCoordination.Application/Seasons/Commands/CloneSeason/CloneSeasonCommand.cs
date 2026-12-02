@@ -91,6 +91,7 @@ public sealed class CloneSeasonCommandHandler(
             : null;
 
         var created = new List<WorkArea>();
+        var clonedPairs = new List<(Guid SourceWorkAreaId, Guid TargetWorkAreaId)>();
         foreach (var area in sourceAreas.Where(area => wanted is null || wanted.ContainsKey(area.Id)))
         {
             var overrideName = wanted is not null && wanted.TryGetValue(area.Id, out var input) ? input.Name : null;
@@ -114,8 +115,11 @@ public sealed class CloneSeasonCommandHandler(
                 area.MapY);
             workAreaRepository.Add(copy);
             created.Add(copy);
+            clonedPairs.Add((area.Id, copy.Id));
         }
 
+        // 02/12/2026: Resource copies the material estimate and Readiness copies the checklist/items of each pair.
+        await seasonRepository.StageSeasonClonedAsync(season, source.Id, clonedPairs, cancellationToken);
         await seasonRepository.SaveChangesAsync(cancellationToken);
 
         return CloneSeasonResult.Success(SeasonDto.From(season), created.Select(WorkAreaDto.From).ToList());

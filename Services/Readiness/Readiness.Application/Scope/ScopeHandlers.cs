@@ -120,6 +120,36 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
         return scope;
     }
 
+    /// <summary>02/12/2026: the parish board owns readiness — it defines the checklist and decides READY/reopen.</summary>
+    public async Task<WorkAreaScope> ForParishWriteAsync(Guid workAreaId, CancellationToken cancellationToken = default)
+    {
+        var scope = await ForReadAsync(workAreaId, cancellationToken);
+
+        if (currentUser.Role is not (BuildingBlocks.Security.GrottoWorksRoles.Parish or BuildingBlocks.Security.GrottoWorksRoles.Admin))
+        {
+            throw DomainRuleException.Forbidden(
+                "WORK_AREA_SCOPE_DENIED",
+                "Only the parish board can define and decide the readiness checklist.");
+        }
+
+        EnsureWritable(scope);
+        return scope;
+    }
+
+    /// <summary>Definition writes (create checklist, replace items) only while the season is still PLANNING.</summary>
+    public async Task<WorkAreaScope> ForParishPlanningAsync(Guid workAreaId, CancellationToken cancellationToken = default)
+    {
+        var scope = await ForParishWriteAsync(workAreaId, cancellationToken);
+        if (scope.SeasonStatus != SeasonStatus.Planning)
+        {
+            throw DomainRuleException.Forbidden(
+                "WORK_AREA_SCOPE_DENIED",
+                "The readiness checklist can be defined only while the season is PLANNING.");
+        }
+
+        return scope;
+    }
+
     public static void EnsureWritable(WorkAreaScope scope)
     {
         if (scope.IsReadOnly)

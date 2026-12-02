@@ -360,7 +360,8 @@ public sealed class ConfirmPurchaseDeliveryCommandHandler(
         {
             await distributions.IssueAsync(
                 scope.ParishId, scope.SeasonId, scope.WorkAreaId, lines, ParishDistributionOrigin.Purchase,
-                $"Hàng nhập từ đơn mua {purchase.PurchaseId:D}", cancellationToken);
+                $"Hàng nhập từ đơn mua {purchase.PurchaseId:D}", ParishDistributionKind.Supplement, request.PurchaseRequestId,
+                cancellationToken);
         }
 
         await publisher.PublishAsync(

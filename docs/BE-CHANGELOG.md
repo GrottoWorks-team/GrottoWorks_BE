@@ -1,5 +1,42 @@
 # BE Changelog
 
+## 2026-12-02 (rev 32) — Phiếu phân xuống phải phân biệt "phân ban đầu" và "phân bổ sung"
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files: `Domain/Inventory/ParishDistribution.cs`, `Application/Inventory/ParishDistributionHandlers.cs`,
+  `Application/Inventory/ParishInventoryContracts.cs`, `Application/Purchases/PurchaseHandlers.cs`,
+  `Application/DependencyInjection.cs`, `Infrastructure/Inventory/ParishDistributionStore.cs`,
+  `Infrastructure/Data/Configurations/ParishInventoryConfigurations.cs`,
+  `Infrastructure/SystemExport/SystemExportSource.cs`, `Api/Requests/ParishWarehouseRequests.cs`,
+  `Api/Endpoints/ParishWarehouseEndpoints.cs`, migration `P2-18_ParishDistributionRequestLink`,
+  tests `Inventory/ParishDistributionTests.cs`, `Fakes.cs`
+- Change:
+  - `parish_distribution` thêm **`distribution_kind`** (`INITIAL` | `SUPPLEMENT`) và **`purchase_request_id`**
+    (nullable, FK `purchase_request`, index `ix_parish_distribution_request`). DTO trả thêm `kind`/`purchaseRequestId`.
+  - **Phân ban đầu (`INITIAL`)**: mỗi khu/mùa **chỉ một phiếu** (`PARISH_DISTRIBUTION_INITIAL_ALREADY_ISSUED`);
+    mọi dòng phải nằm trong **ước lượng vật tư của khu** — chính là `material_requirement` (Resource, nhập từ màn
+    tạo/sửa khu) — vật tư ngoài ước lượng → **422** `PARISH_DISTRIBUTION_WITHOUT_ESTIMATE`; vượt ước lượng →
+    **422** `PARISH_DISTRIBUTION_EXCEEDS_ESTIMATE` kèm hướng dẫn lập phiếu bổ sung.
+  - **Phân bổ sung (`SUPPLEMENT`)**: bắt buộc `purchaseRequestId` của **cùng khu**, yêu cầu phải ở
+    `APPROVED`/`BUYER_ASSIGNED`/`PURCHASED`/`PARTIALLY_RECEIVED` (`PARISH_DISTRIBUTION_REQUEST_NOT_APPROVED`);
+    dòng phải thuộc yêu cầu (`PARISH_DISTRIBUTION_REQUEST_ITEM_UNKNOWN`) và **không vượt số còn lại** so với các
+    phiếu bổ sung trước đó (`PARISH_DISTRIBUTION_EXCEEDS_REQUEST`).
+  - Khi khu **xác nhận nhận hàng** phiếu bổ sung, đơn mua tự chuyển `PARTIALLY_RECEIVED`/`COMPLETED` theo số dùng
+    được luỹ kế (`PurchaseRequest.MarkDelivered`) — nhận thiếu thì đơn vẫn mở.
+  - Phiếu sinh tự động khi MO xác nhận giao hàng mua (`ParishDistributionOrigin.Purchase`) nay là `SUPPLEMENT` và
+    gắn đúng `purchase_request_id`.
+- Contract impact: **additive** (2 field DTO + 2 field request + hành vi kiểm tra mới; client cũ không gửi `kind`
+  mặc định là `INITIAL`, không gửi `purchaseRequestId` thì phải là phân ban đầu).
+- Migration: **Có 1** — `P2-18_ParishDistributionRequestLink`; phiếu cũ nhận `INITIAL` làm mặc định (dữ liệu cũ
+  vẫn đọc được, không cần backfill).
+- Tests: Resource **290** (+8: ước lượng là trần của phân ban đầu, chỉ 1 phiếu ban đầu, vượt ước lượng/ngoài ước lượng,
+  bổ sung cần yêu cầu đã duyệt đúng khu, trần theo số còn lại, nhận hàng đóng đơn từng bước, nhận thiếu giữ đơn mở) — xanh.
+- FE (cùng ngày): dialog tạo phiếu thêm chọn **Loại phiếu**; phân ban đầu chỉ hiện vật tư trong ước lượng kèm trần số
+  lượng; phân bổ sung bắt buộc chọn yêu cầu đã duyệt (`GET /purchase-requests?workAreaId=…`) và đổ sẵn các dòng; bảng
+  phiếu thêm cột loại phiếu + mã yêu cầu. Tab "Nhu cầu vật tư" trong chi tiết khu (bản đồ giáo xứ) vẫn là nơi xem
+  ước lượng — không thêm nguồn dữ liệu thứ hai.
+
 ## 2026-12-02 (rev 31) — Chuyển vật tư giữa các khu: leader khu nguồn duyệt trước khi xuất kho
 
 - Branch: `feat/backend-workflow-improvements`

@@ -74,6 +74,7 @@ public static class DependencyInjection
         services.AddScoped<ListParishPurchasesQueryHandler>();
         services.AddScoped<ParishDistributionIssuer>();
         services.AddScoped<ParishDistributionProjector>();
+        services.AddScoped<ParishDistributionLimits>();
         services.AddScoped<CreateParishDistributionCommandHandler>();
         services.AddScoped<ListParishDistributionsQueryHandler>();
         services.AddScoped<GetParishDistributionQueryHandler>();

@@ -1,12 +1,15 @@
 using BuildingBlocks.Security;
 using Resource.Application.Abstractions;
 using Resource.Application.Catalog;
+using Resource.Application.Purchases;
+using Resource.Application.Requirements;
 using Resource.Application.Scope;
 using Resource.Application.Shortages;
 using Resource.Contracts.Events;
 using Resource.Domain;
 using Resource.Domain.Catalog;
 using Resource.Domain.Inventory;
+using Resource.Domain.Purchases;
 using Resource.Domain.Scope;
 
 namespace Resource.Application.Inventory;
@@ -15,7 +18,9 @@ public sealed record CreateParishDistributionCommand(
     Guid SeasonId,
     Guid TargetWorkAreaId,
     IReadOnlyList<DistributionLineInput> Items,
-    string? Note);
+    string? Note,
+    ParishDistributionKind Kind = ParishDistributionKind.Initial,
+    Guid? PurchaseRequestId = null);
 
 public sealed record ParishDistributionFilter(
     int Page,
@@ -54,6 +59,8 @@ public sealed class ParishDistributionIssuer(
         IReadOnlyCollection<DistributionLineInput> lines,
         ParishDistributionOrigin origin,
         string? note,
+        ParishDistributionKind kind = ParishDistributionKind.Supplement,
+        Guid? purchaseRequestId = null,
         CancellationToken cancellationToken = default)
     {
         var materials = (await catalog.GetMaterialsAsync(lines.Select(line => line.MaterialId).Distinct().ToList(), cancellationToken))
@@ -70,7 +77,7 @@ public sealed class ParishDistributionIssuer(
 
         var now = DateTimeOffset.UtcNow;
         var distribution = ParishDistribution.Issue(
-            parishId, seasonId, targetWorkAreaId, lines, origin, note, currentUser.UserId, now);
+            parishId, seasonId, targetWorkAreaId, lines, origin, kind, purchaseRequestId, note, currentUser.UserId, now);
 
         await using (var lease = await stockLock.AcquireAsync(parishId, seasonId, cancellationToken))
         {
@@ -128,6 +135,7 @@ public sealed class ParishDistributionIssuer(
 /// <summary>F-RES-21 <c>createParishDistribution</c> (PARISH): hands warehouse stock down to one work area.</summary>
 public sealed class CreateParishDistributionCommandHandler(
     ParishWarehouseAccess access,
+    ParishDistributionLimits limits,
     ParishDistributionIssuer issuer,
     ParishDistributionProjector projector)
 {
@@ -138,10 +146,135 @@ public sealed class CreateParishDistributionCommandHandler(
         var (_, parishId) = await access.RequireWritableSeasonAsync(command.SeasonId, cancellationToken);
         _ = await access.RequireTargetAreaAsync(command.TargetWorkAreaId, parishId, command.SeasonId, cancellationToken);
 
+        await limits.EnsureLinesAllowedAsync(
+            command.SeasonId, command.TargetWorkAreaId, command.Kind, command.PurchaseRequestId, command.Items, cancellationToken);
+
         var distribution = await issuer.IssueAsync(
             parishId, command.SeasonId, command.TargetWorkAreaId, command.Items, ParishDistributionOrigin.Manual, command.Note,
-            cancellationToken);
+            command.Kind, command.PurchaseRequestId, cancellationToken);
         return (await projector.ToDtosAsync([distribution], cancellationToken))[0];
+    }
+}
+
+/// <summary>
+/// 26/11/2026 — a parish hand-down must be justified. An <see cref="ParishDistributionKind.Initial"/> issue is the first
+/// one of the work area/season and every line stays within the material estimate (the "ước lượng ban đầu" the parish
+/// entered when the work area was created); a <see cref="ParishDistributionKind.Supplement"/> issue answers one approved
+/// request of the same work area and never exceeds its remaining balance.
+/// </summary>
+public sealed class ParishDistributionLimits(
+    IMaterialRequirementStore requirements,
+    IPurchaseRequestStore requests,
+    IParishDistributionStore distributions)
+{
+    public async Task EnsureLinesAllowedAsync(
+        Guid seasonId,
+        Guid targetWorkAreaId,
+        ParishDistributionKind kind,
+        Guid? purchaseRequestId,
+        IReadOnlyCollection<DistributionLineInput> lines,
+        CancellationToken cancellationToken = default)
+    {
+        if (kind == ParishDistributionKind.Supplement)
+        {
+            await EnsureSupplementAsync(seasonId, targetWorkAreaId, purchaseRequestId, lines, cancellationToken);
+            return;
+        }
+
+        await EnsureInitialAsync(seasonId, targetWorkAreaId, lines, cancellationToken);
+    }
+
+    private async Task EnsureInitialAsync(
+        Guid seasonId,
+        Guid targetWorkAreaId,
+        IReadOnlyCollection<DistributionLineInput> lines,
+        CancellationToken cancellationToken)
+    {
+        if (await distributions.ExistsAsync(targetWorkAreaId, seasonId, ParishDistributionKind.Initial, cancellationToken))
+        {
+            throw DomainRuleException.Validation(
+                "PARISH_DISTRIBUTION_INITIAL_ALREADY_ISSUED",
+                "The initial hand-down of this work area is already issued; use a supplement distribution backed by an approved request.");
+        }
+
+        var estimate = (await requirements.ListByWorkAreaAsync(targetWorkAreaId, cancellationToken))
+            .Where(requirement => requirement.Status == RequirementStatus.Active)
+            .ToDictionary(requirement => requirement.MaterialId, requirement => requirement.RequiredQuantity);
+        var issued = (await distributions.GetIssuedQuantitiesAsync(
+                targetWorkAreaId, seasonId, ParishDistributionKind.Initial, null, cancellationToken))
+            .ToDictionary(row => row.MaterialId, row => row.Quantity);
+
+        foreach (var line in lines)
+        {
+            if (!estimate.TryGetValue(line.MaterialId, out var required))
+            {
+                throw DomainRuleException.Validation(
+                    "PARISH_DISTRIBUTION_WITHOUT_ESTIMATE",
+                    $"Material {line.MaterialId} is not part of the work-area estimate; add it to the estimate or issue it as a supplement.");
+            }
+
+            var remaining = required - issued.GetValueOrDefault(line.MaterialId);
+            if (line.Quantity > remaining)
+            {
+                throw DomainRuleException.Validation(
+                    "PARISH_DISTRIBUTION_EXCEEDS_ESTIMATE",
+                    $"Material {line.MaterialId} is estimated at {required}; only {Math.Max(0, remaining)} is left. Issue the rest as a supplement backed by a request.");
+            }
+        }
+    }
+
+    private async Task EnsureSupplementAsync(
+        Guid seasonId,
+        Guid targetWorkAreaId,
+        Guid? purchaseRequestId,
+        IReadOnlyCollection<DistributionLineInput> lines,
+        CancellationToken cancellationToken)
+    {
+        if (purchaseRequestId is null)
+        {
+            throw DomainRuleException.Validation(
+                "PARISH_DISTRIBUTION_REQUEST_REQUIRED",
+                "A supplement distribution must name the approved request it answers.");
+        }
+
+        var request = await requests.GetAsync(purchaseRequestId.Value, cancellationToken);
+        if (request is null || request.WorkAreaId != targetWorkAreaId)
+        {
+            throw DomainRuleException.Validation(
+                "PARISH_DISTRIBUTION_REQUEST_NOT_FOUND",
+                "The request does not exist in this work area.");
+        }
+
+        if (request.Status is not (PurchaseRequestStatus.Approved or PurchaseRequestStatus.BuyerAssigned
+            or PurchaseRequestStatus.Purchased or PurchaseRequestStatus.PartiallyReceived))
+        {
+            throw DomainRuleException.Validation(
+                "PARISH_DISTRIBUTION_REQUEST_NOT_APPROVED",
+                "Only an approved, not yet completed request can be fulfilled by a supplement distribution.");
+        }
+
+        var requested = request.Items.ToDictionary(item => item.MaterialId, item => item.RequestedQuantity);
+        var issued = (await distributions.GetIssuedQuantitiesAsync(
+                targetWorkAreaId, seasonId, ParishDistributionKind.Supplement, purchaseRequestId, cancellationToken))
+            .ToDictionary(row => row.MaterialId, row => row.Quantity);
+
+        foreach (var line in lines)
+        {
+            if (!requested.TryGetValue(line.MaterialId, out var quantity))
+            {
+                throw DomainRuleException.Validation(
+                    "PARISH_DISTRIBUTION_REQUEST_ITEM_UNKNOWN",
+                    $"Material {line.MaterialId} is not part of the request being fulfilled.");
+            }
+
+            var remaining = quantity - issued.GetValueOrDefault(line.MaterialId);
+            if (line.Quantity > remaining)
+            {
+                throw DomainRuleException.Validation(
+                    "PARISH_DISTRIBUTION_EXCEEDS_REQUEST",
+                    $"Material {line.MaterialId} requests {quantity}; only {Math.Max(0, remaining)} is still outstanding.");
+            }
+        }
     }
 }
 
@@ -240,6 +373,7 @@ public sealed class GetParishDistributionQueryHandler(
 public sealed class ConfirmParishDistributionCommandHandler(
     WorkAreaAccess access,
     IParishDistributionStore store,
+    IPurchaseRequestStore requests,
     IInventoryStore inventory,
     ShortageTracker shortages,
     ParishDistributionProjector projector,
@@ -282,6 +416,10 @@ public sealed class ConfirmParishDistributionCommandHandler(
         }
 
         await store.SaveChangesAsync(cancellationToken);
+
+        // 26/11/2026: a supplement answers one approved request — the receipt is what closes it (BR-26: no stock claims).
+        await AdvanceRequestAsync(distribution.PurchaseRequestId, currentUser.UserId, now, cancellationToken);
+
         foreach (var snapshot in before)
         {
             await shortages.PublishIfChangedAsync(snapshot, cancellationToken);
@@ -299,6 +437,33 @@ public sealed class ConfirmParishDistributionCommandHandler(
             cancellationToken: cancellationToken);
 
         return (await projector.ToDtosAsync([distribution], cancellationToken))[0];
+    }
+
+    private async Task AdvanceRequestAsync(
+        Guid? purchaseRequestId,
+        Guid officerUserId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (purchaseRequestId is not { } requestId)
+        {
+            return;
+        }
+
+        var request = await requests.GetAsync(requestId, cancellationToken);
+        if (request is null || request.Status is not (PurchaseRequestStatus.Approved or PurchaseRequestStatus.BuyerAssigned
+            or PurchaseRequestStatus.Purchased or PurchaseRequestStatus.PartiallyReceived))
+        {
+            return;
+        }
+
+        var usable = (await store.GetReceivedUsableQuantitiesAsync(requestId, cancellationToken))
+            .ToDictionary(row => row.MaterialId, row => row.Quantity);
+        request.MarkDelivered(
+            request.Items.ToDictionary(item => item.PurchaseRequestItemId, item => usable.GetValueOrDefault(item.MaterialId)),
+            officerUserId,
+            now);
+        await requests.SaveChangesAsync(cancellationToken);
     }
 }
 
@@ -394,7 +559,8 @@ public sealed class ParishDistributionProjector(
         string targetName,
         IReadOnlyDictionary<Guid, Material> materials) =>
         new(distribution.ParishDistributionId, distribution.ParishId, distribution.SeasonId, distribution.TargetWorkAreaId,
-            targetName, distribution.Status, distribution.Origin, distribution.IssuedByUserId, distribution.IssuedAt,
+            targetName, distribution.Status, distribution.Origin, distribution.Kind, distribution.PurchaseRequestId,
+            distribution.IssuedByUserId, distribution.IssuedAt,
             distribution.ReceivedConfirmedByUserId, distribution.ReceivedConfirmedAt, distribution.Note, distribution.CancelReason,
             distribution.Items
                 .Select(item =>

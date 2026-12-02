@@ -237,7 +237,9 @@ public static class ParishWarehouseEndpoints
                 request.SeasonId!.Value,
                 request.TargetWorkAreaId!.Value,
                 request.Items!.Select(item => new DistributionLineInput(item.MaterialId!.Value, item.Quantity!.Value)).ToList(),
-                Text.Clean(request.Note)),
+                Text.Clean(request.Note),
+                request.Kind ?? (request.PurchaseRequestId is null ? ParishDistributionKind.Initial : ParishDistributionKind.Supplement),
+                request.PurchaseRequestId),
             cancellationToken);
         return Results.Json(ApiResults.Ok(distribution, httpContext), statusCode: StatusCodes.Status201Created);
     }

@@ -823,6 +823,12 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("issued_by_user_id");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("distribution_kind");
+
                     b.Property<string>("Note")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
@@ -837,6 +843,10 @@ namespace Resource.Infrastructure.Data.Migrations
                     b.Property<Guid>("ParishId")
                         .HasColumnType("uuid")
                         .HasColumnName("parish_id");
+
+                    b.Property<Guid?>("PurchaseRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("purchase_request_id");
 
                     b.Property<DateTimeOffset?>("ReceivedConfirmedAt")
                         .HasColumnType("timestamp with time zone")
@@ -867,6 +877,8 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("ParishDistributionId");
+
+                    b.HasIndex(new[] { "PurchaseRequestId" }, "ix_parish_distribution_request");
 
                     b.HasIndex(new[] { "ParishId", "SeasonId", "TargetWorkAreaId", "Status" }, "ix_parish_distribution_scope");
 
@@ -2421,6 +2433,14 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasForeignKey("MaterialId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Resource.Domain.Inventory.ParishDistribution", b =>
+                {
+                    b.HasOne("Resource.Domain.Purchases.PurchaseRequest", null)
+                        .WithMany()
+                        .HasForeignKey("PurchaseRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Resource.Domain.Inventory.ParishDistributionItem", b =>

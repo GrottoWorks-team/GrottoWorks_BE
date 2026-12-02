@@ -870,6 +870,47 @@ public sealed class FakeParishDistributionStore : Resource.Application.Inventory
 
     public void Add(Resource.Domain.Inventory.ParishDistribution distribution) => Distributions.Add(distribution);
 
+    public Task<bool> ExistsAsync(
+        Guid targetWorkAreaId,
+        Guid seasonId,
+        Resource.Domain.Inventory.ParishDistributionKind kind,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Distributions.Any(distribution => distribution.TargetWorkAreaId == targetWorkAreaId &&
+                                                          distribution.SeasonId == seasonId &&
+                                                          distribution.Kind == kind &&
+                                                          distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled));
+
+    public Task<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>> GetIssuedQuantitiesAsync(
+        Guid targetWorkAreaId,
+        Guid seasonId,
+        Resource.Domain.Inventory.ParishDistributionKind? kind,
+        Guid? purchaseRequestId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>>(Distributions
+            .Where(distribution => distribution.TargetWorkAreaId == targetWorkAreaId &&
+                                   distribution.SeasonId == seasonId &&
+                                   distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled &&
+                                   (kind is null || distribution.Kind == kind) &&
+                                   (purchaseRequestId is null || distribution.PurchaseRequestId == purchaseRequestId))
+            .SelectMany(distribution => distribution.Items)
+            .GroupBy(item => item.MaterialId)
+            .Select(group => new Resource.Application.Inventory.ParishQuantityByMaterial(
+                group.Key, group.Sum(item => item.IssuedQuantity)))
+            .ToList());
+
+    public Task<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>> GetReceivedUsableQuantitiesAsync(
+        Guid purchaseRequestId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>>(Distributions
+            .Where(distribution => distribution.PurchaseRequestId == purchaseRequestId &&
+                                   distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled)
+            .SelectMany(distribution => distribution.Items)
+            .Where(item => item.ReceivedUsableQuantity is not null)
+            .GroupBy(item => item.MaterialId)
+            .Select(group => new Resource.Application.Inventory.ParishQuantityByMaterial(
+                group.Key, group.Sum(item => item.ReceivedUsableQuantity!.Value)))
+            .ToList());
+
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         SaveChangesCount++;

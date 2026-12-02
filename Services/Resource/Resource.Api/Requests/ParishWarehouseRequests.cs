@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Resource.Application.Inventory;
+using Resource.Domain.Inventory;
 
 namespace Resource.Api.Requests;
 
@@ -60,6 +61,12 @@ public sealed class CreateParishDistributionRequest
 
     [Required(ErrorMessage = "Target work area is required.")]
     public Guid? TargetWorkAreaId { get; init; }
+
+    /// <summary>INITIAL (ước lượng ban đầu) or SUPPLEMENT (theo yêu cầu). Omitted: INITIAL.</summary>
+    public ParishDistributionKind? Kind { get; init; }
+
+    /// <summary>Required when <see cref="Kind"/> is SUPPLEMENT.</summary>
+    public Guid? PurchaseRequestId { get; init; }
 
     [Required(ErrorMessage = "Items are required.")]
     public List<ParishDistributionLineRequest>? Items { get; init; }

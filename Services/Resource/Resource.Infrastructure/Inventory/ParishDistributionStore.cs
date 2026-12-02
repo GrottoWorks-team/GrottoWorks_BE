@@ -68,6 +68,58 @@ public sealed class ParishDistributionStore(ResourceDbContext dbContext) : IPari
 
     public void Add(ParishDistribution distribution) => dbContext.ParishDistributions.Add(distribution);
 
+    public Task<bool> ExistsAsync(
+        Guid targetWorkAreaId,
+        Guid seasonId,
+        ParishDistributionKind kind,
+        CancellationToken cancellationToken = default) =>
+        dbContext.ParishDistributions.AsNoTracking().AnyAsync(
+            distribution => distribution.TargetWorkAreaId == targetWorkAreaId &&
+                            distribution.SeasonId == seasonId &&
+                            distribution.Kind == kind &&
+                            distribution.Status != ParishDistributionStatus.Cancelled,
+            cancellationToken);
+
+    public async Task<IReadOnlyList<ParishQuantityByMaterial>> GetIssuedQuantitiesAsync(
+        Guid targetWorkAreaId,
+        Guid seasonId,
+        ParishDistributionKind? kind,
+        Guid? purchaseRequestId,
+        CancellationToken cancellationToken = default)
+    {
+        var query = dbContext.ParishDistributions.AsNoTracking()
+            .Where(distribution => distribution.TargetWorkAreaId == targetWorkAreaId &&
+                                   distribution.SeasonId == seasonId &&
+                                   distribution.Status != ParishDistributionStatus.Cancelled);
+        if (kind is { } value)
+        {
+            query = query.Where(distribution => distribution.Kind == value);
+        }
+
+        if (purchaseRequestId is { } requestId)
+        {
+            query = query.Where(distribution => distribution.PurchaseRequestId == requestId);
+        }
+
+        return await query
+            .SelectMany(distribution => distribution.Items)
+            .GroupBy(item => item.MaterialId)
+            .Select(group => new ParishQuantityByMaterial(group.Key, group.Sum(item => item.IssuedQuantity)))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ParishQuantityByMaterial>> GetReceivedUsableQuantitiesAsync(
+        Guid purchaseRequestId,
+        CancellationToken cancellationToken = default) =>
+        await dbContext.ParishDistributions.AsNoTracking()
+            .Where(distribution => distribution.PurchaseRequestId == purchaseRequestId &&
+                                   distribution.Status != ParishDistributionStatus.Cancelled)
+            .SelectMany(distribution => distribution.Items)
+            .Where(item => item.ReceivedUsableQuantity != null)
+            .GroupBy(item => item.MaterialId)
+            .Select(group => new ParishQuantityByMaterial(group.Key, group.Sum(item => item.ReceivedUsableQuantity!.Value)))
+            .ToListAsync(cancellationToken);
+
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) =>
         dbContext.SaveChangesAsync(cancellationToken);
 }

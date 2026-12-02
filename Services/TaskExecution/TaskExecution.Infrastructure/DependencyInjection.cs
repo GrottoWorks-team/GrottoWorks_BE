@@ -79,6 +79,8 @@ public static class DependencyInjection
             client.Timeout = Timeout.InfiniteTimeSpan;
         }).AddStandardResilienceHandler(options => options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10));
         services.AddScoped<TaskExecution.Application.Support.ISupportRequestRepository, TaskExecution.Infrastructure.Support.SupportRequestRepository>();
+        services.AddScoped<TaskExecution.Application.Support.ISupportTaskLink>(provider =>
+            (TaskExecution.Application.Support.ISupportTaskLink)provider.GetRequiredService<TaskExecution.Application.Support.ISupportRequestRepository>());
         services.AddScoped<TaskExecution.Application.Support.ISupportMaterialSyncStore, TaskExecution.Infrastructure.Support.SupportMaterialSyncStore>();
         services.AddScoped<TaskExecution.Application.Support.ISupportSummaryStore, TaskExecution.Infrastructure.Support.SupportSummaryStore>();
         services.AddHostedService<TaskExecution.Infrastructure.Support.SupportMaterialApprovalWorker>();

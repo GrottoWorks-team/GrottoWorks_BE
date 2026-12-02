@@ -1,7 +1,10 @@
 using BuildingBlocks.Security;
+using TaskExecution.Application.Users;
 using TaskExecution.Contracts.Events;
 using TaskExecution.Domain;
 using TaskExecution.Domain.Assignments;
+using TaskExecution.Domain.Scopes;
+using TaskExecution.Domain.Tasks;
 
 namespace TaskExecution.Application.Assignments;
 
@@ -37,6 +40,7 @@ public sealed partial class AssignmentService
                 ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
             var (area, _) = await scopeAccess.GetWorkAreaForLeaderWriteAsync(task.WorkAreaId, cancellationToken);
             await users.EnsureCallerAsync(area.ParishId, cancellationToken);
+            EnsureVolunteerApplicationAllowed(task);
             task.EnsureRecruitmentAllowed();
             row.EnsureVersion(version);
             if (approve)
@@ -103,6 +107,8 @@ public sealed partial class AssignmentService
                 ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
             var (area, _) = await scopeAccess.GetWorkAreaForVolunteerWriteAsync(task.WorkAreaId, cancellationToken);
             var volunteer = await users.EnsureCallerAsync(area.ParishId, cancellationToken);
+            EnsureVolunteerApplicationAllowed(task);
+            await EnsureSameCommunityOrSupportAsync(task, area, volunteer, cancellationToken);
             task.EnsureRecruitmentAllowed();
             var existing = await assignments.ListAsync(taskId, cancellationToken);
             EnsureNoDuplicate(existing, user.UserId);
@@ -130,5 +136,33 @@ public sealed partial class AssignmentService
         await scopeAccess.GetWorkAreaForLeaderReadAsync(task.WorkAreaId, cancellationToken);
         var result = await assignments.ApplicationsPageAsync(taskId, page, size, descending, cancellationToken);
         return (result.Items.Select(TaskApplicationDto.From).ToList(), result.Total);
+    }
+
+    /// <summary>
+    /// 02/12/2026: nhiệm vụ PURCHASE do ban vật tư xử lý (người mua là user PARISH), không nhận đơn tình nguyện.
+    /// </summary>
+    private static void EnsureVolunteerApplicationAllowed(WorkTask task)
+    {
+        if (task.Type == TaskType.Purchase)
+            throw new DomainRuleException("TASK_APPLICATION_TYPE_UNSUPPORTED",
+                "Purchase tasks are handled by the material officer, not by volunteer applications.");
+    }
+
+    /// <summary>
+    /// 02/12/2026: TNV chỉ đăng ký nhiệm vụ của **khu (cộng đoàn) mình**. Khu khác chỉ mở khi chính nhiệm vụ đó
+    /// nằm trong yêu cầu hỗ trợ nhân lực đã phát hành. TNV chưa khai cộng đoàn giữ hành vi cũ (trong giáo xứ).
+    /// </summary>
+    private async Task EnsureSameCommunityOrSupportAsync(WorkTask task, WorkAreaScope area, IdentityUser volunteer,
+        CancellationToken cancellationToken)
+    {
+        if (!volunteer.CommunityId.HasValue || !area.CommunityId.HasValue ||
+            volunteer.CommunityId.Value == area.CommunityId.Value)
+            return;
+
+        if (await supportLink.HasOpenStaffingPositionAsync(task.Id, cancellationToken)) return;
+
+        throw new DomainRuleException("TASK_APPLICATION_OUTSIDE_AREA",
+            "Volunteers can only apply to tasks of their own community unless the work area published a manpower " +
+            "support request for this task.");
     }
 }

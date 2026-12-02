@@ -25,7 +25,8 @@ public sealed record AssignmentDto(Guid Id, Guid TaskId, Guid VolunteerId, Assig
 
 public sealed partial class AssignmentService(IAssignmentStore assignments, ITaskRepository tasks,
     TaskScopeAccess scopeAccess, ActiveUserAccess users, ICurrentUser user, TaskEventRecorder events,
-    TaskExecution.Application.Support.ISupportAssignmentLifecycle support)
+    TaskExecution.Application.Support.ISupportAssignmentLifecycle support,
+    TaskExecution.Application.Support.ISupportTaskLink supportLink)
 {
     public async Task<AssignmentDto> RespondAsync(Guid assignmentId, bool accept, string? reason, int? expectedVersion,
         CancellationToken cancellationToken = default)

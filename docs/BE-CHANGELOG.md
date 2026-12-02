@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-02 (rev 29) — Luật đăng ký nhiệm vụ của TNV: chỉ khu mình, hoặc khu khác có YC hỗ trợ nhân lực
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files: `Application/Assignments/TaskApplications.cs`, `Application/Assignments/AssignmentService.cs`,
+  `Application/Support/SupportRequests.cs` (`ISupportTaskLink`),
+  `Infrastructure/Support/SupportRequestRepository.cs`, `Infrastructure/DependencyInjection.cs`,
+  tests `Application/TaskApplicationTests.cs`, `Application/AssignmentTestFixture.cs`,
+  `Application/TaskRecruitmentTests.cs`
+- Change:
+  - `POST /api/v1/tasks/{taskId}/applications` (TNV): nếu TNV **khác cộng đoàn** với khu thì chỉ được đăng ký khi
+    nhiệm vụ nằm trong **YC hỗ trợ nhân lực** đã `PUBLISHED`/`PARTIALLY_FULFILLED` (vị trí có `taskId` trùng) —
+    ngược lại **403** `TASK_APPLICATION_OUTSIDE_AREA`. TNV **chưa khai cộng đoàn** giữ hành vi cũ (trong giáo xứ).
+  - Chặn đăng ký vào nhiệm vụ `PURCHASE`: **422** `TASK_APPLICATION_TYPE_UNSUPPORTED` (nhiệm vụ đi mua do ban
+    vật tư xử lý); leader cũng không duyệt được đơn trên task `PURCHASE`.
+  - Thêm `ISupportTaskLink.HasOpenStaffingPositionAsync(taskId)` (query `support_request` + `support_request_position`,
+    đăng ký DI trỏ cùng instance `ISupportRequestRepository`).
+- Contract impact: **additive** — thêm 2 mã lỗi; không đổi route/DTO. Mobile đã lọc theo cộng đoàn ở client nên
+  không cần sửa, comment `real.ts` (BE trả `TASK_APPLICATION_OUTSIDE_AREA`) nay đúng.
+- Migration: **Không**.
+- Tests: TaskExecution **428** (+5: khác cộng đoàn không có YC → 403, có YC → PENDING, cùng cộng đoàn → PENDING,
+  chưa khai cộng đoàn → PENDING, apply task PURCHASE → 422) — xanh.
+
 ## 2026-12-02 (rev 28) — Scene 3D: tên hiển thị + khoá riêng từng model (additive, `schemaVersion` vẫn 1)
 
 - Branch: `feat/backend-workflow-improvements`

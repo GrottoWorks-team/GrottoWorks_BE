@@ -7,8 +7,19 @@ using Npgsql;
 
 namespace TaskExecution.Infrastructure.Support;
 
-public sealed partial class SupportRequestRepository(TaskExecutionDbContext db) : ISupportRequestRepository
+public sealed partial class SupportRequestRepository(TaskExecutionDbContext db) : ISupportRequestRepository, ISupportTaskLink
 {
+    /// <summary>
+    /// 02/12/2026: TNV khác cộng đoàn chỉ được đăng ký nhiệm vụ khi khu đã phát hành yêu cầu hỗ trợ nhân lực
+    /// cho chính nhiệm vụ đó (vị trí có `taskId` trùng). Dùng cho luật `TASK_APPLICATION_OUTSIDE_AREA`.
+    /// </summary>
+    public Task<bool> HasOpenStaffingPositionAsync(Guid taskId, CancellationToken cancellationToken) =>
+        db.SupportRequests.AsNoTracking()
+            .Where(request => request.SupportType == SupportType.Staffing &&
+                (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled))
+            .SelectMany(request => request.Positions)
+            .AnyAsync(position => position.TaskId == taskId, cancellationToken);
+
     public Task<Guid?> FindRequestIdByMemberAsync(Guid memberId,CancellationToken cancellationToken)=>
         db.Set<SupportResponseMember>().Where(member=>member.Id==memberId).Select(member=>(Guid?)member.RequestId).SingleOrDefaultAsync(cancellationToken);
     public async Task<T> InRequestTransactionAsync<T>(Guid requestId,Func<Task<T>> operation,CancellationToken cancellationToken)

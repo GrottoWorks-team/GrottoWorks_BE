@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-02 (rev 34) — Yêu cầu vật tư kêu gọi toàn TNV/giáo dân: thông báo toàn giáo xứ
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: NotificationAudit
+- Files: `Infrastructure/Deadlines/NotificationAudienceResolver.cs`,
+  `Application/Events/CompleteWorkflowNotifications.cs`, tests `NotificationAudienceClientTests.cs`,
+  `SupportNotificationTests.cs`
+- Change:
+  - `support.request.published` với `supportType = MATERIAL_DONATION` nay có **audience toàn giáo xứ**: mọi
+    **VOLUNTEER ACTIVE** (`internal/volunteers`) + mọi **PARISH ACTIVE** (`internal/parish-users?role=PARISH`) của
+    giáo xứ. Trước đây loại này không khớp nhánh nào nên **không ai nhận thông báo**.
+  - Nội dung thông báo riêng cho lời kêu gọi: “Materials needed — parish appeal” / “A work area is appealing for
+    material donations. Open the request to see the list and pledge what you can.”
+  - Directory outage vẫn giữ event ở `REQUIRES_CONTEXT` để replay (không gửi rỗng).
+  - TNV/giáo dân xem danh sách: đã có sẵn `GET /api/v1/support-requests?supportType=MATERIAL_DONATION&status=PUBLISHED`
+    (list theo parish, mọi vai trò trong giáo xứ đọc được); đóng góp đi qua module quyên góp hiện có
+    (`GET /seasons/{id}/contribution-needs`, `POST /donations/material-pledges`, MO nhận bằng
+    `POST /donations/{id}/receipts`). Lưu ý: pledge chỉ nhận vật tư **có trong ước lượng/nhu cầu của khu**
+    (`material_requirement`) — MO cần đưa vật tư kêu gọi vào ước lượng khu.
+- Contract impact: **không đổi** contract (chỉ mở rộng audience + copy).
+- Migration: **Không**.
+- Tests: NotificationAudit **170** (+2: audience toàn giáo xứ gồm TNV + ban hành giáo; copy riêng cho MATERIAL_DONATION) — xanh.
+
 ## 2026-12-02 (rev 33) — Bỏ luồng "leader tạo nhiệm vụ đi mua / TNV đi mua"
 
 - Branch: `feat/backend-workflow-improvements`

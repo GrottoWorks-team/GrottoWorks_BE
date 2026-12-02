@@ -19,6 +19,8 @@ public sealed class SupportResponseRouteTests
         builder.Services.AddScoped<SupportResponseHandler>();builder.Services.AddScoped<ListSupportResponsesHandler>();
         builder.Services.AddScoped<ReviewSupportMemberHandler>();
         builder.Services.AddScoped<ReviewSupportMaterialHandler>();
+        builder.Services.AddScoped<ApproveSupportMaterialSourceHandler>();
+        builder.Services.AddScoped<ListPendingSourceOffersHandler>();
         builder.Services.AddScoped<CloseSupportRequestHandler>();
         builder.Services.AddScoped<GetSupportSummaryHandler>();
         await using var app=builder.Build();app.MapSupportResponseEndpoints();app.MapSupportMemberReviewEndpoints();app.MapSupportMaterialReviewEndpoints();app.MapSupportClosureEndpoints();app.MapSupportSummaryEndpoints();

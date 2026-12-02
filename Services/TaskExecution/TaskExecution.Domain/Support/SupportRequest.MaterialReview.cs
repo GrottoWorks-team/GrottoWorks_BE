@@ -6,8 +6,16 @@ public sealed partial class SupportRequest
         .SingleOrDefault(item => item.Id == itemId)
         ?? throw DomainRuleException.NotFound("SUPPORT_MATERIAL_NOT_FOUND", "The material offer does not exist.");
 
-    public SupportResponseMaterial BeginMaterialApproval(Guid itemId, decimal quantity, Guid actor, int? version, string correlation, DateTimeOffset now)
+    /// <summary>02/12/2026: leader khu nguồn duyệt cho chuyển tồn kho trước khi khu đích duyệt số lượng.</summary>
+    public SupportResponseMaterial ApproveMaterialSource(Guid itemId, Guid actor, int? version, DateTimeOffset now)
     {
+        EnsureMaterialReviewAllowed();
+        var item = GetMaterialOffer(itemId); item.EnsureVersion(version);
+        if (item.ApproveSource(actor, now)) MaterialChanged(item, now);
+        return item;
+    }
+
+    public SupportResponseMaterial BeginMaterialApproval(Guid itemId, decimal quantity, Guid actor, int? version, string correlation, DateTimeOffset now)    {
         EnsureMaterialReviewAllowed();
         var item = GetMaterialOffer(itemId); item.EnsureVersion(version);
         var wasPending = item.ApprovalPending;

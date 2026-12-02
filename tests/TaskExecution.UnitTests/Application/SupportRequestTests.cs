@@ -130,6 +130,8 @@ public sealed class SupportRequestTests
             if(desc)query.Reverse();return Task.FromResult<(IReadOnlyList<SupportRequest>,long)>((query.Skip((page-1)*size).Take(size).ToList(),query.Count));
         }
         public void Add(SupportRequest row)=>Rows.Add(row);public Task SaveAsync(CancellationToken ct){Saves++;return Task.CompletedTask;}
+        public Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId,CancellationToken ct)=>
+            Task.FromResult<IReadOnlyList<SupportSourceOffer>>([]);
     }
 
     [Fact]

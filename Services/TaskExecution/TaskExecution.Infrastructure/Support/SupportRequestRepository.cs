@@ -20,6 +20,25 @@ public sealed partial class SupportRequestRepository(TaskExecutionDbContext db) 
             .SelectMany(request => request.Positions)
             .AnyAsync(position => position.TaskId == taskId, cancellationToken);
 
+    public async Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId,
+        CancellationToken cancellationToken)
+    {
+        var areaIds = db.WorkAreaScopes.AsNoTracking()
+            .Where(area => area.LeaderUserId == leaderUserId)
+            .Select(area => area.WorkAreaId);
+        return await (
+                from item in db.Set<SupportResponseMaterial>().AsNoTracking()
+                join request in db.SupportRequests.AsNoTracking() on item.RequestId equals request.Id
+                where areaIds.Contains(item.SourceWorkAreaId) &&
+                      item.Status == SupportMaterialStatus.Pending &&
+                      item.SourceApprovedBy == null &&
+                      (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled)
+                orderby item.Id
+                select new SupportSourceOffer(item.RequestId, item.Id, item.SourceWorkAreaId, request.WorkAreaId,
+                    item.MaterialId, item.OfferedQuantity, item.Note, item.Version, request.CreatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<Guid?> FindRequestIdByMemberAsync(Guid memberId,CancellationToken cancellationToken)=>
         db.Set<SupportResponseMember>().Where(member=>member.Id==memberId).Select(member=>(Guid?)member.RequestId).SingleOrDefaultAsync(cancellationToken);
     public async Task<T> InRequestTransactionAsync<T>(Guid requestId,Func<Task<T>> operation,CancellationToken cancellationToken)

@@ -161,5 +161,7 @@ public sealed class SupportPublicationTests
             SupportType? type, SupportRequestStatus? status, int page, int size, bool descending, CancellationToken ct) => throw new NotSupportedException();
         public void Add(SupportRequest request) => Rows.Add(request);
         public Task SaveAsync(CancellationToken ct) { Saves++; SavedInTransaction = inTransaction; return Task.CompletedTask; }
+        public Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SupportSourceOffer>>([]);
     }
 }

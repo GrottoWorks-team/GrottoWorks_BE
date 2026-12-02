@@ -1,5 +1,32 @@
 # BE Changelog
 
+## 2026-12-02 (rev 31) — Chuyển vật tư giữa các khu: leader khu nguồn duyệt trước khi xuất kho
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files: `Domain/Support/SupportResponseMaterial.cs`, `Domain/Support/SupportRequest.MaterialReview.cs`,
+  `Application/Support/SupportMaterialReview.cs`, `Application/Support/SupportRequests.cs`,
+  `Infrastructure/Support/SupportResponseMaterialConfiguration.cs`,
+  `Infrastructure/Support/SupportRequestRepository.cs`, `Api/Endpoints/SupportResponseEndpoints.cs`,
+  `Application/DependencyInjection.cs`, migration `P2-16_SupportSourceApproval`,
+  tests `SupportMaterialReviewTests.cs`, `SupportClosureTests.cs`, `SupportTransferSynchronizationTests.cs`,
+  `SupportResponseRouteTests.cs`, `SupportRequestTests.cs`, `SupportPublicationTests.cs`
+- Change:
+  - `support_response_material` thêm `source_approved_by_user_id`, `source_approved_at`. Offer vật tư có **2 bước duyệt**:
+    (1) **leader khu NGUỒN** duyệt cho xuất tồn kho — `POST /api/v1/support-requests/{id}/responses/materials/{materialId}/approve-source`
+    (LEADER của khu nguồn, `If-Match` version); (2) khu đích duyệt số lượng như cũ. Thiếu bước (1) → **422**
+    `SUPPORT_SOURCE_APPROVAL_REQUIRED`.
+  - `GET /api/v1/support-material-offers/pending-source` (LEADER) — hàng đợi offer `PENDING` chưa được duyệt nguồn,
+    thuộc các khu user đang làm leader.
+  - DTO `SupportResponseMaterialDto` thêm `sourceApprovedBy/sourceApprovedAt`; idempotent khi cùng leader duyệt lại,
+    leader khác duyệt lại → **409** `SUPPORT_MATERIAL_SOURCE_APPROVED`.
+- Contract impact: **additive** (2 field + 2 endpoint + 1 mã lỗi; hành vi duyệt khu đích giờ đòi duyệt nguồn trước).
+- Migration: **Có 1** — `P2-16_SupportSourceApproval` (2 cột nullable, không phá dữ liệu cũ).
+- Tests: TaskExecution **432** (+3: duyệt đích khi chưa có duyệt nguồn → 422; fixture/test cũ duyệt nguồn trước;
+  route mới đăng ký handler) — xanh.
+- FE (cùng ngày): panel “Yêu cầu vật tư từ khu khác” cho MO (đối chiếu tồn/thiếu khu mình, gửi đề nghị chuyển)
+  và hàng đợi “Đề nghị chuyển vật tư chờ tôi duyệt” cho leader khu nguồn.
+
 ## 2026-12-02 (rev 30) — Tách loại yêu cầu hỗ trợ: nhân lực (LEADER) vs vật tư (MO), bỏ "nhân lực + vật tư"
 
 - Branch: `feat/backend-workflow-improvements`

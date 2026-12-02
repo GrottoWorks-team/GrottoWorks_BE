@@ -37,6 +37,8 @@ public interface ISupportRequestRepository
         SupportType? type, SupportRequestStatus? status, int page, int size, bool descending, CancellationToken cancellationToken);
     void Add(SupportRequest request);
     Task SaveAsync(CancellationToken cancellationToken);
+    /// <summary>Offer vật tư đang `PENDING`, chưa được leader khu nguồn duyệt, thuộc các khu user đang làm leader.</summary>
+    Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -47,6 +49,10 @@ public interface ISupportTaskLink
 {
     Task<bool> HasOpenStaffingPositionAsync(Guid taskId, CancellationToken cancellationToken);
 }
+
+/// <summary>02/12/2026: một offer vật tư đang chờ leader khu NGUỒN duyệt chuyển kho.</summary>
+public sealed record SupportSourceOffer(Guid RequestId, Guid ItemId, Guid SourceWorkAreaId, Guid TargetWorkAreaId,
+    Guid MaterialId, decimal OfferedQuantity, string? Note, int Version, DateTimeOffset OfferedAt);
 
 public sealed partial class SupportRequestService(ISupportRequestRepository repository,TaskScopeAccess scopes,ActiveUserAccess users,ICurrentUser user)
 {

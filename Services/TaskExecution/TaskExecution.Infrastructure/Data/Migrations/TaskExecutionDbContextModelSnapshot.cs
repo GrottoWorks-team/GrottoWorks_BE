@@ -845,6 +845,14 @@ namespace TaskExecution.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("review_reason");
 
+                    b.Property<DateTimeOffset?>("SourceApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("source_approved_at");
+
+                    b.Property<Guid?>("SourceApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_approved_by_user_id");
+
                     b.Property<Guid>("SourceWorkAreaId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_work_area_id");

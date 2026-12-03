@@ -200,7 +200,11 @@ public sealed class InspectionCommandHandler(
     /// <summary>Creates a corrective task through the durable caller, or links an existing task of this work area.</summary>
     public async Task<ReadinessItemDto> LinkCorrectiveTaskAsync(LinkCorrectiveTaskCommand command, CancellationToken cancellationToken = default)
     {
-        var (checklist, scope) = await loader.ForParishAsync(command.CheckId, command.Version, cancellationToken);
+        // 03/12/2026: the failed item is remediated by the work-area leader (BR-66); the parish board keeps the right
+        // to link too (they record Failed and may prepare the correction while defining the checklist).
+        var (checklist, scope) = currentUser.Role == GrottoWorksRoles.Leader
+            ? await loader.ForLeaderAsync(command.CheckId, command.Version, cancellationToken)
+            : await loader.ForParishAsync(command.CheckId, command.Version, cancellationToken);
         var target = checklist.Item(command.ItemId);
         if (command.TaskId is null)
         {

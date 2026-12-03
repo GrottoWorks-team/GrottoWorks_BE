@@ -185,6 +185,26 @@ public sealed class ChecklistHandlerTests
     }
 
     [Fact]
+    public async Task Leader_of_the_area_can_link_the_corrective_task()
+    {
+        var (scope, check) = await CreateAsync();
+        await Inspection(ParishUser()).RecordResultAsync(
+            new ItemResultCommand(check.Id, check.Items[0].Id, null, InspectionResult.Failed, null, []));
+
+        // 03/12/2026 (BR-66): remediating a failed item belongs to the work-area leader.
+        var corrective = _tasks.Seed(scope.WorkAreaId);
+        var linked = await Inspection(LeaderUser()).LinkCorrectiveTaskAsync(
+            new LinkCorrectiveTaskCommand(check.Id, check.Items[0].Id, null, corrective.TaskId));
+        linked.Status.Should().Be(ItemStatus.CorrectiveAction);
+        linked.CorrectiveTaskId.Should().Be(corrective.TaskId);
+
+        var otherLeader = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Leader, _parishId);
+        var denied = () => Inspection(otherLeader).LinkCorrectiveTaskAsync(
+            new LinkCorrectiveTaskCommand(check.Id, check.Items[0].Id, null, corrective.TaskId));
+        (await denied.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("WORK_AREA_SCOPE_DENIED");
+    }
+
+    [Fact]
     public async Task Completed_corrective_task_moves_the_item_to_recheck()
     {
         var (scope, check) = await CreateAsync();

@@ -73,7 +73,7 @@ public static class ChecklistEndpoints
 
         group.MapPut("/items/{itemId:guid}/corrective-task", LinkCorrectiveTaskAsync)
             .WithName("linkCorrectiveTask")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
             .Accepts<CorrectiveTaskLinkRequest>("application/json")
             .Produces<ApiResponse<ReadinessItemDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)

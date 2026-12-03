@@ -1,5 +1,27 @@
 # BE Changelog
 
+## 2026-12-03 (rev 42) — Readiness: trưởng khu tạo/gắn nhiệm vụ khắc phục (BR-66)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Readiness
+- Files:
+  - `Readiness.Api/Endpoints/ChecklistEndpoints.cs`: `PUT /api/v1/readiness-checks/{checkId}/items/{itemId}/corrective-task`
+    thêm `Leader` vào policy (trước chỉ `Parish`/`Admin`).
+  - `Readiness.Application/Checklists/ChecklistHandlers.cs`: `LinkCorrectiveTaskAsync` chọn loader theo vai —
+    `Leader` đi `ChecklistLoader.ForLeaderAsync` (đúng trưởng khu, mùa còn ghi được), còn lại giữ `ForParishAsync`.
+  - `tests/Readiness.UnitTests/ChecklistHandlerTests.cs`: +1 test `Leader_of_the_area_can_link_the_corrective_task`
+    (leader đúng khu gắn được; leader khu khác nhận `WORK_AREA_SCOPE_DENIED`).
+- Change: mục checklist `FAILED` do ban hành giáo ghi nhận, nhưng **việc khắc phục thuộc trưởng khu** — leader tạo
+  task `CORRECTIVE` của khu mình rồi gắn vào mục (hoặc gắn task khắc phục đang mở sẵn có). Ban hành giáo vẫn giữ
+  quyền gắn (tương thích dữ liệu cũ); không đổi request/response.
+- Contract impact: **additive** (mở rộng quyền, không đổi schema).
+- Migration: **Không**.
+- Tests: Readiness **56** xanh; FE **305** xanh (`tsc -b` sạch).
+- Cần làm thêm: thông báo `readiness.item.failed` cho trưởng khu (hiện chỉ phát event); nút "Khắc phục" ở UI
+  leader đã nối, cần kiểm E2E trên mùa đang mở khi demo.
+
+---
+
 ## 2026-12-03 (rev 41) — Template công trình dùng chung (`scene-templates`)
 
 - Branch: `feat/backend-workflow-improvements`

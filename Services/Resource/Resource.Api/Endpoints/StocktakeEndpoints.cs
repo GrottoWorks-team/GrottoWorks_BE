@@ -14,7 +14,9 @@ namespace Resource.Api.Endpoints;
 /// </summary>
 public static class StocktakeEndpoints
 {
-    private static readonly string[] Writers = [GrottoWorksRoles.Parish, GrottoWorksRoles.MaterialOfficer];
+    // 03/12/2026: only the parish warehouse is counted at end of season; work areas hand surplus back with a
+    // material return, so the material officer no longer writes stocktakes.
+    private static readonly string[] Writers = [GrottoWorksRoles.Parish];
     private static readonly string[] Readers =
         [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Admin];
 

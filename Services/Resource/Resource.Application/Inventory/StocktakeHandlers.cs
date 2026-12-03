@@ -74,7 +74,6 @@ public sealed class StocktakeAccess(WorkAreaAccess areas, ICurrentUser currentUs
 /// <summary>Loads a stocktake the caller may change, with the work-area scope when it is a work-area count.</summary>
 public sealed class StocktakeContext(
     IStocktakeStore store,
-    StocktakeAccess access,
     ParishWarehouseAccess parishAccess)
 {
     public async Task<(Stocktake Stocktake, WorkAreaScope? Scope)> LoadForWriteAsync(
@@ -82,15 +81,11 @@ public sealed class StocktakeContext(
         CancellationToken cancellationToken = default)
     {
         var stocktake = await store.GetAsync(stocktakeId, cancellationToken) ?? throw NotFound();
-        if (stocktake.WorkAreaId is { } workAreaId)
+        if (stocktake.WorkAreaId is not null)
         {
-            var scope = await access.RequireWritableAreaAsync(workAreaId, cancellationToken);
-            if (scope.SeasonId != stocktake.SeasonId || scope.ParishId != stocktake.ParishId)
-            {
-                throw NotFound();
-            }
-
-            return (stocktake, scope);
+            // 03/12/2026: work-area counts are retired — the area returns its surplus with a material return.
+            throw DomainRuleException.Validation("STOCKTAKE_LOCATION_UNSUPPORTED",
+                "Only the parish warehouse is counted at end of season; work areas return their surplus instead.");
         }
 
         var (_, parishId) = await parishAccess.RequireWritableSeasonAsync(stocktake.SeasonId, cancellationToken);
@@ -125,6 +120,14 @@ public sealed class OpenStocktakeCommandHandler(
 
     private async Task<StocktakeDto> HandleInTransactionAsync(OpenStocktakeCommand command, CancellationToken cancellationToken)
     {
+        // 03/12/2026: end-of-season count belongs to the parish warehouse only; a work area returns its surplus through
+        // the material-return flow instead of counting its own stock.
+        if (command.WorkAreaId is not null)
+        {
+            throw DomainRuleException.Validation("STOCKTAKE_LOCATION_UNSUPPORTED",
+                "Only the parish warehouse is counted at end of season; work areas return their surplus instead.");
+        }
+
         Guid parishId;
         WorkAreaScope? scope = null;
         List<(Guid MaterialId, decimal SystemQuantity)> snapshot;

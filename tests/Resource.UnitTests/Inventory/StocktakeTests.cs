@@ -53,7 +53,7 @@ public sealed class StocktakeTests
         var areaAccess = new WorkAreaAccess(_scopes, user);
         var parishAccess = new ParishWarehouseAccess(_scopes, user);
         var access = new StocktakeAccess(areaAccess, user);
-        var context = new StocktakeContext(_stocktakes, access, parishAccess);
+        var context = new StocktakeContext(_stocktakes, parishAccess);
         var reader = new InventoryReader(_inventory, _catalog);
         var shortages = new ShortageTracker(reader, _events);
         return new Handlers(
@@ -168,31 +168,16 @@ public sealed class StocktakeTests
     }
 
     [Fact]
-    public async Task Work_area_count_posts_the_loss_to_the_area_ledger_and_publishes_the_shortage()
+    public async Task Work_area_counts_are_not_supported_because_only_the_parish_warehouse_is_counted()
     {
+        // 03/12/2026: khu vực cuối mùa chỉ trả vật tư dư; kiểm kê chỉ ở kho tổng giáo xứ.
         var area = _scopes.Seed(Parish, _parishUser, _seasonId);
-        _requirements.Add(MaterialRequirement.Create(area.WorkAreaId, _cable.MaterialId, 10, 0, null, DateTimeOffset.UtcNow));
-        _inventory.Append(MaterialTransaction.Post(
-            area.WorkAreaId, _cable.MaterialId, TransactionType.OpeningStock, 10, DateTimeOffset.UtcNow, null, null));
-
-        var officer = For(_parishUser, GrottoWorksRoles.MaterialOfficer);
-        var opened = await officer.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, area.WorkAreaId, "Kiểm kê cuối mùa"));
-        opened.Location.Should().Be(StocktakeLocation.WorkArea);
-        opened.WorkAreaName.Should().Be(area.Name);
-
-        await officer.Update.HandleAsync(new UpdateStocktakeCountsCommand(
-            opened.Id, null, [new StocktakeCountInput(opened.Items[0].Id, 8, 0, 0, "Thiếu 2m")]));
-        await officer.Submit.HandleAsync(new SubmitStocktakeCommand(opened.Id, null));
-
-        var approved = await For(_approver).Approve.HandleAsync(new ApproveStocktakeCommand(opened.Id, null));
-        approved.Status.Should().Be(StocktakeStatus.Approved);
-
-        _inventory.Ledger.Should().HaveCount(2);
-        _inventory.Ledger[1].Type.Should().Be(TransactionType.AdjustmentLost);
-        _inventory.Ledger[1].WorkAreaId.Should().Be(area.WorkAreaId);
-        _areaLock.Acquired.Should().Be(1);
-        _areaLock.Committed.Should().Be(1);
-        _events.Events.Should().ContainSingle(e => e.EventType == "material.shortage.changed");
+        var counter = For(_parishUser);
+        (await Fails(() => counter.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, area.WorkAreaId, "Kiểm kê khu"))))
+            .Code.Should().Be("STOCKTAKE_LOCATION_UNSUPPORTED");
+        (await Fails(() => For(_parishUser, GrottoWorksRoles.MaterialOfficer)
+                .Open.HandleAsync(new OpenStocktakeCommand(_seasonId, area.WorkAreaId, null))))
+            .Code.Should().Be("STOCKTAKE_LOCATION_UNSUPPORTED");
     }
 
     [Fact]
@@ -260,15 +245,11 @@ public sealed class StocktakeTests
     }
 
     [Fact]
-    public async Task Another_officer_cannot_see_the_count()
+    public async Task Material_officer_cannot_open_a_stocktake()
     {
-        var area = _scopes.Seed(Parish, _parishUser, _seasonId);
-        _inventory.Append(MaterialTransaction.Post(
-            area.WorkAreaId, _cable.MaterialId, TransactionType.OpeningStock, 3, DateTimeOffset.UtcNow, null, null));
+        // 03/12/2026: MO/khu vực chỉ lập phiếu trả vật tư dư — kho tổng do ban hành giáo kiểm kê.
         var officer = For(_parishUser, GrottoWorksRoles.MaterialOfficer);
-        var mine = await officer.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, area.WorkAreaId, null));
-
-        var stranger = For(Guid.NewGuid(), GrottoWorksRoles.MaterialOfficer);
-        (await Fails(() => stranger.Get.HandleAsync(mine.Id))).Code.Should().Be("STOCKTAKE_NOT_FOUND");
+        (await Fails(() => officer.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, null, null))))
+            .Code.Should().Be("PARISH_SCOPE_REQUIRED");
     }
 }

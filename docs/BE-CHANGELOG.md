@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-03 (rev 45) — Kiểm kê cuối mùa chỉ dành cho kho tổng giáo xứ
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files:
+  - `Resource.Api/Endpoints/StocktakeEndpoints.cs`: `Writers` chỉ còn `PARISH` (bỏ `MATERIAL_OFFICER`).
+  - `Resource.Application/Inventory/StocktakeHandlers.cs`:
+    - `OpenStocktakeCommandHandler`: mở kiểm kê với `workAreaId != null` → 422 `STOCKTAKE_LOCATION_UNSUPPORTED`.
+    - `StocktakeContext.LoadForWriteAsync`: phiếu kiểm kê khu vực cũ (legacy) cũng bị chặn sửa/duyệt cùng mã lỗi.
+  - Tests: `Resource.UnitTests/Inventory/StocktakeTests.cs` thay 2 test kiểm kê khu vực bằng
+    `Work_area_counts_are_not_supported_because_only_the_parish_warehouse_is_counted` và
+    `Material_officer_cannot_open_a_stocktake`.
+- Change: trước đây MO mở được phiên kiểm kê cho khu vực mình phụ trách và ghi điều chỉnh thừa/thiếu vào sổ khu vực.
+  Nay kiểm kê cuối mùa **chỉ** ở kho tổng giáo xứ; vật tư dư ở MO/khu vực đi theo **phiếu trả vật tư**
+  (`POST /material-returns`). Giữ nguyên luồng duyệt: PARISH duyệt, người duyệt phải khác người đếm.
+- Contract impact: **breaking** với client còn gửi `workAreaId` khi mở kiểm kê, và MO gọi endpoint ghi kiểm kê (nay 403).
+  Endpoint/schema không đổi.
+- Migration: **Không**.
+- Tests: Resource **303** — xanh. FE: bỏ route/nav `/material-officer/stocktake`, dialog mở kiểm kê cố định kho tổng
+  (`tsc -b` sạch, vitest 305/305 xanh).
+- Cần làm thêm: dọn các phiếu kiểm kê khu vực còn sót trong DB dev nếu có (nay không sửa/duyệt được).
+
+---
 ## 2026-12-03 (rev 44) — Trả báo cáo vật tư thì hạ cờ nghiệm thu; DTO báo cáo có `taskType`
 
 - Branch: `feat/backend-workflow-improvements`

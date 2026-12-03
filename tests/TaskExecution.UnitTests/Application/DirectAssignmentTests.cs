@@ -9,6 +9,34 @@ namespace TaskExecution.UnitTests.Application;
 
 public sealed class DirectAssignmentTests
 {
+    /// <summary>
+    /// 03/12/2026: trưởng khu không được lách luật "chỉ làm việc của cộng đoàn mình" bằng nút phân công tay —
+    /// TNV khác cộng đoàn bị chặn khi nhiệm vụ KHÔNG có yêu cầu hỗ trợ nhân lực đang mở.
+    /// </summary>
+    [Fact]
+    public async Task Direct_assignment_blocks_a_volunteer_of_another_community()
+    {
+        var f = new AssignmentTestFixture(areaCommunityId: Guid.NewGuid(), volunteerCommunityId: Guid.NewGuid());
+
+        var act = () => f.Service.AssignAsync(f.Command());
+
+        (await act.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("TASK_ASSIGNEE_OUTSIDE_AREA");
+        f.Store.Items.Should().BeEmpty();
+    }
+
+    /// <summary>Yêu cầu hỗ trợ nhân lực đang mở cho chính nhiệm vụ đó thì vẫn phân công được TNV khu khác.</summary>
+    [Fact]
+    public async Task Direct_assignment_allows_other_community_when_staffing_support_is_open()
+    {
+        var f = new AssignmentTestFixture(areaCommunityId: Guid.NewGuid(), volunteerCommunityId: Guid.NewGuid());
+        f.SupportLink.HasOpen = true;
+
+        var result = await f.Service.AssignAsync(f.Command());
+
+        result.Status.Should().Be(AssignmentStatus.Pending);
+        f.Store.Items.Should().HaveCount(1);
+    }
+
     [Fact]
     public async Task Two_volunteers_competing_for_last_slot_only_reserve_one()
     {

@@ -154,9 +154,10 @@ public sealed partial class AssignmentService
     /// <summary>
     /// 02/12/2026: TNV chỉ đăng ký nhiệm vụ của **khu (cộng đoàn) mình**. Khu khác chỉ mở khi chính nhiệm vụ đó
     /// nằm trong yêu cầu hỗ trợ nhân lực đã phát hành. TNV chưa khai cộng đoàn giữ hành vi cũ (trong giáo xứ).
+    /// 03/12/2026: dùng chung cho cả phân công trực tiếp — mỗi luồng trả mã lỗi riêng để app/leader đọc đúng.
     /// </summary>
     private async Task EnsureSameCommunityOrSupportAsync(WorkTask task, WorkAreaScope area, IdentityUser volunteer,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string code = "TASK_APPLICATION_OUTSIDE_AREA")
     {
         if (!volunteer.CommunityId.HasValue || !area.CommunityId.HasValue ||
             volunteer.CommunityId.Value == area.CommunityId.Value)
@@ -164,8 +165,8 @@ public sealed partial class AssignmentService
 
         if (await supportLink.HasOpenStaffingPositionAsync(task.Id, cancellationToken)) return;
 
-        throw new DomainRuleException("TASK_APPLICATION_OUTSIDE_AREA",
-            "Volunteers can only apply to tasks of their own community unless the work area published a manpower " +
+        throw new DomainRuleException(code,
+            "Volunteers can only take tasks of their own community unless the work area published a manpower " +
             "support request for this task.");
     }
 }

@@ -114,6 +114,12 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
             // supply request; a volunteer only buys in an emergency during a task (Resource emergency-purchases).
             var volunteer = await users.EnsureActiveAsync(command.VolunteerId, area.ParishId,
                 task.Type == TaskType.Purchase ? GrottoWorksRoles.Parish : GrottoWorksRoles.Volunteer, cancellationToken);
+            // 03/12/2026: phân công trực tiếp chỉ dùng TNV của chính cộng đoàn sở hữu khu, trừ khi khu đã phát
+            // hành yêu cầu hỗ trợ nhân lực cho chính nhiệm vụ này (trước đây trưởng khu lách được luật
+            // "chỉ làm việc của cộng đoàn mình" bằng nút phân công tay).
+            if (task.Type != TaskType.Purchase)
+                await EnsureSameCommunityOrSupportAsync(task, area, volunteer, cancellationToken,
+                    "TASK_ASSIGNEE_OUTSIDE_AREA");
             task.EnsureRecruitmentAllowed();
 
             var existing = await assignments.ListAsync(task.Id, cancellationToken);
@@ -142,8 +148,7 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
         }, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<AssignmentDto>> ListAsync(Guid taskId, CancellationToken cancellationToken = default)
-    {
+    public async Task<IReadOnlyList<AssignmentDto>> ListAsync(Guid taskId, CancellationToken cancellationToken = default)    {
         var task = await tasks.GetByIdAsync(taskId, cancellationToken)
             ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
         await scopeAccess.GetWorkAreaForLeaderReadAsync(task.WorkAreaId, cancellationToken);
@@ -191,4 +196,5 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
                 throw new DomainRuleException("TASK_SKILL_MISMATCH", "The volunteer does not meet all required skills and minimum levels.");
         }
     }
+
 }

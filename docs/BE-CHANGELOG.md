@@ -1,5 +1,22 @@
 # BE Changelog
 
+## 2026-12-03 (rev 54) — Chặn phân công trực tiếp TNV ngoài cộng đoàn khi không có yêu cầu hỗ trợ
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files:
+  - `Application/Assignments/AssignmentService.cs`: `AssignAsync` gọi `EnsureSameCommunityOrSupportAsync` (trừ việc
+    PURCHASE) với mã lỗi riêng `TASK_ASSIGNEE_OUTSIDE_AREA`.
+  - `Application/Assignments/TaskApplications.cs`: `EnsureSameCommunityOrSupportAsync` nhận thêm tham số `code`
+    (mặc định `TASK_APPLICATION_OUTSIDE_AREA`) để dùng chung cho đơn tình nguyện và phân công tay.
+  - `tests/TaskExecution.UnitTests/Application/DirectAssignmentTests.cs`: 2 test mới.
+- Change: trước đây trưởng khu lách được luật “TNV chỉ làm việc của cộng đoàn mình” bằng nút phân công trực tiếp.
+  Nay phân công TNV khác cộng đoàn chỉ thành công khi chính nhiệm vụ đó có vị trí STAFFING đang mở trong yêu cầu
+  hỗ trợ nhân lực; ngược lại trả 422 `TASK_ASSIGNEE_OUTSIDE_AREA` (FE đã có chuỗi dịch).
+- Contract: additive — thêm mã lỗi mới, không đổi payload thành công.
+- Migration: không.
+- Việc cần làm thêm: FE hiển thị lỗi này trong dialog phân công (chuỗi đã có sẵn trong `locales/*/errors.json`).
+
 ## 2026-12-03 (rev 53) — Phân công trực tiếp cũng ghi vào yêu cầu hỗ trợ nhân lực; DTO vật tư có số đã nhận
 
 - Branch: `feat/backend-workflow-improvements`

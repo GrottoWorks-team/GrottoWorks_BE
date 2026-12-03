@@ -170,6 +170,11 @@ public sealed class FileFinalizationTests
             return Task.CompletedTask;
         }
         public Task<PresignedObjectRequest> CreateUploadRequestAsync(string key, string type, TimeSpan lifetime, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ObjectReadResult> OpenReadAsync(string key, CancellationToken cancellationToken)
+        {
+            Downloaded.Add(key);
+            return Task.FromResult(new ObjectReadResult(new MemoryStream(), Inspection.ContentType, Inspection.SizeBytes));
+        }
         public Task<PresignedObjectRequest> CreateDownloadRequestAsync(string key, TimeSpan lifetime, CancellationToken cancellationToken)
         {
             Downloaded.Add(key);

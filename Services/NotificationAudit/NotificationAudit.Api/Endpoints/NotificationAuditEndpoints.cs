@@ -61,6 +61,17 @@ public static class NotificationAuditEndpoints
             .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
             .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable);
 
+        // 03/12/2026: stream file qua gateway (trình dựng web / app TNV tải model .glb không cần CORS bucket).
+        app.MapGet("/api/v1/files/{fileId:guid}/content", GetContentAsync)
+            .WithName("getFileContent")
+            .WithTags("Files")
+            .RequireAuthorization()
+            .Produces(StatusCodes.Status200OK)
+            .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+            .Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+            .Produces<ProblemDetails>(StatusCodes.Status409Conflict)
+            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable);
+
         app.MapDelete("/api/v1/files/{fileId:guid}", DeleteFileAsync)
             .WithName("deleteUnattachedFile")
             .WithTags("Files")
@@ -195,6 +206,20 @@ public static class NotificationAuditEndpoints
     {
         var result = await handler.HandleAsync(fileId, cancellationToken);
         return Results.Ok(ApiResults.Ok(result, httpContext));
+    }
+
+    /// <summary>03/12/2026: trả nội dung file (stream) — dùng cho model `.glb`/thumbnail của catalog mẫu 3D.</summary>
+    private static async Task<IResult> GetContentAsync(
+        Guid fileId,
+        GetFileContentHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var (content, fileName) = await handler.HandleAsync(fileId, cancellationToken);
+        return Results.Stream(
+            content.Content,
+            content.ContentType ?? "application/octet-stream",
+            fileDownloadName: fileName,
+            enableRangeProcessing: true);
     }
 
     private static async Task<IResult> DeleteFileAsync(

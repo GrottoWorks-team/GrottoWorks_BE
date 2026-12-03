@@ -15,6 +15,7 @@ public static class DependencyInjection
         services.AddScoped<CompleteUploadHandler>();
         services.AddScoped<ProxyUploadPendingHandler>();
         services.AddScoped<GetFileDownloadHandler>();
+        services.AddScoped<GetFileContentHandler>();
         services.AddScoped<DeleteUnattachedFileHandler>();
         services.AddScoped<GetInternalFileHandler>();
         services.AddScoped<FileAttachmentHandler>();

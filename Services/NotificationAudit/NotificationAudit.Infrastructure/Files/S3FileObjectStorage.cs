@@ -121,6 +121,27 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
         }
     }
 
+    /// <summary>
+    /// 03/12/2026: đọc object qua client nội bộ để API gateway stream lại cho client — tránh phụ thuộc CORS
+    /// của bucket (R2/MinIO chỉ trả CORS khi bucket được cấu hình).
+    /// </summary>
+    public async Task<ObjectReadResult> OpenReadAsync(string objectKey, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await internalClient.GetObjectAsync(
+                new GetObjectRequest { BucketName = options.Bucket, Key = objectKey }, cancellationToken);
+            return new ObjectReadResult(
+                response.ResponseStream,
+                NormalizeContentType(response.Headers.ContentType),
+                response.ContentLength > 0 ? response.ContentLength : null);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new FileStorageUnavailableException("Could not read the object from storage.", exception);
+        }
+    }
+
     public async Task DeleteAsync(string objectKey, CancellationToken cancellationToken)
     {
         try

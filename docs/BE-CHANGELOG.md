@@ -1,5 +1,32 @@
 # BE Changelog
 
+## 2026-12-03 (rev 39) — File service: mẫu 3D dùng chung + stream nội dung file qua gateway
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: NotificationAudit
+- Files:
+  - `Application/Files/FileUpload.cs`: `FileReadAccess` (luật đọc dùng chung), `IFileObjectStorage.OpenReadAsync`,
+    `ObjectReadResult`, `GetFileDownloadHandler` dùng luật chung
+  - `Application/Files/FileContent.cs` (mới): `GetFileContentHandler`
+  - `Infrastructure/Files/S3FileObjectStorage.cs`: `OpenReadAsync` (GetObject qua client nội bộ)
+  - `Api/Endpoints/NotificationAuditEndpoints.cs`: `GET /api/v1/files/{fileId}/content`
+  - `Application/DependencyInjection.cs`: đăng ký handler
+  - Tests: `tests/NotificationAudit.UnitTests/DesignAssetDownloadTests.cs` (mới), `FileFinalizationTests.cs` (fake storage)
+- Change:
+  - **Quyền tải mẫu 3D**: `GET /files/{id}/download-url` cho phép **mọi người dùng đã đăng nhập** tải file
+    `purpose = DesignAsset` (catalog mẫu dùng chung do ADMIN phát hành). Trước đây chỉ người upload tải được →
+    trưởng khu/TNV nhận 404 nên trình dựng web và app TNV chỉ còn khối hộp demo.
+  - **`GET /api/v1/files/{fileId}/content`** (mới): stream nội dung file qua gateway, cùng luật đọc với `download-url`
+    (chủ sở hữu, ảnh sơ đồ của giáo xứ, mẫu 3D). Lý do: bucket R2/MinIO chỉ trả `Access-Control-Allow-Origin`
+    khi bucket được cấu hình CORS → `fetch(.glb)` từ trình duyệt/WebView bị chặn dù presigned URL còn hiệu lực.
+    Hỗ trợ `Accept-Ranges` để tua/kéo theo byte.
+- Contract impact: **additive** (1 endpoint mới + nới quyền đọc file DesignAsset).
+- Migration: **Không**.
+- Tests: NotificationAudit **174** xanh (2 test mới: mẫu 3D tải được bởi người dùng khác; file nghiệp vụ vẫn riêng tư).
+- Cần làm thêm (hạ tầng): nếu muốn client tải thẳng presigned URL (không qua gateway) thì phải bật CORS cho bucket
+  (`AllowedOrigins` = domain FE/mobile, `AllowedMethods: GET`, `AllowedHeaders: *`); nếu dùng MinIO nội bộ thì
+  `ObjectStorage__PublicEndpoint` phải là URL mà thiết bị truy cập được (không phải `localhost`).
+
 ## 2026-12-03 (rev 38) — Đơn đăng ký của TNV + chặn đọc nhiệm vụ khu khác cộng đoàn
 
 - Branch: `feat/backend-workflow-improvements`

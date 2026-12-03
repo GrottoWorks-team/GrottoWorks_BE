@@ -1,5 +1,43 @@
 # BE Changelog
 
+## 2026-12-03 (rev 41) — Template công trình dùng chung (`scene-templates`)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ParishCoordination
+- Files:
+  - `ParishCoordination.Domain/Entities/SceneTemplate.cs` (mới): aggregate `SceneTemplate` + enum
+    `SceneTemplateStatus` (`Draft`/`Published`/`Deprecated`) + `SceneTemplateRuleException`; tên 1–120 ký tự,
+    mô tả ≤ 500, scene JSON + `contentHash` (SHA-256) + `layerCount`/`itemCount` chốt lúc chia sẻ.
+  - `ParishCoordination.Application/SceneTemplates/SceneTemplates.cs` (mới): DTO summary/detail,
+    `ISceneTemplateRepository`, `SceneTemplateAccess` (LEADER/PARISH/ADMIN mới được chia sẻ; tác giả hoặc ADMIN
+    đổi trạng thái), handler List/Get/Create/Publish/Deprecate/Rename.
+  - `ParishCoordination.Api/Endpoints/SceneTemplateEndpoints.cs` (mới) + `Program.cs`.
+  - `ParishCoordination.Infrastructure/Data/Configurations/SceneTemplateConfiguration.cs` (mới),
+    `ParishCoordinationDbContext` (`DbSet<SceneTemplate> SceneTemplates`),
+    `Infrastructure/Repositories/SceneTemplateRepository.cs` (mới), DI ở `Application` + `Infrastructure`.
+  - `ApiGateway/YarpApiGateway/appsettings.json`: route `parish-scene-templates-route`
+    (`/api/v1/scene-templates/{**catch-all}` → cluster `parish`).
+  - Tests: `ParishCoordination.UnitTests/SceneTemplateTests.cs` (11 tình huống).
+  - Migration: `P2-16_SceneTemplates` (bảng `scene_template` + 3 index, gồm unique `content_hash`).
+- Change:
+  - **Template công trình = một scene nhiều lớp** (layers + items), khác `design-assets` (từng model lẻ).
+    Trưởng khu dựng xong khu vực → `POST /api/v1/scene-templates` để chia sẻ cho toàn hệ thống; khu vực khác
+    `GET /api/v1/scene-templates/{id}` rồi áp vào scene của mình.
+  - Endpoint: `GET /api/v1/scene-templates?status=&mine=`, `GET /{id}`, `POST` (LEADER/PARISH/ADMIN),
+    `PATCH /{id}` (đổi tên/mô tả), `POST /{id}/publish`, `POST /{id}/deprecate`.
+  - Server kiểm lại tài liệu scene bằng đúng bộ quy tắc của `PUT design-scene` (422 `SCENE_INVALID`,
+    `SCENE_SCHEMA_UNSUPPORTED`, `SCENE_LIMIT_EXCEEDED`) và từ chối chia sẻ trùng nội dung (409
+    `SCENE_TEMPLATE_DUPLICATE`), scene rỗng (422 `SCENE_TEMPLATE_EMPTY`), TNV chia sẻ (403
+    `SCENE_TEMPLATE_ACCESS_DENIED`).
+  - Nội dung template là **bản sao độc lập**: sửa khu vực nguồn không đổi template, và template đã deprecate
+    không làm hỏng khu vực đã áp dụng.
+- Contract impact: **additive** (endpoint + bảng mới, không đổi API cũ).
+- Migration: **Có** — `P2-16_SceneTemplates` (bảng mới, không phá dữ liệu cũ).
+- Tests: ParishCoordination **371** xanh, gồm 11 test template (chia sẻ, nháp chỉ tác giả thấy, trùng nội dung,
+  scene sai cấu trúc, quyền publish/deprecate). E2E qua gateway: chia sẻ template từ trình dựng → danh sách
+  `Template 1` → áp dụng lại → scene 4 lớp / 22 item.
+- Cần làm thêm: nút "Ngừng chia sẻ" cho tác giả trong thư viện; đếm lượt dùng template; xem trước thumbnail.
+
 ## 2026-12-03 (rev 40) — Quyên góp vật tư phải dựa trên yêu cầu hỗ trợ đã phát hành của MO
 
 - Branch: `feat/backend-workflow-improvements`

@@ -257,6 +257,91 @@ namespace ParishCoordination.Infrastructure.Data.Migrations
                     b.ToTable("parish", (string)null);
                 });
 
+            modelBuilder.Entity("ParishCoordination.Domain.Entities.SceneTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scene_template_id");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("content_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<int>("ItemCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("item_count");
+
+                    b.Property<int>("LayerCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("layer_count");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<string>("SceneJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("scene_json");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<Guid?>("SourceParishId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_parish_id");
+
+                    b.Property<Guid?>("SourceWorkAreaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_work_area_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ContentHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_scene_template_content_hash");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("ix_scene_template_created_by");
+
+                    b.HasIndex("Status", "PublishedAt")
+                        .HasDatabaseName("ix_scene_template_status_published_at");
+
+                    b.ToTable("scene_template", (string)null);
+                });
+
             modelBuilder.Entity("ParishCoordination.Domain.Entities.SceneVersion", b =>
                 {
                     b.Property<Guid>("Id")

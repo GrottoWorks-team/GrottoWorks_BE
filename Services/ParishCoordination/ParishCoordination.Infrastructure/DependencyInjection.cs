@@ -60,6 +60,8 @@ public static class DependencyInjection
             WorkAreaSceneRepository>();
         services.AddScoped<ParishCoordination.Application.DesignAssets.IDesignAssetRepository,
             DesignAssetRepository>();
+        services.AddScoped<ParishCoordination.Application.SceneTemplates.ISceneTemplateRepository,
+            SceneTemplateRepository>();
         services.AddScoped<INotificationAudienceQuery, NotificationAudienceQuery>();
         services.AddScoped<IWorkAreaCategoryRepository, WorkAreaCategoryRepository>();
         services.AddScoped<IParishCoordinationDataSeeder, ParishCoordinationDataSeeder>();

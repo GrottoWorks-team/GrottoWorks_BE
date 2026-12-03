@@ -29,6 +29,9 @@ public sealed class ParishCoordinationDbContext(DbContextOptions<ParishCoordinat
     /// <summary>02/12/2026 (3D giai đoạn C): catalog mẫu model 3D dùng chung.</summary>
     public DbSet<DesignAsset> DesignAssets => Set<DesignAsset>();
 
+    /// <summary>03/12/2026: template công trình dùng chung (scene nhiều lớp do trưởng khu chia sẻ).</summary>
+    public DbSet<SceneTemplate> SceneTemplates => Set<SceneTemplate>();
+
     public DbSet<PlanningEventOutboxMessage> PlanningEventOutbox => Set<PlanningEventOutboxMessage>();
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess) =>

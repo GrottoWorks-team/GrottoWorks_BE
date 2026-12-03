@@ -98,6 +98,7 @@ app.MapSeasonEndpoints();
 app.MapWorkAreaEndpoints();
 app.MapDesignSceneEndpoints();
 app.MapDesignAssetEndpoints();
+app.MapSceneTemplateEndpoints();
 app.MapWorkAreaCategoryEndpoints();
 app.MapInternalNotificationAudienceEndpoints();
 app.MapGrottoWorksHealthEndpoints();

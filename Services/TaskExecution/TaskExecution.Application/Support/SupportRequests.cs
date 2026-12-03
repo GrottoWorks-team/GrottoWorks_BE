@@ -13,7 +13,8 @@ public sealed record UpdateSupportCommand(Guid Id,SupportType? SupportType,bool 
     bool ChangeMaterials,IReadOnlyList<SupportMaterialInput>? Materials,int? ExpectedVersion);
 public sealed record SupportSkillDto(Guid SkillId,string? RequiredSkillLevel);
 public sealed record SupportPositionDto(Guid Id,string Name,int RequiredVolunteerCount,string? Note,IReadOnlyList<SupportSkillDto> Skills,Guid? TaskId=null);
-public sealed record SupportMaterialDto(Guid Id,Guid MaterialId,decimal RequiredQuantity,string? Note);
+public sealed record SupportMaterialDto(Guid Id,Guid MaterialId,decimal RequiredQuantity,string? Note,
+    decimal ExternalReceivedQuantity = 0m);
 public sealed record SupportRequestDto(Guid Id,Guid SeasonId,Guid WorkAreaId,Guid RequestedBy,SupportType SupportType,string? Description,
     DateOnly? Deadline,SupportRequestStatus Status,DateTimeOffset CreatedAt,DateTimeOffset? UpdatedAt,int Version,
     IReadOnlyList<SupportPositionDto> Positions,IReadOnlyList<SupportMaterialDto> Materials,IReadOnlyList<SupportResponseDto> Responses,
@@ -23,7 +24,7 @@ public sealed record SupportRequestDto(Guid Id,Guid SeasonId,Guid WorkAreaId,Gui
         row.Description,row.Deadline,row.Status,row.CreatedAt,row.UpdatedAt,row.Version,
         row.Positions.OrderBy(p=>p.Name).ThenBy(p=>p.Id).Select(p=>new SupportPositionDto(p.Id,p.Name,p.RequiredVolunteerCount,p.Note,
             p.Skills.OrderBy(s=>s.SkillId).Select(s=>new SupportSkillDto(s.SkillId,s.RequiredSkillLevel)).ToList(),p.TaskId)).ToList(),
-        row.Materials.OrderBy(m=>m.MaterialId).Select(m=>new SupportMaterialDto(m.Id,m.MaterialId,m.RequiredQuantity,m.Note)).ToList(),
+        row.Materials.OrderBy(m=>m.MaterialId).Select(m=>new SupportMaterialDto(m.Id,m.MaterialId,m.RequiredQuantity,m.Note,m.ExternalReceivedQuantity)).ToList(),
         row.Responses.OrderBy(response=>response.CreatedAt).ThenBy(response=>response.Id).Select(SupportResponseDto.From).ToList(),row.ClosedBy,row.ClosedAt,row.CloseReason);
 }
 
@@ -40,6 +41,13 @@ public interface ISupportRequestRepository
     /// </summary>
     Task<IReadOnlyList<SupportRequest>> GetOpenMaterialRequestsAsync(Guid workAreaId, Guid seasonId,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 03/12/2026: yêu cầu NHÂN LỰC đang mở có vị trí gắn đúng nhiệm vụ này — để phân công trực tiếp cũng được
+    /// ghi nhận vào yêu cầu (không còn "đứng độc lập").
+    /// </summary>
+    Task<IReadOnlyList<SupportRequest>> GetOpenStaffingRequestsForTaskAsync(Guid taskId,
+        CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<SupportRequest>>([]);
     Task<(IReadOnlyList<SupportRequest> Items, long Total)> GetPageAsync(Guid? parishId, Guid? seasonId, Guid? workAreaId,
         SupportType? type, SupportRequestStatus? status, int page, int size, bool descending, CancellationToken cancellationToken);
     void Add(SupportRequest request);

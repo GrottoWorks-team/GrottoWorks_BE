@@ -1,5 +1,25 @@
 # BE Changelog
 
+## 2026-12-03 (rev 53) — Phân công trực tiếp cũng ghi vào yêu cầu hỗ trợ nhân lực; DTO vật tư có số đã nhận
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files:
+  - `Application/Support/SupportDirectAssignmentLink.cs` (mới): tìm yêu cầu STAFFING đang mở có vị trí gắn đúng `taskId`,
+    còn suất trống; tạo response + member (self-offer) rồi duyệt với `assignmentId` của phân công hiện có
+    (`requiresConfirmation: false`) ⇒ yêu cầu tự `PARTIALLY_FULFILLED`/`FULFILLED`, không tạo assignment trùng.
+  - `Assignments/AssignmentService.cs` (phân công trực tiếp) và `TaskApplications.cs` (duyệt đơn TNV ngoài khu) gọi
+    link service sau khi lưu; tham số optional nên test cũ không đổi.
+  - `ISupportRequestRepository.GetOpenStaffingRequestsForTaskAsync` (+ EF impl), `SupportMaterialDto` thêm
+    `ExternalReceivedQuantity`.
+- Change: phân công trực tiếp / duyệt đơn của TNV ngoài khu giờ **được tính vào yêu cầu hỗ trợ nhân lực** thay vì để
+  yêu cầu đứng độc lập. Chi tiết yêu cầu trả thêm số vật tư đã nhận từ quyên góp.
+- Contract impact: additive (`SupportMaterialDto.externalReceivedQuantity`); không đổi route.
+- Migration: **Không** (dùng cột của rev 52).
+- Tests: TaskExecution **441/441** xanh.
+- Cần làm thêm: nếu TNV bị huỷ phân công (no-show/cancel) thì chưa hạ member tương ứng — cần vòng đồng bộ ngược.
+
+---
 ## 2026-12-03 (rev 52) — Quyên góp thực nhận tự cộng vào yêu cầu hỗ trợ vật tư
 
 - Branch: `feat/backend-workflow-improvements`

@@ -64,6 +64,17 @@ public sealed partial class SupportRequestRepository(TaskExecutionDbContext db) 
                 (request.SupportType == SupportType.Material || request.SupportType == SupportType.MaterialDonation))
             .OrderBy(request => request.CreatedAt).ThenBy(request => request.Id)
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<SupportRequest>> GetOpenStaffingRequestsForTaskAsync(Guid taskId,
+        CancellationToken cancellationToken) =>
+        await db.SupportRequests
+            .Include(request => request.Positions)
+            .Include(request => request.Responses).ThenInclude(response => response.Members)
+            .Where(request => request.SupportType == SupportType.Staffing &&
+                (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled) &&
+                request.Positions.Any(position => position.TaskId == taskId))
+            .OrderBy(request => request.CreatedAt).ThenBy(request => request.Id)
+            .ToListAsync(cancellationToken);
     public async Task<T> InRequestTransactionAsync<T>(Guid requestId,Func<Task<T>> operation,CancellationToken cancellationToken)
     {
         if (db.Database.CurrentTransaction is not null)

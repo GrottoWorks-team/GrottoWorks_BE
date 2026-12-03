@@ -26,7 +26,8 @@ public sealed record AssignmentDto(Guid Id, Guid TaskId, Guid VolunteerId, Assig
 public sealed partial class AssignmentService(IAssignmentStore assignments, ITaskRepository tasks,
     TaskScopeAccess scopeAccess, ActiveUserAccess users, ICurrentUser user, TaskEventRecorder events,
     TaskExecution.Application.Support.ISupportAssignmentLifecycle support,
-    TaskExecution.Application.Support.ISupportTaskLink supportLink)
+    TaskExecution.Application.Support.ISupportTaskLink supportLink,
+    TaskExecution.Application.Support.SupportDirectAssignmentLink? directSupportLink = null)
 {
     public async Task<AssignmentDto> RespondAsync(Guid assignmentId, bool accept, string? reason, int? expectedVersion,
         CancellationToken cancellationToken = default)
@@ -134,6 +135,9 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
                 status = "PENDING", assignmentType = "DIRECT"
             });
             await assignments.SaveAsync(cancellationToken);
+            // 03/12/2026: phân công trực tiếp cũng phải được ghi vào yêu cầu hỗ trợ nhân lực đang mở (nếu có).
+            if (directSupportLink is not null)
+                await directSupportLink.LinkAsync(task.Id, volunteer.UserId, assignment.Id, user.UserId, cancellationToken);
             return AssignmentDto.From(assignment, warnings);
         }, cancellationToken);
     }

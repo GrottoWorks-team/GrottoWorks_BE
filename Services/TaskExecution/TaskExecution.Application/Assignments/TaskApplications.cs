@@ -59,6 +59,9 @@ public sealed partial class AssignmentService
                 decision = approve ? "ACCEPTED" : "REJECTED", reason = row.ResponseReason
             });
             await assignments.SaveAsync(cancellationToken);
+            // 03/12/2026: duyệt đơn của TNV ngoài khu cũng ghi vào yêu cầu hỗ trợ nhân lực đang mở.
+            if (approve && directSupportLink is not null)
+                await directSupportLink.LinkAsync(task.Id, row.VolunteerId, row.Id, user.UserId, cancellationToken);
             return row;
         }, cancellationToken);
     }

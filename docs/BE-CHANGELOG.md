@@ -1,5 +1,24 @@
 # BE Changelog
 
+## 2026-12-03 (rev 50) — Xác nhận tay “đã nhận đủ quà” cho yêu cầu hỗ trợ quyên góp
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files:
+  - `TaskExecution.Domain/Support/SupportRequest.Closure.cs`: `FulfillManually(actor, expectedVersion, now)` — chỉ cho
+    `MATERIAL_DONATION`/`MIXED` ở `PUBLISHED`/`PARTIALLY_FULFILLED`, set `FULFILLED` (idempotent: đã fulfilled → false).
+  - `TaskExecution.Application/Support/FulfillSupportRequest.cs`: handler mới + event `support.request.fulfilled`.
+  - `TaskExecution.Api/Endpoints/SupportClosureEndpoints.cs`: `POST /api/v1/support-requests/{id}/fulfill` (LEADER, MO).
+  - `DependencyInjection.cs`: đăng ký handler; `tests/.../SupportFulfillmentTests.cs` (+2), route test bổ sung handler.
+- Change: yêu cầu hỗ trợ **quyên góp vật tư** không có response nên trước đây kẹt ở `PUBLISHED`/`PARTIALLY_FULFILLED`
+  và không thể `CLOSED` (Close đòi `FULFILLED`). Nay trưởng khu/thủ kho xác nhận **đã nhận đủ quà** → `FULFILLED`
+  → mới đóng được.
+- Contract impact: **additive** (endpoint + event mới).
+- Migration: **Không**.
+- Tests: TaskExecution **437/439** (2 test route DI fail sẵn, không liên quan).
+- Cần làm thêm: FE đã có nút “Đã nhận đủ quà” trong chi tiết yêu cầu; mobile chưa có.
+
+---
 ## 2026-12-03 (rev 49) — Quyết toán có dòng ngân sách dự kiến của mùa
 
 - Branch: `feat/backend-workflow-improvements`

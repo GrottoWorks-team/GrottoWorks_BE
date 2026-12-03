@@ -156,6 +156,15 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
         (await assignments.ListForVolunteerAsync(user.UserId, cancellationToken))
         .Select(row => AssignmentDto.From(row)).ToList();
 
+    /// <summary>
+    /// 03/12/2026: đơn đăng ký (APPLICATION) của chính TNV — app đọc trạng thái thật từ BE thay cho cache cục bộ
+    /// trên từng thiết bị (cache cũ khiến TNV khác đăng nhập cùng máy thấy "đang đăng ký" dù chưa bấm).
+    /// </summary>
+    public async Task<IReadOnlyList<TaskApplicationDto>> MyApplicationsAsync(CancellationToken cancellationToken = default) =>
+        (await assignments.ListForVolunteerAsync(user.UserId, cancellationToken))
+        .Where(row => row.Type == AssignmentType.Application)
+        .Select(TaskApplicationDto.From).ToList();
+
     public static void EnsureNoDuplicate(IReadOnlyList<TaskAssignment> existing, Guid volunteerId)
     {
         if (existing.Any(row => row.VolunteerId == volunteerId &&

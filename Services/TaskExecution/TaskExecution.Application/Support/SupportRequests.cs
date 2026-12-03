@@ -48,6 +48,12 @@ public interface ISupportRequestRepository
 public interface ISupportTaskLink
 {
     Task<bool> HasOpenStaffingPositionAsync(Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 03/12/2026: khu đang có yêu cầu hỗ trợ NHÂN LỰC đã phát hành (có vị trí gắn nhiệm vụ) — dùng để mở danh sách
+    /// nhiệm vụ của khu đó cho TNV cộng đoàn khác; khớp luật `TASK_APPLICATION_OUTSIDE_AREA`.
+    /// </summary>
+    Task<bool> HasOpenStaffingForAreaAsync(Guid workAreaId, CancellationToken cancellationToken);
 }
 
 /// <summary>02/12/2026: một offer vật tư đang chờ leader khu NGUỒN duyệt chuyển kho.</summary>

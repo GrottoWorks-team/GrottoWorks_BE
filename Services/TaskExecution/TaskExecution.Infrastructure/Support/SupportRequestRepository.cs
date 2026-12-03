@@ -20,6 +20,18 @@ public sealed partial class SupportRequestRepository(TaskExecutionDbContext db) 
             .SelectMany(request => request.Positions)
             .AnyAsync(position => position.TaskId == taskId, cancellationToken);
 
+    /// <summary>
+    /// 03/12/2026: khu đang xin hỗ trợ nhân lực đã phát hành (có vị trí gắn nhiệm vụ) — TNV cộng đoàn khác được đọc
+    /// danh sách nhiệm vụ của khu đó, khớp luật `TASK_APPLICATION_OUTSIDE_AREA` ở bước nộp đơn.
+    /// </summary>
+    public Task<bool> HasOpenStaffingForAreaAsync(Guid workAreaId, CancellationToken cancellationToken) =>
+        db.SupportRequests.AsNoTracking()
+            .Where(request => request.WorkAreaId == workAreaId &&
+                request.SupportType == SupportType.Staffing &&
+                (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled))
+            .SelectMany(request => request.Positions)
+            .AnyAsync(position => position.TaskId != null, cancellationToken);
+
     public async Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId,
         CancellationToken cancellationToken)
     {

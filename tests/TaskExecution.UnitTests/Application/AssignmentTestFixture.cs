@@ -126,8 +126,11 @@ internal sealed class AssignmentTestFixture
     internal sealed class TestSupportTaskLink : TaskExecution.Application.Support.ISupportTaskLink
     {
         public bool HasOpen { get; set; }
+        public bool HasOpenForArea { get; set; }
         public Task<bool> HasOpenStaffingPositionAsync(Guid taskId,CancellationToken cancellationToken) =>
             System.Threading.Tasks.Task.FromResult(HasOpen);
+        public Task<bool> HasOpenStaffingForAreaAsync(Guid workAreaId,CancellationToken cancellationToken) =>
+            System.Threading.Tasks.Task.FromResult(HasOpenForArea);
     }
 
     internal sealed class TestCorrelation : ITaskCorrelationContext { public string CorrelationId => "assignment-test"; }    internal sealed class TestScopes(SeasonScope season,WorkAreaScope area) : IScopeProjectionStore

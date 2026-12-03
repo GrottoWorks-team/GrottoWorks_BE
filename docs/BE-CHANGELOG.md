@@ -1,5 +1,35 @@
 # BE Changelog
 
+## 2026-12-03 (rev 38) — Đơn đăng ký của TNV + chặn đọc nhiệm vụ khu khác cộng đoàn
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files:
+  - `Application/Assignments/AssignmentService.cs` (`MyApplicationsAsync`),
+    `Api/Endpoints/AssignmentEndpoints.cs` (`GET /users/me/applications`)
+  - `Application/Tasks/VolunteerTaskAreaGuard.cs` (mới), `Application/DependencyInjection.cs`,
+    `Api/Endpoints/TaskEndpoints.cs` (`ListTasksAsync` gọi guard)
+  - `Application/Support/SupportRequests.cs` (`ISupportTaskLink.HasOpenStaffingForAreaAsync`),
+    `Infrastructure/Support/SupportRequestRepository.cs`
+  - Tests: `tests/TaskExecution.UnitTests/Application/VolunteerApplicationTests.cs` (mới),
+    `Application/AssignmentTestFixture.cs` (fake `ISupportTaskLink` thêm method)
+- Change:
+  - **`GET /api/v1/users/me/applications`** (VOLUNTEER/PARISH): trả đơn đăng ký (APPLICATION) của chính người gọi
+    (`TaskApplicationDto`), để app TNV đọc trạng thái thật thay cho cache cục bộ của thiết bị (cache cũ khiến tài khoản
+    đăng nhập sau trên cùng máy thấy “đang đăng ký” dù chưa bấm).
+  - **`GET /work-areas/{id}/tasks`**: với role `VOLUNTEER`, chỉ đọc được khi khu thuộc **cộng đoàn của TNV**, hoặc khu
+    đang có yêu cầu hỗ trợ **nhân lực** đã phát hành cho nhiệm vụ (`PUBLISHED`/`PARTIALLY_FULFILLED`); ngược lại 403
+    `TASK_AREA_OUTSIDE_COMMUNITY`. LEADER/MO/PARISH/ADMIN không bị ảnh hưởng. Luật này khớp `TASK_APPLICATION_OUTSIDE_AREA`
+    ở bước nộp đơn.
+  - **`GET /tasks/{id}`**: áp cùng luật với TNV (trước đây mở cho mọi TNV cùng giáo xứ nên mở được chi tiết nhiệm vụ khu
+    khác cộng đoàn bằng link/id). Ngoại lệ: TNV đã có phân công/đơn đăng ký trên chính nhiệm vụ đó luôn đọc được (kể cả
+    khi yêu cầu hỗ trợ đã đóng).
+- Contract impact: **additive** (1 endpoint mới); **breaking theo hành vi** với TNV đọc nhiệm vụ khu khác cộng đoàn
+  (trước đây 200, nay 403) — app mobile đã bắt lỗi theo từng khu nên chỉ ẩn các khu không được phép.
+- Migration: **Không**.
+- Tests: TaskExecution **434** xanh (4 test mới: lọc đơn theo người gọi, chặn khu khác cộng đoàn, mở khi có yêu cầu
+  hỗ trợ, không ảnh hưởng vai trò staff).
+
 ## 2026-12-02 (rev 37) — Ước lượng + readiness do PARISH sở hữu, clone mùa copy dữ liệu khu, mobile báo tiến độ %
 
 - Branch: `feat/backend-workflow-improvements`

@@ -40,6 +40,11 @@ public static class AssignmentEndpoints
         group.MapGet("/users/me/assignments", MyAssignmentsAsync).WithName("listMyAssignments")
             .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Volunteer, GrottoWorksRoles.Parish))
             .Produces<ApiResponse<IReadOnlyList<AssignmentDto>>>().Produces<ProblemDetails>(401);
+        // 03/12/2026: đơn đăng ký của chính TNV (app mobile đọc trạng thái thật, bỏ cache cục bộ).
+        group.MapGet("/users/me/applications", MyApplicationsAsync).WithName("listMyApplications")
+            .WithDescription("Returns the volunteer's own task applications (APPLICATION assignments) with their status.")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Volunteer, GrottoWorksRoles.Parish))
+            .Produces<ApiResponse<IReadOnlyList<TaskApplicationDto>>>().Produces<ProblemDetails>(401);
         group.MapPost("/task-assignments/{assignmentId:guid}/accept", AcceptAsync).WithName("acceptTaskAssignment")
             .RequireAuthorization(policy=>policy.RequireRole(GrottoWorksRoles.Volunteer, GrottoWorksRoles.Parish))
             .Produces<ApiResponse<AssignmentDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
@@ -86,6 +91,11 @@ public static class AssignmentEndpoints
     private static async Task<IResult> MyAssignmentsAsync(AssignmentService service,
         HttpContext context, CancellationToken cancellationToken) =>
         Results.Ok(ApiResults.Ok(await service.MyAssignmentsAsync(cancellationToken), context));
+
+    /// <summary>03/12/2026: đơn đăng ký của chính TNV (chỉ APPLICATION) — app mobile hiển thị trạng thái thật.</summary>
+    private static async Task<IResult> MyApplicationsAsync(AssignmentService service,
+        HttpContext context, CancellationToken cancellationToken) =>
+        Results.Ok(ApiResults.Ok(await service.MyApplicationsAsync(cancellationToken), context));
 
     private static async Task<IResult> AcceptAsync(Guid assignmentId,
         [FromBody(EmptyBodyBehavior=Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] VersionedCommandRequest? request,

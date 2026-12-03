@@ -221,15 +221,26 @@ public sealed class TaskStartTests
     }
 
     [Fact]
-    public async Task Open_task_must_be_marked_ready_and_a_stale_version_cannot_start_a_ready_task()
+    public async Task Open_task_starts_without_a_publish_step_and_a_stale_version_cannot_start_it()
     {
+        // 03/12/2026: bỏ bước phát hành việc — việc OPEN bắt đầu được ngay, chỉ chặn version cũ.
         var fixture = new Fixture(ready: false);
         var version = fixture.Task.Version;
-        var start = () => fixture.Service.StartAsync(fixture.Task.Id, version, default);
-        await start.Should().ThrowAsync<DomainRuleException>().Where(error => error.Code == "TASK_NOT_PUBLISHED");
-        fixture.Task.MarkReady(null, Now);
-        await start.Should().ThrowAsync<DomainRuleException>().Where(error => error.Code == "TASK_VERSION_MISMATCH");
-        fixture.Source.Events.Items.Should().BeEmpty();
+        var stale = () => fixture.Service.StartAsync(fixture.Task.Id, version + 7, default);
+        await stale.Should().ThrowAsync<DomainRuleException>().Where(error => error.Code == "TASK_VERSION_MISMATCH");
+        var started = await fixture.Service.StartAsync(fixture.Task.Id, version, default);
+        started.Task.Status.Should().Be(TaskState.InProgress);
+        fixture.Source.Events.Items.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Dismantle_task_can_start_while_the_season_is_ready()
+    {
+        // 03/12/2026: dọn dẹp cuối mùa diễn ra sau khi mùa READY.
+        var fixture = new Fixture(ready: false, seasonStatus: SeasonScopeStatus.Ready);
+        fixture.Task.SetSpecialType(TaskType.Dismantle);
+        var started = await fixture.Service.StartAsync(fixture.Task.Id, fixture.Task.Version, default);
+        started.Task.Status.Should().Be(TaskState.InProgress);
     }
 
     private sealed class HeaderAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options,

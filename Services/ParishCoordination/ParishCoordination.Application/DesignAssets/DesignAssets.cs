@@ -86,22 +86,24 @@ public interface IDesignAssetRepository
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }
 
-/// <summary>ADMIN giữ catalog toàn hệ thống; mọi vai trò khác chỉ đọc mẫu đã phát hành.</summary>
+/// <summary>03/12/2026: ban hành giáo (PARISH) quản lý catalog; ADMIN vẫn giữ quyền; vai trò khác chỉ đọc mẫu đã phát hành.</summary>
 internal static class DesignAssetAccess
 {
     public static void EnsureAdmin(ICurrentUser currentUser)
     {
-        if (!string.Equals(currentUser.Role, GrottoWorksRoles.Admin, StringComparison.Ordinal))
+        if (!string.Equals(currentUser.Role, GrottoWorksRoles.Admin, StringComparison.Ordinal) &&
+            !string.Equals(currentUser.Role, GrottoWorksRoles.Parish, StringComparison.Ordinal))
         {
             throw new DomainException(
                 "DESIGN_ASSET_ADMIN_ONLY",
-                "Only the system administrator can manage the 3D asset catalog.",
+                "Only the parish committee can manage the 3D asset catalog.",
                 StatusCodes.Status403Forbidden);
         }
     }
 
     public static bool IsAdmin(ICurrentUser currentUser) =>
-        string.Equals(currentUser.Role, GrottoWorksRoles.Admin, StringComparison.Ordinal);
+        string.Equals(currentUser.Role, GrottoWorksRoles.Admin, StringComparison.Ordinal) ||
+        string.Equals(currentUser.Role, GrottoWorksRoles.Parish, StringComparison.Ordinal);
 }
 
 /// <summary>

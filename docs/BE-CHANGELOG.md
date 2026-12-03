@@ -1,5 +1,31 @@
 # BE Changelog
 
+## 2026-12-03 (rev 47) — Bỏ bước “phát hành việc”; catalog 3D chuyển cho ban hành giáo
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: TaskExecution, ParishCoordination
+- Files:
+  - `TaskExecution.Domain/Tasks/WorkTask.cs`: `Start`/`BeginWork` cho phép `OPEN` (trước đây chỉ `NOT_STARTED`).
+  - `TaskExecution.Application/Tasks/TaskStartService.cs`: bỏ blocker `TASK_NOT_PUBLISHED`; chỉ chặn khi trạng thái
+    không phải `OPEN`/`NOT_STARTED`; event start ghi `previousStatus` đúng (`OPEN`/`NOT_STARTED`); việc `DISMANTLE`
+    bắt đầu được khi mùa `ACTIVE` **hoặc** `READY` (dọn dẹp diễn ra sau khi mùa sẵn sàng).
+  - `ParishCoordination.Api/Endpoints/DesignAssetEndpoints.cs` + `Application/DesignAssets/DesignAssets.cs`:
+    create/update/publish/deprecate model 3D cho `PARISH` (ban hành giáo) và `ADMIN`; `IsAdmin` dùng để thấy bản nháp
+    cũng gồm `PARISH`.
+  - Tests: `TaskExecution.UnitTests/Application/TaskStartTests.cs` thay test “phải mark ready” bằng
+    `Open_task_starts_without_a_publish_step_and_a_stale_version_cannot_start_it`.
+- Change: việc vừa tạo (`OPEN`) đã hiện cho TNV đăng ký nên **không cần phát hành**; trưởng khu bấm bắt đầu trực tiếp.
+  Điều kiện bắt đầu giờ chỉ còn: đúng loại việc, trạng thái `OPEN`/`NOT_STARTED`, mùa `ACTIVE` (cảnh báo thiếu người /
+  vật tư / chưa tới giờ vẫn chỉ là advisory, cho bắt đầu sớm).
+- Contract impact: **breaking nhẹ** — client cũ gọi `POST /tasks/{id}/ready` vẫn chạy (endpoint giữ nguyên) nhưng không
+  còn cần; `TASK_NOT_PUBLISHED` không còn được trả.
+- Migration: **Không**.
+- Tests: TaskExecution **434/436** (2 test route DI `TaskMaterialRouteTests`/`VolunteerMatchRouteTests` fail sẵn, không
+  liên quan), ParishCoordination **374** xanh. E2E: việc `OPEN` bắt đầu trực tiếp → `IN_PROGRESS`; việc `DISMANTLE`
+  bắt đầu được khi mùa `READY`.
+- Cần làm thêm: FE đã bỏ nút “Phát hành việc” và cho bắt đầu từ `OPEN`; mobile chỉ hiển thị start như cũ.
+
+---
 ## 2026-12-03 (rev 46) — Việc thu dọn không còn đẩy mùa READY về ACTIVE; mùa có pha CLEANUP
 
 - Branch: `feat/backend-workflow-improvements`

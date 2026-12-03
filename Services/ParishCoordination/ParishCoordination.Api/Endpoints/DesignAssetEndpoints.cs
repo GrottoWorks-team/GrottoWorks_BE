@@ -30,7 +30,8 @@ public static class DesignAssetEndpoints
         app.MapPost("/api/v1/design-assets", CreateAsync)
             .WithName("createDesignAsset")
             .WithTags("Design assets")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Admin))
+            // 03/12/2026: ban hành giáo (PARISH) quản lý catalog model 3D; ADMIN vẫn giữ quyền.
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
             .Accepts<CreateDesignAssetRequest>("application/json")
             .Produces<ApiResponse<DesignAssetDto>>(StatusCodes.Status201Created)
             .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(409).ProducesProblem(422);
@@ -38,7 +39,7 @@ public static class DesignAssetEndpoints
         app.MapPatch("/api/v1/design-assets/{assetId:guid}", UpdateAsync)
             .WithName("updateDesignAsset")
             .WithTags("Design assets")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
             .Accepts<UpdateDesignAssetRequest>("application/json")
             .Produces<ApiResponse<DesignAssetDto>>()
             .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(422);
@@ -46,14 +47,14 @@ public static class DesignAssetEndpoints
         app.MapPost("/api/v1/design-assets/{assetId:guid}/publish", PublishAsync)
             .WithName("publishDesignAsset")
             .WithTags("Design assets")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
             .Produces<ApiResponse<DesignAssetDto>>()
             .ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(422);
 
         app.MapPost("/api/v1/design-assets/{assetId:guid}/deprecate", DeprecateAsync)
             .WithName("deprecateDesignAsset")
             .WithTags("Design assets")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
             .Produces<ApiResponse<DesignAssetDto>>()
             .ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(422);
     }

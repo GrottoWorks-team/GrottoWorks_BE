@@ -203,8 +203,9 @@ public sealed partial class WorkTask
 
     public void Start(Guid leaderUserId, DateTimeOffset now)
     {
-        if (Status != TaskStatus.NotStarted)
-            throw new DomainRuleException("TASK_INVALID_STATE", "Only a NOT_STARTED task can be started.");
+        // 03/12/2026: bỏ bước “phát hành việc” — việc OPEN đã hiện cho TNV nên bắt đầu được ngay.
+        if (Status is not (TaskStatus.NotStarted or TaskStatus.Open))
+            throw new DomainRuleException("TASK_INVALID_STATE", "Only an open or ready task can be started.");
 
         BeginWork(now);
         StartedByUserId = leaderUserId;
@@ -213,7 +214,7 @@ public sealed partial class WorkTask
 
     public void BeginWork(DateTimeOffset now)
     {
-        if (Status is not (TaskStatus.NotStarted or TaskStatus.InProgress))
+        if (Status is not (TaskStatus.NotStarted or TaskStatus.Open or TaskStatus.InProgress))
             throw new DomainRuleException("TASK_INVALID_STATE","Only a ready task can start work.");
         Status=TaskStatus.InProgress;
         UpdatedAt=now.ToUniversalTime();

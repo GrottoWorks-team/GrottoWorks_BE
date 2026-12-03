@@ -1,5 +1,30 @@
 # BE Changelog
 
+## 2026-12-03 (rev 44) — Trả báo cáo vật tư thì hạ cờ nghiệm thu; DTO báo cáo có `taskType`
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: Resource, TaskExecution
+- Files:
+  - `Resource.Contracts/Events/MaterialReportEvents.cs`: thêm `MaterialReportRevisionRequested`
+    (`material-report.revision-requested`, version 1).
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`: `RequestReportRevisionCommandHandler` chạy trong
+    `IUnitOfWork` và phát event trên khi MO trả báo cáo; `TaskMaterialReportDto` thêm `TaskType`
+    (`WORK|PURCHASE|CORRECTIVE|DISMANTLE`).
+  - `TaskExecution.Domain/Tasks/WorkTask.Completion.cs`: `UnmarkMaterialReportReceived()`.
+  - `TaskExecution.Infrastructure/Tasks/MaterialReportConsumer.cs`: nghe `material-report.revision-requested` → hạ cờ
+    `material_report_received` của task (idempotent, chỉ lưu khi cờ đang true).
+  - Tests: `Resource.UnitTests/Inventory/MaterialReportTests.cs` (+1: trả báo cáo phát event đúng task/report/officer),
+    `TaskExecution.UnitTests/Domain/TaskCompletionTests.cs` (+1: sau khi hạ cờ, duyệt thu dọn lại bị chặn).
+- Change: trước đây báo cáo bị MO trả về (`REVISION_REQUIRED`) vẫn để cờ `material_report_received = true` ⇒ việc
+  **thu dọn vẫn duyệt được bằng báo cáo đã bị từ chối** (FE chặn nút nhưng API không). Nay Resource phát event, task
+  hạ cờ → buộc nộp báo cáo mới trước khi nghiệm thu. Thêm `taskType` để màn MO phân biệt báo cáo việc thường vs thu dọn.
+- Contract impact: **additive** (1 event mới + 1 field mới trong DTO; không đổi endpoint).
+- Migration: **Không**.
+- Tests: Resource **303**, TaskExecution **436** — xanh.
+- Cần làm thêm: badge loại việc ở màn MO (FE đã thêm); cân nhắc gửi thông báo cho trưởng nhóm khi báo cáo bị trả.
+
+---
+
 ## 2026-12-03 (rev 43) — Vá vòng lặp DISMANTLE: báo cáo vật tư nộp được trước nghiệm thu
 
 - Branch: `feat/backend-workflow-improvements`

@@ -67,7 +67,7 @@ public sealed class MaterialReportTests
     private RequestReportRevisionCommandHandler Revise(FakeCurrentUser? user = null)
     {
         var current = user ?? Officer();
-        return new(Context(current), _reports, new WorkAreaAccess(_scopes, current));
+        return new(Context(current), _reports, new WorkAreaAccess(_scopes, current), _events, current, new FakeUnitOfWork());
     }
 
     private Guid ItemOf(Material material) => _allocation.Items.Single(item => item.MaterialId == material.MaterialId).MaterialAllocationItemId;
@@ -116,8 +116,7 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
-    public async Task Dismantle_task_files_its_report_while_in_review()
-    {
+    public async Task Dismantle_task_files_its_report_while_in_review()    {
         // 03/12/2026: TaskExecution chỉ cho nghiệm thu DISMANTLE khi đã có báo cáo vật tư, nên báo cáo phải nộp
         // được lúc task còn SUBMITTED (trước approve), không đợi tới COMPLETED.
         var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
@@ -307,6 +306,21 @@ public sealed class MaterialReportTests
         resubmitted.Id.Should().Be(submitted.Id);
         resubmitted.Status.Should().Be(MaterialReportStatus.Submitted);
         resubmitted.Items.Single(i => i.MaterialId == _cable.MaterialId).ReportedRemainingQuantity.Should().Be(9);
+    }
+
+    [Fact]
+    public async Task Revision_request_publishes_the_event_that_resets_the_task_flag()
+    {
+        // 03/12/2026: báo cáo bị trả lại → TaskExecution phải hạ cờ để việc thu dọn không duyệt bằng báo cáo cũ.
+        var submitted = await Submit().HandleAsync(Report());
+        var revised = await Revise().HandleAsync(new RequestReportRevisionCommand(submitted.Id, null, "Đếm lại số dây còn"));
+
+        revised.Status.Should().Be(MaterialReportStatus.RevisionRequired);
+        var published = _events.Events.Last().Payload.Should().BeOfType<MaterialReportRevisionRequested>().Which;
+        published.TaskId.Should().Be(_task.TaskId);
+        published.TaskMaterialReportId.Should().Be(submitted.Id);
+        published.RequestedBy.Should().Be(_officer);
+        _events.Events.Last().EventType.Should().Be(MaterialReportRevisionRequested.EventType);
     }
 
     [Fact]

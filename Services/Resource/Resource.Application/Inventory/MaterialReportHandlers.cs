@@ -32,6 +32,7 @@ public sealed record TaskMaterialReportDto(
     Guid Id,
     Guid TaskId,
     string TaskName,
+    string TaskType,
     Guid WorkAreaId,
     Guid ReportedBy,
     Guid? VerifiedBy,
@@ -96,7 +97,7 @@ public sealed class MaterialReportContext(
         var materials = (await catalog.GetMaterialsAsync(allocationItems.Values.Select(item => item.MaterialId).Distinct().ToList(), cancellationToken))
             .ToDictionary(material => material.MaterialId);
         return new TaskMaterialReportDto(
-            report.TaskMaterialReportId, report.TaskId, task.Name, task.WorkAreaId, report.ReportedBy, report.VerifiedBy, report.Status,
+            report.TaskMaterialReportId, report.TaskId, task.Name, task.Type.ToString().ToUpperInvariant(), task.WorkAreaId, report.ReportedBy, report.VerifiedBy, report.Status,
             report.Note, report.RevisionReason, report.ReportedAt, report.VerifiedAt,
             report.Items
                 .Select(item =>
@@ -293,16 +294,32 @@ public sealed class VerifyMaterialReportCommandHandler(
 public sealed class RequestReportRevisionCommandHandler(
     MaterialReportContext context,
     ITaskMaterialReportStore store,
-    WorkAreaAccess access)
+    WorkAreaAccess access,
+    IIntegrationEventPublisher publisher,
+    ICurrentUser currentUser,
+    IUnitOfWork unitOfWork)
 {
-    public async Task<TaskMaterialReportDto> HandleAsync(RequestReportRevisionCommand command, CancellationToken cancellationToken = default)
+    public Task<TaskMaterialReportDto> HandleAsync(RequestReportRevisionCommand command, CancellationToken cancellationToken = default) =>
+        unitOfWork.ExecuteAsync(() => HandleInTransactionAsync(command, cancellationToken), cancellationToken);
+
+    private async Task<TaskMaterialReportDto> HandleInTransactionAsync(RequestReportRevisionCommand command, CancellationToken cancellationToken)
     {
         var report = await store.GetAsync(command.ReportId, cancellationToken) ?? throw VerifyMaterialReportCommandHandler.NotFound();
         var (task, _) = await context.TaskAsync(report.TaskId, cancellationToken);
-        await access.ForMaterialOfficerWriteAsync(task.WorkAreaId, cancellationToken);
+        var scope = await access.ForMaterialOfficerWriteAsync(task.WorkAreaId, cancellationToken);
         report.EnsureVersion(command.Version);
         report.RequestRevision(command.Reason);
         await store.SaveChangesAsync(cancellationToken);
+
+        // 03/12/2026: báo cáo bị trả lại không còn được coi là “đã có báo cáo” → việc thu dọn phải nộp lại mới duyệt được.
+        await publisher.PublishAsync(
+            MaterialReportRevisionRequested.EventType,
+            MaterialReportRevisionRequested.Version,
+            new MaterialReportRevisionRequested(report.TaskMaterialReportId, task.TaskId, task.WorkAreaId, scope.ParishId,
+                currentUser.UserId, command.Reason, DateTimeOffset.UtcNow),
+            "task_material_report",
+            report.TaskMaterialReportId,
+            cancellationToken);
         return await context.ToDtoAsync(report, task, await context.AllocationItemsAsync(task.TaskId, cancellationToken), cancellationToken);
     }
 }

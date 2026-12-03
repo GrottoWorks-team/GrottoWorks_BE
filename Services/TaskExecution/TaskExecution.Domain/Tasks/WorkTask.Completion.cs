@@ -39,6 +39,12 @@ public sealed partial class WorkTask
         MaterialReportReceived = true;
     }
 
+    /// <summary>03/12/2026: the officer sent the report back for revision — a dismantle task must file a fresh one.</summary>
+    public void UnmarkMaterialReportReceived()
+    {
+        MaterialReportReceived = false;
+    }
+
     public void ReviewCompletion(bool approve, int? version, DateTimeOffset now)
     {
         EnsureVersion(version);

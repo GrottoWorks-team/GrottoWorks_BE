@@ -14,6 +14,26 @@ public sealed class MaterialReportIngestion(TaskExecutionDbContext db)
 {
     public async Task HandleAsync(ResourceIntegrationEvent message, CancellationToken cancellationToken)
     {
+        if (message.EventType == MaterialReportRevisionRequested.EventType)
+        {
+            // 03/12/2026: báo cáo bị MO trả lại — hạ cờ để việc thu dọn không thể nghiệm thu bằng báo cáo cũ.
+            var revision = message.Payload.Deserialize<MaterialReportRevisionRequested>(JsonSerializerOptions.Web);
+            if (revision is null || revision.TaskId == Guid.Empty)
+            {
+                throw new FormatException("Invalid material report revision payload.");
+            }
+
+            var flagged = await db.Tasks.FirstOrDefaultAsync(row => row.Id == revision.TaskId, cancellationToken);
+            if (flagged is null || !flagged.MaterialReportReceived)
+            {
+                return;
+            }
+
+            flagged.UnmarkMaterialReportReceived();
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
         if (message.EventType != MaterialReportSubmitted.EventType)
         {
             return;

@@ -49,9 +49,27 @@ public sealed record MaterialReportVerified(
     public const int Version = 1;
 }
 
+/// <summary>
+/// <c>material-report.revision-requested</c> (03/12/2026) — publisher Resource, consumer TaskExecution. The officer sent
+/// the report back, so the task no longer counts as having a filed material report (a dismantle task needs a fresh one
+/// before its completion approval).
+/// </summary>
+public sealed record MaterialReportRevisionRequested(
+    Guid TaskMaterialReportId,
+    Guid TaskId,
+    Guid WorkAreaId,
+    Guid ParishId,
+    Guid RequestedBy,
+    string? Reason,
+    DateTimeOffset RequestedAt)
+{
+    public const string EventType = "material-report.revision-requested";
+
+    public const int Version = 1;
+}
+
 /// <summary>One allocation item still out with a cancelled task.</summary>
 public sealed record AllocationRecallLine(Guid MaterialAllocationItemId, Guid MaterialId, decimal AllocatedQuantity);
-
 /// <summary>
 /// <c>material.allocation.recall-required</c> — publisher Resource (Vũ), consumer NotificationAudit (tell
 /// <see cref="MaterialOfficerUserId"/> to collect the materials). Raised once when a task that holds allocated materials is

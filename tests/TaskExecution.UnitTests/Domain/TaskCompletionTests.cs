@@ -84,6 +84,21 @@ public sealed class TaskCompletionTests
     }
 
     [Fact]
+    public void Revision_of_the_material_report_blocks_approval_again()
+    {
+        // 03/12/2026: MO trả báo cáo → cờ hạ xuống, việc thu dọn không thể duyệt bằng báo cáo cũ.
+        var task=Create();var now=DateTimeOffset.UtcNow;
+        task.SetSpecialType(TaskType.Dismantle);
+        task.MarkReady(null,now);task.Start(Guid.NewGuid(),now);task.RecordProgress(true,false,null,now);
+        task.MarkMaterialReportReceived();
+        task.UnmarkMaterialReportReceived();
+
+        Action approve=()=>task.ReviewCompletion(true,null,now);
+        approve.Should().Throw<DomainRuleException>().Which.Code.Should().Be("TASK_MATERIAL_REPORT_REQUIRED");
+        task.Status.Should().Be(TaskState.Submitted);
+    }
+
+    [Fact]
     public void Assignment_completion_preserves_declined_history()
     {
         var a=TaskAssignment.Assign(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),null,false,false,null,DateTimeOffset.UtcNow);

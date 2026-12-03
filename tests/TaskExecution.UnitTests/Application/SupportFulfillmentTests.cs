@@ -29,14 +29,14 @@ public sealed class SupportFulfillmentTests
     }
 
     [Fact]
-    public void Material_request_cannot_be_fulfilled_by_hand()
+    public void Staffing_request_can_also_be_confirmed_by_hand_when_people_were_assigned_directly()
     {
-        var request = SupportRequest.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), SupportType.Material,
-            null, null, [], [new(null, Guid.NewGuid(), 5, null)], Now);
+        // 03/12/2026: phân công trực tiếp ngoài luồng vẫn phải đóng được yêu cầu.
+        var request = SupportRequest.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), SupportType.Staffing,
+            null, null, [new(null, "Thợ điện", 1, null, [], Guid.NewGuid())], [], Now);
         request.Publish(1, Now);
 
-        var act = () => request.FulfillManually(Guid.NewGuid(), request.Version, Now);
-
-        act.Should().Throw<DomainRuleException>().Where(error => error.Code == "SUPPORT_REQUEST_NOT_DONATION");
+        request.FulfillManually(Guid.NewGuid(), request.Version, Now).Should().BeTrue();
+        request.Status.Should().Be(SupportRequestStatus.Fulfilled);
     }
 }

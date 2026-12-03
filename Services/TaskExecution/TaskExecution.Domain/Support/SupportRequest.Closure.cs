@@ -7,8 +7,8 @@ public sealed partial class SupportRequest
     public string? CloseReason { get; private set; }
 
     /// <summary>
-    /// 03/12/2026: yêu cầu hỗ trợ quyên góp (MATERIAL_DONATION/MIXED) không có response vật tư nên không tự tính
-    /// được "đủ". Trưởng khu/thủ kho xác nhận tay khi đã nhận đủ quà, rồi mới Close (Close đòi FULFILLED).
+    /// 03/12/2026: yêu cầu hỗ trợ có thể được đáp ứng ngoài luồng (TNV được phân công trực tiếp, quà nhận tay…) nên
+    /// không phải lúc nào cũng tự tính được "đủ". Trưởng khu/thủ kho xác nhận tay trước khi Close (Close đòi FULFILLED).
     /// </summary>
     public bool FulfillManually(Guid actor, int? expectedVersion, DateTimeOffset now)
     {
@@ -17,9 +17,6 @@ public sealed partial class SupportRequest
             throw new DomainRuleException("SUPPORT_REQUEST_VERSION_MISMATCH", "The request changed.", DomainErrorKind.PreconditionFailed);
         if (actor == Guid.Empty)
             throw DomainRuleException.Validation("VALIDATION_FAILED", "The actor is required.");
-        if (SupportType is not (SupportType.MaterialDonation or SupportType.Mixed))
-            throw new DomainRuleException("SUPPORT_REQUEST_NOT_DONATION",
-                "Only material-donation or mixed requests are fulfilled manually.");
         if (Status == SupportRequestStatus.Fulfilled) return false;
         if (Status is not (SupportRequestStatus.Published or SupportRequestStatus.PartiallyFulfilled))
             throw new DomainRuleException("SUPPORT_REQUEST_INVALID_STATE",

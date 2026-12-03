@@ -1,5 +1,19 @@
 # BE Changelog
 
+## 2026-12-03 (rev 48) — `TaskDto.createdByUserId` để FE chỉ cho leader của việc nộp báo cáo vật tư
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files: `TaskExecution.Application/Tasks/TaskDto.cs` — thêm `CreatedByUserId` (additive) và map từ `task.CreatedByUserId`.
+- Change: Resource đã chặn nộp báo cáo vật tư nếu `task.CreatedByUserId != currentUser` (`MATERIAL_REPORT_NOT_ASSIGNEE`),
+  nhưng FE không biết ai là leader của việc nên hiện nút cho cả trưởng khu. Nay DTO trả người tạo để FE:
+  - chỉ hiện nút **Báo cáo vật tư / Nộp lại** cho đúng leader tạo việc;
+  - trưởng khu khác chỉ xem nội dung báo cáo (đã bổ sung bảng chi tiết dòng: đã cấp / còn dư / hỏng / mất).
+- Contract impact: **additive** (1 field).
+- Migration: **Không**.
+- Tests: TaskExecution **435/437** (2 test route DI fail sẵn, không liên quan).
+
+---
 ## 2026-12-03 (rev 47) — Bỏ bước “phát hành việc”; catalog 3D chuyển cho ban hành giáo
 
 - Branch: `feat/backend-workflow-improvements`

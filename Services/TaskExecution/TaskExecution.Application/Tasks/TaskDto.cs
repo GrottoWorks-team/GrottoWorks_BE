@@ -28,6 +28,8 @@ public sealed record TaskDto(
     int Version,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
+    /// <summary>03/12/2026: leader tạo việc — chỉ người này được nộp báo cáo vật tư của việc.</summary>
+    Guid CreatedByUserId,
     Guid? StartedByUserId,
     DateTimeOffset? StartedAt,
     IReadOnlyList<TaskSkillDto> Skills,
@@ -53,6 +55,7 @@ public sealed record TaskDto(
             task.Version,
             task.CreatedAt,
             task.UpdatedAt,
+            task.CreatedByUserId,
             task.StartedByUserId,
             task.StartedAt,
             task.Skills

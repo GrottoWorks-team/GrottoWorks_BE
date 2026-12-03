@@ -103,6 +103,7 @@ public sealed class Season
         }
 
         Status = SeasonStatus.Completed;
+        Phase = SeasonPhase.Execution;
         UpdatedAt = updatedAtUtc;
         Version++;
     }
@@ -125,13 +126,31 @@ public sealed class Season
         Version++;
     }
 
-    public bool ReconcileReadiness(IReadOnlyCollection<WorkAreaStatus> areaStatuses, DateTimeOffset now)
+    public bool ReconcileReadiness(IReadOnlyCollection<WorkAreaStatus> areaStatuses, DateTimeOffset now, bool cleanupOpen = false)
     {
         if (Status is not (SeasonStatus.Active or SeasonStatus.Ready)) return false;
         var target = areaStatuses.Count > 0 && areaStatuses.All(status => status == WorkAreaStatus.Ready)
             ? SeasonStatus.Ready : SeasonStatus.Active;
-        if (Status == target) return false;
+        // 03/12/2026 (F-TSK-24): dọn dẹp cuối mùa là một pha riêng, không đẩy mùa về ACTIVE.
+        var phase = cleanupOpen && target == SeasonStatus.Ready ? SeasonPhase.Cleanup : SeasonPhase.Execution;
+        if (Status == target && Phase == phase) return false;
         Status = target;
+        Phase = phase;
+        UpdatedAt = now;
+        Version++;
+        return true;
+    }
+
+    /// <summary>
+    /// 03/12/2026: a DISMANTLE task opens/closes without touching any work-area status, so the lifecycle
+    /// processor refreshes the phase on its own. Only a READY season can be in the CLEANUP phase.
+    /// </summary>
+    public bool ReconcileCleanupPhase(bool cleanupOpen, DateTimeOffset now)
+    {
+        if (Status is not (SeasonStatus.Active or SeasonStatus.Ready)) return false;
+        var phase = cleanupOpen && Status == SeasonStatus.Ready ? SeasonPhase.Cleanup : SeasonPhase.Execution;
+        if (Phase == phase) return false;
+        Phase = phase;
         UpdatedAt = now;
         Version++;
         return true;
@@ -179,6 +198,9 @@ public sealed class Season
     public DateOnly EndDate { get; private set; }
 
     public SeasonStatus Status { get; private set; }
+
+    /// <summary>03/12/2026: CLEANUP while the parish is dismantling a READY season; status stays READY.</summary>
+    public SeasonPhase Phase { get; private set; } = SeasonPhase.Execution;
 
     public string? Description { get; private set; }
 

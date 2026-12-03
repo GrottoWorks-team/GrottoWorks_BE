@@ -54,6 +54,15 @@ public sealed class SeasonConfiguration : IEntityTypeConfiguration<Season>
         builder.Property(season => season.Description)
             .HasColumnName("season_description");
 
+        builder.Property(season => season.Phase)
+            .HasColumnName("season_phase")
+            .HasConversion(
+                phase => phase.ToString().ToUpperInvariant(),
+                value => Enum.Parse<SeasonPhase>(value, true))
+            .HasMaxLength(20)
+            .HasDefaultValue(SeasonPhase.Execution)
+            .IsRequired();
+
         builder.Property(season => season.EstimatedBudget)
             .HasColumnName("estimated_budget")
             .HasPrecision(14, 2);

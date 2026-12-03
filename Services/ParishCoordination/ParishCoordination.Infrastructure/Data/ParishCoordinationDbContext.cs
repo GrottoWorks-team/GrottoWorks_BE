@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ParishCoordination.Domain.Entities;
 using ParishCoordination.Infrastructure.Events;
+using ParishCoordination.Infrastructure.Lifecycle;
 using ParishCoordination.Contracts.Events;
 using Microsoft.AspNetCore.Http;
 using System.Text.Json;
@@ -136,6 +137,7 @@ public sealed class ParishCoordinationDbContext(DbContextOptions<ParishCoordinat
                 throw new InvalidOperationException("Completed Season Work Areas are immutable.");
             var persistedAreas = await WorkAreas.Where(x => x.SeasonId == seasonId).ToListAsync(cancellationToken);
             var areas = persistedAreas.Concat(WorkAreas.Local.Where(x => x.SeasonId == seasonId)).DistinctBy(x => x.Id).ToList();
+            var cleanupOpen = await HasOpenCleanupAsync(seasonId, cancellationToken);
             var entry = Entry(season);
             if (entry.State == EntityState.Modified && season.Status == ParishCoordination.Domain.Enums.SeasonStatus.Completed &&
                 entry.Property(x => x.Status).OriginalValue == ParishCoordination.Domain.Enums.SeasonStatus.Ready)
@@ -147,9 +149,28 @@ public sealed class ParishCoordinationDbContext(DbContextOptions<ParishCoordinat
                         new InvalidOperationException("Season readiness changed before completion."));
                 season.CompleteWorkAreas(areas, season.UpdatedAt ?? DateTimeOffset.UtcNow);
             }
-            else season.ReconcileReadiness(areas.Select(x => x.Status).ToArray(), DateTimeOffset.UtcNow);
+            else season.ReconcileReadiness(areas.Select(x => x.Status).ToArray(), DateTimeOffset.UtcNow, cleanupOpen);
         }
     }
+
+    /// <summary>
+    /// 03/12/2026: an end-of-season dismantling task keeps the season READY but switches it to the CLEANUP phase.
+    /// Pending inbox rows are not projections yet, so only persisted rows and this unit of work count.
+    /// </summary>
+    private async Task<bool> HasOpenCleanupAsync(Guid seasonId, CancellationToken cancellationToken)
+    {
+        var tracked = ChangeTracker.Entries<LifecycleTaskProjection>().Select(entry => entry.Entity)
+            .Where(x => x.SeasonId == seasonId).ToList();
+        if (tracked.Any(IsOpenCleanup)) return true;
+        var trackedIds = tracked.Select(x => x.TaskId).ToHashSet();
+        return await Set<LifecycleTaskProjection>()
+            .Where(x => x.SeasonId == seasonId && !trackedIds.Contains(x.TaskId))
+            .AnyAsync(x => x.TaskType == "DISMANTLE" && x.Status != "COMPLETED" && x.Status != "CANCELLED", cancellationToken);
+    }
+
+    private static bool IsOpenCleanup(LifecycleTaskProjection row) =>
+        string.Equals(row.TaskType, "DISMANTLE", StringComparison.OrdinalIgnoreCase) &&
+        row.Status is not ("COMPLETED" or "CANCELLED");
 
     private PlanningEventOutboxMessage DomainEvent<T>(PlanningScopeSnapshot snapshot, string eventType,
         string aggregateType, T payload)

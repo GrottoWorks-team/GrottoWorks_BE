@@ -431,6 +431,14 @@ namespace ParishCoordination.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("parish_id");
 
+                    b.Property<string>("Phase")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("EXECUTION")
+                        .HasColumnName("season_phase");
+
                     b.Property<int>("SeasonYear")
                         .HasColumnType("integer")
                         .HasColumnName("season_year");

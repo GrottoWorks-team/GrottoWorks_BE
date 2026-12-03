@@ -157,13 +157,18 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
                 throw new FormatException("Task projection cannot move between Work Areas.");
             if (task.Apply(version, status, type) && status != "COMPLETED" && status != "CANCELLED")
             {
-                var readiness = await db.Set<LifecycleReadinessProjection>().FindAsync([area.Id], cancellationToken);
-                if (readiness is not null)
+                // 03/12/2026 (F-TSK-24): end-of-season dismantling is not part of the work needed to finish the
+                // area, so it must not revoke a confirmed readiness (that used to drop a READY season back to ACTIVE).
+                if (!string.Equals(task.TaskType, "DISMANTLE", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Newly unfinished work revokes an already consumed confirmation.
-                    if (readiness.Applied || area.Status == WorkAreaStatus.Ready) readiness.Invalidated = true;
-                    // Corrective work re-enters execution, but the old confirmation cannot be reused.
-                    if (type == "CORRECTIVE" && readiness.Reopened) { readiness.Reopened = false; readiness.Invalidated = true; }
+                    var readiness = await db.Set<LifecycleReadinessProjection>().FindAsync([area.Id], cancellationToken);
+                    if (readiness is not null)
+                    {
+                        // Newly unfinished work revokes an already consumed confirmation.
+                        if (readiness.Applied || area.Status == WorkAreaStatus.Ready) readiness.Invalidated = true;
+                        // Corrective work re-enters execution, but the old confirmation cannot be reused.
+                        if (type == "CORRECTIVE" && readiness.Reopened) { readiness.Reopened = false; readiness.Invalidated = true; }
+                    }
                 }
             }
         }
@@ -216,6 +221,15 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         area.ReconcileExecution(eligible, completed, started, verified, confirmed,
             readiness is { Reopened: true }, clock.GetUtcNow());
         if (readiness is not null && area.Status == WorkAreaStatus.Ready) readiness.Applied = true;
+        // 03/12/2026: a DISMANTLE task changes neither area nor season status, so the phase is refreshed here.
+        var seasonTasks = await db.Set<LifecycleTaskProjection>().Where(x => x.SeasonId == season.Id)
+            .ToListAsync(cancellationToken);
+        var cleanupOpen = db.Set<LifecycleTaskProjection>().Local.Where(x => x.SeasonId == season.Id)
+            .Concat(seasonTasks)
+            .DistinctBy(x => x.TaskId)
+            .Any(x => string.Equals(x.TaskType, "DISMANTLE", StringComparison.OrdinalIgnoreCase) &&
+                x.Status is not ("COMPLETED" or "CANCELLED"));
+        season.ReconcileCleanupPhase(cleanupOpen, clock.GetUtcNow());
     }
 
     private static void ValidateStatus(string status)

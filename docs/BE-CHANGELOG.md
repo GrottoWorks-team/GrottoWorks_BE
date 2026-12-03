@@ -1,5 +1,36 @@
 # BE Changelog
 
+## 2026-12-03 (rev 46) — Việc thu dọn không còn đẩy mùa READY về ACTIVE; mùa có pha CLEANUP
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ParishCoordination
+- Files:
+  - `ParishCoordination.Domain/Enums/SeasonPhase.cs` (mới): `Execution | Cleanup`.
+  - `ParishCoordination.Domain/Entities/Season.cs`: `Phase`, `ReconcileReadiness(..., bool cleanupOpen)`,
+    `ReconcileCleanupPhase(...)`; `Complete` reset pha về EXECUTION.
+  - `ParishCoordination.Infrastructure/Lifecycle/LifecycleEventProcessor.cs`: task `DISMANTLE` **không** huỷ
+    `readiness.Invalidated` nữa; sau khi reconcile khu vực thì tính lại pha mùa từ projection (ưu tiên trạng thái
+    trong unit-of-work, tránh đọc bản cũ).
+  - `ParishCoordination.Infrastructure/Data/ParishCoordinationDbContext.cs`: `ReconcileReadiness` nhận `cleanupOpen`
+    (helper `HasOpenCleanupAsync`).
+  - `ParishCoordination.Application/Seasons/SeasonDto.cs`: thêm `Phase` (additive).
+  - `SeasonConfiguration.cs` + migration `20261203151734_AddSeasonCleanupPhase`: cột `season_phase` varchar(20),
+    default `EXECUTION`. `SystemExportSource` thêm cột.
+- Change: trước đây tạo nhiệm vụ thu dọn trên khu vực vừa READY làm `readiness.Invalidated = true` ⇒ khu vực rơi về
+  `READINESS_REVIEW`, `Season.ReconcileReadiness` thấy còn khu vực chưa READY nên **mùa READY → ACTIVE** (đúng hiện
+  tượng "đang chạy" sau khi tạo việc thu dọn). Nay `DISMANTLE` (F-TSK-24) không phải điều kiện hoàn thành khu vực nên
+  không huỷ readiness; mùa giữ `READY` và chỉ chuyển `phase = CLEANUP` khi còn task thu dọn chưa xong.
+- Contract impact: **additive** (`SeasonDto.phase`). Enum `SeasonStatus` không đổi.
+- Migration: **Có** — `AddSeasonCleanupPhase` (thêm cột, an toàn với dữ liệu cũ nhờ default).
+- Tests: ParishCoordination **374** xanh (thêm `Dismantle_task_keeps_the_area_ready_and_switches_the_season_to_cleanup`,
+  `Season_reports_cleanup_phase_only_while_an_end_of_season_task_is_open`,
+  `Cleanup_phase_never_leaks_into_a_season_that_is_not_ready`); Resource 303, Readiness 57, Reporting 99 xanh.
+- E2E qua gateway (mùa 2026): tạo task `DISMANTLE` khi mùa READY ⇒ mùa vẫn **READY**, `phase = CLEANUP`; huỷ task ⇒
+  `phase` về **EXECUTION**, khu vực vẫn READY. `GET /seasons` trả `phase`.
+- Cần làm thêm: FE hiển thị badge "Đang dọn dẹp" khi `phase = CLEANUP` (đã làm); mùa dev nào từng bị lỗi cần xác nhận
+  lại checklist để thoát `NEEDS_CORRECTION`.
+
+---
 ## 2026-12-03 (rev 45) — Kiểm kê cuối mùa chỉ dành cho kho tổng giáo xứ
 
 - Branch: `feat/backend-workflow-improvements`

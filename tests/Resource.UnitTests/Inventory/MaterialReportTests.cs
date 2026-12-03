@@ -116,6 +116,37 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
+    public async Task Dismantle_task_files_its_report_while_in_review()
+    {
+        // 03/12/2026: TaskExecution chỉ cho nghiệm thu DISMANTLE khi đã có báo cáo vật tư, nên báo cáo phải nộp
+        // được lúc task còn SUBMITTED (trước approve), không đợi tới COMPLETED.
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+        var allocation = MaterialAllocation.Create(_area.WorkAreaId, dismantle.TaskId,
+            [new AllocationLineInput(_cable.MaterialId, 12)], DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow);
+        _inventory.Allocations.Add(allocation);
+        var item = allocation.Items.Single(i => i.MaterialId == _cable.MaterialId).MaterialAllocationItemId;
+
+        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(
+            dismantle.TaskId, [new ReportedLineInput(item, 12, 0, 0, null)], "Thu hồi dây điện"));
+
+        dto.TaskId.Should().Be(dismantle.TaskId);
+        dto.Items.Should().ContainSingle();
+        _events.Events.Single().Payload.Should().BeOfType<MaterialReportSubmitted>().Which.TaskId.Should().Be(dismantle.TaskId);
+    }
+
+    [Fact]
+    public async Task Dismantle_task_with_nothing_allocated_files_an_empty_report()
+    {
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+
+        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId, [], "Không có vật tư thu hồi"));
+
+        dto.TaskId.Should().Be(dismantle.TaskId);
+        dto.Items.Should().BeEmpty();
+        _events.Events.Single().Payload.Should().BeOfType<MaterialReportSubmitted>().Which.TaskId.Should().Be(dismantle.TaskId);
+    }
+
+    [Fact]
     public async Task Officer_recovers_materials_of_a_cancelled_task_through_the_report()
     {
         // V-04: the materials of a cancelled task were stuck as allocated; the verified remainder now returns to stock.

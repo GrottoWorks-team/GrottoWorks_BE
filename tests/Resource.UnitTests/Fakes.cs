@@ -470,6 +470,20 @@ public sealed class FakeTaskProjectionStore : Resource.Application.Scope.ITaskPr
 
     /// <summary>02/12/2026: leader của việc (người lập task) — có quyền báo cáo vật tư dư.</summary>
     public Guid? Creator { get; set; }
+
+    /// <summary>03/12/2026: việc thu dọn (DISMANTLE) — báo cáo vật tư được nộp trước khi nghiệm thu.</summary>
+    public Resource.Domain.Scope.TaskProjection SeedDismantle(
+        Guid workAreaId,
+        Resource.Domain.Scope.ProjectedTaskStatus status = Resource.Domain.Scope.ProjectedTaskStatus.Submitted,
+        params Guid[] assignees)
+    {
+        var task = Resource.Domain.Scope.TaskProjection.FromSnapshot(
+            new Resource.Domain.Scope.TaskSnapshot(Guid.NewGuid(), workAreaId, "Thu dọn", Resource.Domain.Scope.ProjectedTaskType.Dismantle,
+                status, null, assignees, 1, Creator),
+            DateTimeOffset.UtcNow);
+        Tasks.Add(task);
+        return task;
+    }
 }
 
 /// <summary>Allocations live in the inventory fake so balances see them (same unit of work).</summary>

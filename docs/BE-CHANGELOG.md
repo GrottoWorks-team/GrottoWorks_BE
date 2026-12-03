@@ -1,5 +1,27 @@
 # BE Changelog
 
+## 2026-12-03 (rev 43) — Vá vòng lặp DISMANTLE: báo cáo vật tư nộp được trước nghiệm thu
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files:
+  - `Resource.Domain/Inventory/TaskMaterialReport.cs`: `Submit/Resubmit/Fill` nhận `allowEmpty` — báo cáo **0 dòng**
+    hợp lệ khi việc không được cấp vật tư (trước đây chặn `TASK_HAS_NO_ALLOCATION`).
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`: cho phép nộp báo cáo khi task `DISMANTLE` đang
+    `SUBMITTED` (không chỉ `COMPLETED`/`Cancelled`), và bật `allowEmpty` khi không có allocation.
+  - `tests/Resource.UnitTests/Inventory/MaterialReportTests.cs`: +2 test (`Dismantle_task_files_its_report_while_in_review`,
+    `Dismantle_task_with_nothing_allocated_files_an_empty_report`); `tests/Resource.UnitTests/Fakes.cs` thêm `SeedDismantle`.
+- Change: P2-10 chặn nghiệm thu `DISMANTLE` khi chưa có `material-report.submitted`, nhưng BR-44 chỉ cho nộp báo cáo sau
+  `COMPLETED` ⇒ **vòng lặp chết** (409 `TASK_MATERIAL_REPORT_REQUIRED` mãi mãi). Nay báo cáo nộp được khi việc thu dọn
+  đang chờ nghiệm thu, kể cả báo cáo trống để xác nhận “không có vật tư thu hồi”.
+- Contract impact: **additive** (nới điều kiện, không đổi schema/endpoint).
+- Migration: **Không**.
+- Tests: Resource **302** xanh. E2E qua gateway: task `f411d976…` (DISMANTLE, SUBMITTED, 0 allocation) → nộp báo cáo trống
+  (201) → event tới TaskExecution → `POST /tasks/{id}/approve` = **COMPLETED** (trước đó 409).
+- Cần làm thêm: FE đã hiện thẻ báo cáo vật tư cho việc thu dọn ở trạng thái `SUBMITTED` và chặn nút Duyệt kèm lý do.
+
+---
+
 ## 2026-12-03 (rev 42) — Readiness: trưởng khu tạo/gắn nhiệm vụ khắc phục (BR-66)
 
 - Branch: `feat/backend-workflow-improvements`

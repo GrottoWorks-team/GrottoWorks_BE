@@ -165,7 +165,10 @@ public sealed class SubmitMaterialReportCommandHandler(
                 "Only a volunteer assigned to the task, the leader who owns the task, or the material officer of a cancelled task can report its materials.");
         }
 
-        if (task.Status != ProjectedTaskStatus.Completed && !cancelled)
+        // 03/12/2026: a DISMANTLE task in review must file its material report *before* the completion approval
+        // (TaskExecution blocks approving it otherwise), so Submitted is allowed for that task type.
+        var dismantleInReview = task.Type == ProjectedTaskType.Dismantle && task.Status == ProjectedTaskStatus.Submitted;
+        if (task.Status != ProjectedTaskStatus.Completed && !cancelled && !dismantleInReview)
         {
             throw new DomainRuleException("TASK_NOT_COMPLETED", "The leader must complete or cancel the task before its material report (BR-44).");
         }
@@ -173,17 +176,19 @@ public sealed class SubmitMaterialReportCommandHandler(
         WorkAreaAccess.EnsureWritable(scope);
         var allocationItems = await context.AllocationItemsAsync(task.TaskId, cancellationToken);
         var allocated = allocationItems.ToDictionary(pair => pair.Key, pair => pair.Value.AllocatedQuantity);
+        // Nothing allocated to a dismantle task is still a valid “no recovered materials” report.
+        var allowEmpty = task.Type == ProjectedTaskType.Dismantle && allocated.Count == 0;
 
         var now = DateTimeOffset.UtcNow;
         var report = await store.GetByTaskAsync(task.TaskId, cancellationToken);
         if (report is null)
         {
-            report = TaskMaterialReport.Submit(task.TaskId, currentUser.UserId, allocated, command.Items, command.Note, now);
+            report = TaskMaterialReport.Submit(task.TaskId, currentUser.UserId, allocated, command.Items, command.Note, now, allowEmpty);
             store.Add(report);
         }
         else
         {
-            report.Resubmit(currentUser.UserId, allocated, command.Items, command.Note, now);
+            report.Resubmit(currentUser.UserId, allocated, command.Items, command.Note, now, allowEmpty);
         }
 
         await store.SaveChangesAsync(cancellationToken);

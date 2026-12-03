@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-03 (rev 52) — Quyên góp thực nhận tự cộng vào yêu cầu hỗ trợ vật tư
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files:
+  - `TaskExecution.Domain/Support/SupportRequest.cs`: `SupportMaterial.ExternalReceivedQuantity` + `AddExternalReceipt`.
+  - `SupportRequest.MaterialReview.cs`: `ReceiveExternalMaterial(materialId, quantity, actor, now)`.
+  - `SupportResponse.cs`: `materialSatisfied` cộng thêm phần nhận trực tiếp; `PARTIALLY_FULFILLED` cũng tính phần này.
+  - `SupportRequestConfiguration.cs` + migration `AddSupportExternalReceivedQuantity` (`support_request_material.external_received_quantity`).
+  - `ISupportRequestRepository.GetOpenMaterialRequestsAsync(area, season)` + implementation (tracked, theo thứ tự tạo).
+  - `Application/Support/SupportDonationReceiptIngestion.cs` + `Infrastructure/Support/SupportDonationReceiptConsumer.cs`:
+    tiêu thụ `contribution.receipt.confirmed` (Resource) → cộng `UsableQuantity` vào nhu cầu vật tư của **các yêu cầu
+    đang mở** (MATERIAL/MATERIAL_DONATION) của đúng khu/mùa, phát `support.request.material.received`, chống trùng bằng
+    `IScopeEventInbox` (`support-donation-receipt`).
+- Change: trước đây quyên góp về qua Resource nhưng yêu cầu hỗ trợ vật tư **không biết** nên đứng mãi ở
+  `PUBLISHED`. Nay quà thực nhận tự đẩy yêu cầu sang `PARTIALLY_FULFILLED`/`FULFILLED` (không cần xác nhận tay).
+- Contract impact: **không đổi contract công khai** (dùng event sẵn có + thêm event nội bộ `support.request.material.received`).
+- Migration: **Có** — `AddSupportExternalReceivedQuantity`.
+- Tests: TaskExecution **441/441** xanh (thêm 2 test: cộng dồn quyên góp → fulfilled; vật tư không có trong yêu cầu bị bỏ qua).
+- Cần làm thêm: hiển thị “đã nhận từ quyên góp” trong chi tiết yêu cầu (hiện chỉ trạng thái đổi); E2E qua RabbitMQ nên
+  chạy khi có yêu cầu MATERIAL_DONATION đang mở.
+
+---
 ## 2026-12-03 (rev 51) — Phiếu trả vật tư do MO lập; DTO đơn vào ca có `volunteerId`
 
 - Branch: `feat/backend-workflow-improvements`

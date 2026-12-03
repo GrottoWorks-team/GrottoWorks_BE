@@ -195,10 +195,11 @@ public sealed partial class SupportRequest
         var staffingSatisfied=positions.Count>0 && positions.All(position=>accepted.Count(row=>row.PositionId==position.Id)>=position.RequiredVolunteerCount);
         var receipts=responses.SelectMany(row=>row.Materials).Where(row=>row.Status==SupportMaterialStatus.Transferred).ToList();
         var materialSatisfied=materials.Count>0 && materials.All(demand=>receipts.Where(row=>row.RequestMaterialId==demand.Id)
-            .Sum(row=>row.ReceivedUsableQuantity ?? 0)>=demand.RequiredQuantity);
+            .Sum(row=>row.ReceivedUsableQuantity ?? 0)+demand.ExternalReceivedQuantity>=demand.RequiredQuantity);
         var fulfilled = SupportType == SupportType.Staffing ? staffingSatisfied : materialSatisfied;
         Status=fulfilled ? SupportRequestStatus.Fulfilled
-            : accepted.Count>0 || receipts.Any(row=>row.ReceivedUsableQuantity>0) ? SupportRequestStatus.PartiallyFulfilled : SupportRequestStatus.Published;
+            : accepted.Count>0 || receipts.Any(row=>row.ReceivedUsableQuantity>0) || materials.Any(demand=>demand.ExternalReceivedQuantity>0)
+                ? SupportRequestStatus.PartiallyFulfilled : SupportRequestStatus.Published;
     }
 
     public void RespondToNomination(Guid assignmentId,bool accept,string? reason,DateTimeOffset now)

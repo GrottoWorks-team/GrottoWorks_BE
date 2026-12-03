@@ -163,5 +163,7 @@ public sealed class SupportPublicationTests
         public Task SaveAsync(CancellationToken ct) { Saves++; SavedInTransaction = inTransaction; return Task.CompletedTask; }
         public Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<SupportSourceOffer>>([]);
+        public Task<IReadOnlyList<SupportRequest>> GetOpenMaterialRequestsAsync(Guid workAreaId, Guid seasonId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<SupportRequest>>([]);
     }
 }

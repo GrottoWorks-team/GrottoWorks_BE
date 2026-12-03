@@ -214,9 +214,17 @@ public sealed class SupportMaterial
     public Guid RequestId {get;private set;}
     public Guid MaterialId {get;private set;}
     public decimal RequiredQuantity {get;private set;}
+    /// <summary>03/12/2026: vật tư nhận trực tiếp từ quyên góp (ngoài luồng response của TNV).</summary>
+    public decimal ExternalReceivedQuantity {get;private set;}
     public string? Note {get;private set;}
     internal static SupportMaterial Create(Guid id,Guid request,Guid material,decimal quantity,string? note)=>new()
     {Id=id,RequestId=request,MaterialId=material,RequiredQuantity=quantity,Note=note};
+    internal bool AddExternalReceipt(decimal quantity)
+    {
+        if (quantity <= 0) return false;
+        ExternalReceivedQuantity += quantity;
+        return true;
+    }
     internal void Apply(SupportMaterial source)
     { MaterialId=source.MaterialId;RequiredQuantity=source.RequiredQuantity;Note=source.Note; }
 }

@@ -33,6 +33,13 @@ public interface ISupportRequestRepository
     Task<T> InRequestTransactionAsync<T>(Guid requestId, Func<Task<T>> operation, CancellationToken cancellationToken);
     Task<IReadOnlyList<SupportPositionTask>> GetPositionTasksAsync(IReadOnlyCollection<Guid> taskIds, CancellationToken cancellationToken);
     Task<SupportRequest?> GetAsync(Guid id, bool tracked, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 03/12/2026: các yêu cầu vật tư đang mở của một khu/mùa — dùng để cộng quyên góp thực nhận
+    /// (<c>contribution.receipt.confirmed</c>) vào nhu cầu của yêu cầu.
+    /// </summary>
+    Task<IReadOnlyList<SupportRequest>> GetOpenMaterialRequestsAsync(Guid workAreaId, Guid seasonId,
+        CancellationToken cancellationToken);
     Task<(IReadOnlyList<SupportRequest> Items, long Total)> GetPageAsync(Guid? parishId, Guid? seasonId, Guid? workAreaId,
         SupportType? type, SupportRequestStatus? status, int page, int size, bool descending, CancellationToken cancellationToken);
     void Add(SupportRequest request);

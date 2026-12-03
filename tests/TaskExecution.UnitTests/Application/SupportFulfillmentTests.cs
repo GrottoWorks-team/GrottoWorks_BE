@@ -8,6 +8,35 @@ public sealed class SupportFulfillmentTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-12-03T10:00:00Z");
 
+    [Fact]
+    public void Direct_donations_count_towards_the_material_demand_and_fulfil_the_request()
+    {
+        // 03/12/2026: quyên góp thực nhận tự cộng vào nhu cầu — không cần xác nhận tay nữa.
+        var materialId = Guid.NewGuid();
+        var request = DonationRequest(materialId, required: 5);
+        request.Publish(1, Now);
+
+        request.ReceiveExternalMaterial(materialId, 2, Guid.NewGuid(), Now).Should().BeTrue();
+        request.Status.Should().Be(SupportRequestStatus.PartiallyFulfilled);
+
+        request.ReceiveExternalMaterial(materialId, 3, Guid.NewGuid(), Now).Should().BeTrue();
+        request.Status.Should().Be(SupportRequestStatus.Fulfilled);
+    }
+
+    [Fact]
+    public void Unknown_material_is_ignored()
+    {
+        var request = DonationRequest(Guid.NewGuid(), required: 5);
+        request.Publish(1, Now);
+
+        request.ReceiveExternalMaterial(Guid.NewGuid(), 1, Guid.NewGuid(), Now).Should().BeFalse();
+        request.Status.Should().Be(SupportRequestStatus.Published);
+    }
+
+    private static SupportRequest DonationRequest(Guid materialId, decimal required) =>
+        SupportRequest.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), SupportType.MaterialDonation,
+            null, null, [], [new(null, materialId, required, null)], Now);
+
     private static SupportRequest DonationRequest() =>
         SupportRequest.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), SupportType.MaterialDonation,
             null, null, [], [new(null, Guid.NewGuid(), 5, null)], Now);

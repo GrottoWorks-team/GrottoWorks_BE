@@ -132,6 +132,8 @@ public sealed class SupportRequestTests
         public void Add(SupportRequest row)=>Rows.Add(row);public Task SaveAsync(CancellationToken ct){Saves++;return Task.CompletedTask;}
         public Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId,CancellationToken ct)=>
             Task.FromResult<IReadOnlyList<SupportSourceOffer>>([]);
+        public Task<IReadOnlyList<SupportRequest>> GetOpenMaterialRequestsAsync(Guid workAreaId,Guid seasonId,CancellationToken ct)=>
+            Task.FromResult<IReadOnlyList<SupportRequest>>([]);
     }
 
     [Fact]

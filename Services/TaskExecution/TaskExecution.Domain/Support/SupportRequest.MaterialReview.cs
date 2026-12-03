@@ -51,6 +51,19 @@ public sealed partial class SupportRequest
         MaterialChanged(item, now); return true;
     }
 
+    /// <summary>
+    /// 03/12/2026: quyên góp đã về trực tiếp cho khu (contribution.receipt.confirmed) — cộng vào nhu cầu vật tư của yêu cầu.
+    /// </summary>
+    public bool ReceiveExternalMaterial(Guid materialId, decimal quantity, Guid actor, DateTimeOffset now)
+    {
+        if (quantity <= 0 || actor == Guid.Empty) return false;
+        var demand = materials.FirstOrDefault(row => row.MaterialId == materialId);
+        if (demand is null || !demand.AddExternalReceipt(quantity)) return false;
+        if (Status is not (SupportRequestStatus.Closed or SupportRequestStatus.Cancelled)) RefreshStaffingFulfillment();
+        UpdatedAt = now.ToUniversalTime(); Version++;
+        return true;
+    }
+
     private void MaterialChanged(SupportResponseMaterial item, DateTimeOffset now)
     {
         responses.Single(response => response.Id == item.ResponseId).RefreshMemberStatus();

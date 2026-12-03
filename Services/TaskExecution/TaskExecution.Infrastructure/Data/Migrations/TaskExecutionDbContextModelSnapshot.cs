@@ -519,6 +519,13 @@ namespace TaskExecution.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("support_request_material_id");
 
+                    b.Property<decimal>("ExternalReceivedQuantity")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("external_received_quantity");
+
                     b.Property<Guid>("MaterialId")
                         .HasColumnType("uuid")
                         .HasColumnName("material_id");

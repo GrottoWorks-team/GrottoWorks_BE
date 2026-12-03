@@ -53,6 +53,17 @@ public sealed partial class SupportRequestRepository(TaskExecutionDbContext db) 
 
     public Task<Guid?> FindRequestIdByMemberAsync(Guid memberId,CancellationToken cancellationToken)=>
         db.Set<SupportResponseMember>().Where(member=>member.Id==memberId).Select(member=>(Guid?)member.RequestId).SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>03/12/2026: yêu cầu vật tư đang mở của khu/mùa, theo thứ tự tạo (chia quyên góp lần lượt).</summary>
+    public async Task<IReadOnlyList<SupportRequest>> GetOpenMaterialRequestsAsync(Guid workAreaId, Guid seasonId,
+        CancellationToken cancellationToken) =>
+        await db.SupportRequests
+            .Include(request => request.Materials)
+            .Where(request => request.WorkAreaId == workAreaId && request.SeasonId == seasonId &&
+                (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled) &&
+                (request.SupportType == SupportType.Material || request.SupportType == SupportType.MaterialDonation))
+            .OrderBy(request => request.CreatedAt).ThenBy(request => request.Id)
+            .ToListAsync(cancellationToken);
     public async Task<T> InRequestTransactionAsync<T>(Guid requestId,Func<Task<T>> operation,CancellationToken cancellationToken)
     {
         if (db.Database.CurrentTransaction is not null)

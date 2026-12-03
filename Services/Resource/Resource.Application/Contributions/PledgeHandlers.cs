@@ -1,4 +1,6 @@
 using BuildingBlocks.Security;
+using BuildingBlocks.Web.Exceptions;
+using Microsoft.AspNetCore.Http;
 using Resource.Application.Abstractions;
 using Resource.Application.Catalog;
 using Resource.Application.Inventory;
@@ -32,7 +34,11 @@ public sealed record ContributionNeedDto(
     decimal PledgedOutstanding,
     decimal RemainingNeed);
 
-public sealed record PledgeMaterialCommand(Guid WorkAreaId, IReadOnlyList<PledgedMaterialInput> Items, string? Note);
+public sealed record PledgeMaterialCommand(
+    Guid WorkAreaId,
+    Guid SupportRequestId,
+    IReadOnlyList<PledgedMaterialInput> Items,
+    string? Note);
 
 public sealed record PledgeMoneyCommand(Guid SeasonId, Guid? WorkAreaId, decimal Amount, string? Note);
 
@@ -104,11 +110,14 @@ public sealed class VolunteerDonorResolver(IDonorStore donors, IIdentityUserLook
 }
 
 /// <summary>
-/// F-RES-13b <c>pledgeMaterialDonation</c> (VOLUNTEER of the parish): promise materials the work area actually requires.
+/// F-RES-13b <c>pledgeMaterialDonation</c> (VOLUNTEER of the parish): promise materials **the MO asked for**.
+/// 03/12/2026: cam kết phải trỏ tới một yêu cầu hỗ trợ `MATERIAL_DONATION` đã phát hành của đúng khu/mùa và vật tư
+/// phải nằm trong danh sách yêu cầu — không ai được tự phát quyên góp ngoài yêu cầu.
 /// Donation PLEDGED, nothing posted to stock (BR-39); <c>contribution.pledged</c> tells the officer.
 /// </summary>
 public sealed class PledgeMaterialCommandHandler(
     WorkAreaAccess access,
+    ISupportAppealLookup appeals,
     IMaterialRequirementStore requirements,
     IMaterialCatalogStore catalog,
     VolunteerDonorResolver donorResolver,
@@ -126,6 +135,8 @@ public sealed class PledgeMaterialCommandHandler(
         var scope = await access.ForReadAsync(command.WorkAreaId, cancellationToken);
         WorkAreaAccess.EnsureWritable(scope);
 
+        var appeal = await LoadAppealAsync(command.SupportRequestId, scope, cancellationToken);
+
         await MaterialRules.EnsureActiveAsync(catalog, command.Items.Select(item => item.MaterialId), cancellationToken);
         var required = (await requirements.ListByWorkAreaAsync(scope.WorkAreaId, cancellationToken))
             .Where(requirement => requirement.Status == RequirementStatus.Active)
@@ -138,14 +149,89 @@ public sealed class PledgeMaterialCommandHandler(
                 $"Material {notNeeded.MaterialId} is not required by this work area. Pledge only listed needs.");
         }
 
+        var appealQuantities = appeal.Materials.ToDictionary(material => material.MaterialId, material => material.RequiredQuantity);
+        if (command.Items.FirstOrDefault(item => !appealQuantities.ContainsKey(item.MaterialId)) is { } notInAppeal)
+        {
+            throw DomainRuleException.Validation(
+                "PLEDGE_MATERIAL_NOT_IN_APPEAL",
+                $"Material {notInAppeal.MaterialId} is not part of the published appeal. Pledge only what the officer asked for.");
+        }
+
+        if (command.Items.FirstOrDefault(item => item.PledgedQuantity > appealQuantities[item.MaterialId]) is { } overRequested)
+        {
+            throw DomainRuleException.Validation(
+                "PLEDGE_QUANTITY_EXCEEDS_APPEAL",
+                $"Pledged quantity for material {overRequested.MaterialId} is higher than the appeal asks for.");
+        }
+
         var now = DateTimeOffset.UtcNow;
         var donor = await donorResolver.ResolveAsync(scope.ParishId, cancellationToken);
-        var donation = Donation.PledgeMaterial(donor.DonorId, scope.SeasonId, scope.WorkAreaId, command.Items, command.Note, currentUser.UserId, now);
+        var donation = Donation.PledgeMaterial(
+            donor.DonorId, scope.SeasonId, scope.WorkAreaId, command.SupportRequestId, command.Items, command.Note,
+            currentUser.UserId, now);
         store.Add(donation);
         await store.SaveChangesAsync(cancellationToken);
 
         await PledgeEvents.PublishAsync(publisher, donation, donor, scope.ParishId, scope.MaterialOfficerUserId, cancellationToken);
         return await projector.ToDtoAsync(donation, cancellationToken);
+    }
+
+    /// <summary>
+    /// Yêu cầu phải tồn tại, là `MATERIAL_DONATION` (kêu gọi quyên góp), còn mở và thuộc đúng khu/mùa.
+    /// Không gọi được TaskExecution → 503 `PLEDGE_APPEAL_UNAVAILABLE` (fail-closed, không được bỏ qua luật).
+    /// </summary>
+    private async Task<SupportAppealSnapshot> LoadAppealAsync(
+        Guid supportRequestId,
+        WorkAreaScope scope,
+        CancellationToken cancellationToken)
+    {
+        if (supportRequestId == Guid.Empty)
+        {
+            throw DomainRuleException.Validation(
+                "PLEDGE_APPEAL_REQUIRED",
+                "A material pledge must reference the published support request it answers.");
+        }
+
+        SupportAppealSnapshot? appeal;
+        try
+        {
+            appeal = await appeals.FindAsync(supportRequestId, cancellationToken);
+        }
+        catch (SupportAppealLookupUnavailableException)
+        {
+            throw new DomainException(
+                "PLEDGE_APPEAL_UNAVAILABLE",
+                "Cannot verify the support request right now. Try again later.",
+                StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (appeal is null)
+        {
+            throw DomainRuleException.Validation("PLEDGE_APPEAL_NOT_FOUND", "The support request does not exist.");
+        }
+
+        if (!appeal.IsMaterialDonation)
+        {
+            throw DomainRuleException.Validation(
+                "PLEDGE_APPEAL_TYPE_INVALID",
+                "Only a MATERIAL_DONATION support request can receive material pledges.");
+        }
+
+        if (!appeal.IsOpen)
+        {
+            throw DomainRuleException.Validation(
+                "PLEDGE_APPEAL_NOT_OPEN",
+                $"The support request is {appeal.Status} and no longer accepts pledges.");
+        }
+
+        if (appeal.SeasonId != scope.SeasonId || appeal.WorkAreaId != scope.WorkAreaId)
+        {
+            throw DomainRuleException.Validation(
+                "PLEDGE_APPEAL_SCOPE_MISMATCH",
+                "The support request belongs to another work area or season.");
+        }
+
+        return appeal;
     }
 }
 

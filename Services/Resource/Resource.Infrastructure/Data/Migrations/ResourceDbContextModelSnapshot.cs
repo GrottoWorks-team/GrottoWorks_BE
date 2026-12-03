@@ -319,6 +319,10 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("donation_status");
 
+                    b.Property<Guid?>("SupportRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("support_request_id");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -344,6 +348,8 @@ namespace Resource.Infrastructure.Data.Migrations
                     b.HasIndex(new[] { "DonorId" }, "ix_donation_donor");
 
                     b.HasIndex(new[] { "SeasonId", "DonationDate" }, "ix_donation_season_date");
+
+                    b.HasIndex(new[] { "SupportRequestId" }, "ix_donation_support_request");
 
                     b.ToTable("donation", null, t =>
                         {

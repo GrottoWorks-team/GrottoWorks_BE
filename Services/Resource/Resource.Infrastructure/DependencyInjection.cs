@@ -21,6 +21,7 @@ using Resource.Application.Contributions;
 using Resource.Application.Users;
 using Resource.Infrastructure.Contributions;
 using Resource.Infrastructure.Identity;
+using Resource.Infrastructure.TaskExecution;
 using Resource.Infrastructure.Data;
 using Resource.Infrastructure.Messaging;
 
@@ -76,6 +77,16 @@ public static class DependencyInjection
         services.AddHttpClient<IIdentityUserLookup, IdentityUserLookupClient>(client =>
             {
                 client.BaseAddress = identityClientOptions.BaseAddress;
+                client.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            .AddStandardResilienceHandler(options => options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10));
+
+        // 03/12/2026: đọc yêu cầu hỗ trợ (TaskExecution) để bắt buộc "quyên góp theo yêu cầu của MO".
+        var taskExecutionClientOptions = TaskExecutionClientOptions.FromConfiguration(configuration);
+        services.AddSingleton(taskExecutionClientOptions);
+        services.AddHttpClient<ISupportAppealLookup, SupportAppealLookupClient>(client =>
+            {
+                client.BaseAddress = taskExecutionClientOptions.BaseAddress;
                 client.Timeout = Timeout.InfiniteTimeSpan;
             })
             .AddStandardResilienceHandler(options => options.TotalRequestTimeout.Timeout = TimeSpan.FromSeconds(10));

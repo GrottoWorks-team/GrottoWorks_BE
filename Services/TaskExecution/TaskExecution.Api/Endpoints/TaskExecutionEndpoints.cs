@@ -5,6 +5,8 @@ public static class TaskExecutionEndpoints
     public static void MapTaskExecutionEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapInternalTaskCountEndpoints();
+        // 03/12/2026: snapshot yêu cầu hỗ trợ cho Resource kiểm luật "quyên góp theo yêu cầu của MO".
+        app.MapInternalSupportRequestEndpoints();
         app.MapTaskEndpoints();
         app.MapTaskReviewEndpoints();
         app.MapSpecialTaskEndpoints();

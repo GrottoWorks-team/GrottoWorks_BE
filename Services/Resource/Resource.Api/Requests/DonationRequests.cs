@@ -56,11 +56,15 @@ public sealed class PledgedMaterialRequest
     public string? Note { get; init; }
 }
 
-/// <summary><c>MaterialPledgeRequest</c> (F-RES-13b): materials promised to a work area.</summary>
+/// <summary><c>MaterialPledgeRequest</c> (F-RES-13b): materials promised in answer to the MO's support request.</summary>
 public sealed class MaterialPledgeRequest
 {
     [Required(ErrorMessage = "Work area is required.")]
     public Guid? WorkAreaId { get; init; }
+
+    /// <summary>03/12/2026: yêu cầu hỗ trợ (MATERIAL_DONATION) đã phát hành mà TNV đang hưởng ứng.</summary>
+    [Required(ErrorMessage = "Support request is required.")]
+    public Guid? SupportRequestId { get; init; }
 
     [Required(ErrorMessage = "Items are required.")]
     public List<PledgedMaterialRequest>? Items { get; init; }

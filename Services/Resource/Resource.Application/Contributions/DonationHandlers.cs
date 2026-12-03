@@ -50,6 +50,8 @@ public sealed record DonationDto(
     string DonorName,
     Guid SeasonId,
     Guid? WorkAreaId,
+    /// <summary>03/12/2026: yêu cầu hỗ trợ của MO mà cam kết vật tư này ứng với (null với quỹ tiền/dữ liệu cũ).</summary>
+    Guid? SupportRequestId,
     DonationType Type,
     DonationStatus Status,
     MoneyDto? PledgedAmount,
@@ -68,7 +70,8 @@ public sealed record DonationDto(
     {
         var materialOfItem = donation.Items.ToDictionary(item => item.DonationItemId, item => item.MaterialId);
         return new DonationDto(
-            donation.DonationId, donation.DonorId, donor.DonorName, donation.SeasonId, donation.WorkAreaId, donation.Type, donation.Status,
+            donation.DonationId, donation.DonorId, donor.DonorName, donation.SeasonId, donation.WorkAreaId,
+            donation.SupportRequestId, donation.Type, donation.Status,
             donation.PledgedAmount is { } pledged ? MoneyDto.InVnd(pledged) : null,
             donation.Amount is { } amount ? MoneyDto.InVnd(amount) : null,
             donation.DonationDate,

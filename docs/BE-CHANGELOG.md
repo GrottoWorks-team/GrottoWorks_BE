@@ -1,5 +1,48 @@
 # BE Changelog
 
+## 2026-12-03 (rev 40) — Quyên góp vật tư phải dựa trên yêu cầu hỗ trợ đã phát hành của MO
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource (+ TaskExecution endpoint nội bộ)
+- Files:
+  - `TaskExecution.Api/Endpoints/InternalSupportRequestEndpoints.cs` (mới): `GET /internal/support-requests/{requestId:guid}`
+    (`X-Internal-Api-Key`, `AllowAnonymous` + filter), trả snapshot `{id, seasonId, workAreaId, supportType, status,
+    materials[{materialId, requiredQuantity}]}` với enum dạng `UPPER_SNAKE` (`MATERIAL_DONATION`, `PARTIALLY_FULFILLED`).
+  - `TaskExecution.Api/Endpoints/TaskExecutionEndpoints.cs`: đăng ký endpoint nội bộ.
+  - `Resource.Application/Contributions/SupportAppeal.cs` (mới): `SupportAppealSnapshot`,
+    `ISupportAppealLookup`, `SupportAppealLookupUnavailableException`; so khớp type/status không phân biệt hoa-thường
+    và bỏ `_` (đọc được cả `MATERIALDONATION`).
+  - `Resource.Infrastructure/TaskExecution/SupportAppealLookupClient.cs` (mới) + `Resource.Infrastructure/DependencyInjection.cs`:
+    typed `HttpClient` (`TaskExecutionClient:BaseAddress`, `InternalApi:ApiKey`, timeout 10s), forward `X-Correlation-Id`.
+  - `Resource.Application/Contributions/PledgeHandlers.cs`, `Resource.Domain/Contributions/Donation.cs`
+    (`SupportRequestId`, `PledgeMaterial(... supportRequestId ...)`), `Resource.Application/Contributions/DonationHandlers.cs`
+    (`DonationDto.SupportRequestId`), `Resource.Api/Requests/DonationRequests.cs`
+    (`MaterialPledgeRequest.SupportRequestId` `[Required]`), `Resource.Api/Endpoints/DonationEndpoints.cs`.
+  - `Resource.Infrastructure/Data/Configurations/DonationConfigurations.cs`: cột `support_request_id` + index
+    `ix_donation_support_request`; migration `P2-21_DonationSupportRequest`.
+  - `docker-compose.override.yml`: `TaskExecutionClient__BaseAddress=http://taskexecution.api:8080/` cho resource.api.
+  - Tests: `Resource.UnitTests/Contributions/PledgeTests.cs` (7 tình huống mới), `Fakes.cs`, `DonationReceiptTests.cs`,
+    `TaskExecution.UnitTests/Api/BrokerScopeRouteTests.cs`.
+- Change:
+  - **`POST /api/v1/donations/material-pledges` bắt buộc `supportRequestId`**: TNV chỉ cam kết vật tư khi hưởng ứng một
+    yêu cầu hỗ trợ `MATERIAL_DONATION` **đã phát hành** (`PUBLISHED`/`PARTIALLY_FULFILLED`) đúng mùa, đúng khu; vật tư
+    cam kết phải nằm trong danh sách yêu cầu và số lượng ≤ số lượng yêu cầu. Không còn tự do "quyên góp vì thiếu".
+  - Mã lỗi mới: `PLEDGE_APPEAL_REQUIRED` (400/422), `PLEDGE_APPEAL_NOT_FOUND`, `PLEDGE_APPEAL_TYPE_INVALID`,
+    `PLEDGE_APPEAL_NOT_OPEN`, `PLEDGE_APPEAL_SCOPE_MISMATCH`, `PLEDGE_MATERIAL_NOT_IN_APPEAL`,
+    `PLEDGE_QUANTITY_EXCEEDS_APPEAL` (422), `PLEDGE_APPEAL_UNAVAILABLE` (503, fail-closed khi không gọi được TaskExecution).
+    Luật cũ `PLEDGE_MATERIAL_NOT_REQUIRED` vẫn giữ (vật tư phải có trong `material_requirement` đang ACTIVE).
+  - **Quyên góp tiền không đổi** (`POST /donations/monetary-pledges`).
+- Contract impact: **breaking** với client gửi pledge vật tư mà thiếu `supportRequestId`; **additive** cho response
+  (`DonationDto.supportRequestId`) và endpoint nội bộ mới.
+- Migration: **Có** — `P2-21_DonationSupportRequest` (thêm cột nullable + index, không phá dữ liệu cũ).
+- Tests: Resource **300** xanh, TaskExecution **435** xanh. E2E qua gateway: thiếu `supportRequestId` → 422
+  `VALIDATION_FAILED`; appeal không tồn tại `PLEDGE_APPEAL_NOT_FOUND`; appeal loại `MATERIAL` →
+  `PLEDGE_APPEAL_TYPE_INVALID`; appeal chưa phát hành → `PLEDGE_APPEAL_NOT_OPEN`; vật tư ngoài appeal →
+  `PLEDGE_MATERIAL_NOT_IN_APPEAL`; vượt số lượng → `PLEDGE_QUANTITY_EXCEEDS_APPEAL`; hợp lệ → 201 kèm
+  `supportRequestId`.
+- Cần làm thêm: FE web + app TNV phải cho chọn đợt kêu gọi đã phát hành trước khi cam kết; **cho mượn
+  (`POST /loan-offers`) chưa áp luật tương tự** (làm ở rev sau).
+
 ## 2026-12-03 (rev 39) — File service: mẫu 3D dùng chung + stream nội dung file qua gateway
 
 - Branch: `feat/backend-workflow-improvements`

@@ -26,6 +26,8 @@ public sealed class PledgeTests
     private readonly FakeDonationStore _store = new();
     private readonly FakeIdentityUserLookup _identity = new();
     private readonly FakeIntegrationEventPublisher _events = new();
+    private readonly FakeSupportAppealLookup _appeals = new();
+    private readonly Guid _appealId = Guid.NewGuid();
     private readonly WorkAreaScope _area;
     private readonly Material _cable;
     private readonly Material _paint;
@@ -40,6 +42,9 @@ public sealed class PledgeTests
         _requirements.Add(MaterialRequirement.Create(_area.WorkAreaId, _cable.MaterialId, 50, 0, null, DateTimeOffset.UtcNow));
         _inventory.Append(MaterialTransaction.Post(_area.WorkAreaId, _cable.MaterialId, TransactionType.OpeningStock, 20, DateTimeOffset.UtcNow, _officer, null));
         _identity.Users[_volunteerId] = new Resource.Application.Users.IdentityUser(_volunteerId, "Phêrô Minh", "ACTIVE", "VOLUNTEER", Parish);
+        // 03/12/2026: yêu cầu kêu gọi quyên góp đã phát hành của MO cho đúng khu/mùa.
+        _appeals.Appeals[_appealId] = new SupportAppealSnapshot(_appealId, _area.SeasonId, _area.WorkAreaId,
+            "MATERIAL_DONATION", "PUBLISHED", [new SupportAppealMaterial(_cable.MaterialId, 50)]);
     }
 
     private FakeCurrentUser Volunteer(Guid? id = null, Guid? parish = null) => new(id ?? _volunteerId, GrottoWorksRoles.Volunteer, parish ?? Parish);
@@ -51,7 +56,7 @@ public sealed class PledgeTests
     private PledgeMaterialCommandHandler PledgeMaterial(FakeCurrentUser? user = null)
     {
         var current = user ?? Volunteer();
-        return new(new WorkAreaAccess(_scopes, current), _requirements, _catalog, new VolunteerDonorResolver(_donors, _identity, current),
+        return new(new WorkAreaAccess(_scopes, current), _appeals, _requirements, _catalog, new VolunteerDonorResolver(_donors, _identity, current),
             _store, Projector(), _events, current, new FakeUnitOfWork());
     }
 
@@ -71,7 +76,8 @@ public sealed class PledgeTests
         return new(new WorkAreaAccess(_scopes, current), _scopes, new InventoryReader(_inventory, _catalog), _store);
     }
 
-    private PledgeMaterialCommand Cable(decimal quantity) => new(_area.WorkAreaId, [new PledgedMaterialInput(_cable.MaterialId, quantity, null)], "Tuần sau mang tới");
+    private PledgeMaterialCommand Cable(decimal quantity) =>
+        new(_area.WorkAreaId, _appealId, [new PledgedMaterialInput(_cable.MaterialId, quantity, null)], "Tuần sau mang tới");
 
     private static async Task<DomainRuleException> Fails(Func<Task> act) =>
         (await act.Should().ThrowAsync<DomainRuleException>()).Which;
@@ -124,7 +130,7 @@ public sealed class PledgeTests
     [Fact]
     public async Task Pledges_are_for_listed_needs_in_the_own_parish()
     {
-        (await Fails(() => PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId,
+        (await Fails(() => PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId, _appealId,
             [new PledgedMaterialInput(_paint.MaterialId, 1, null)], null)))).Code.Should().Be("PLEDGE_MATERIAL_NOT_REQUIRED");
         (await Fails(() => PledgeMaterial().HandleAsync(Cable(0)))).Code.Should().Be("DONATION_PLEDGED_QUANTITY_INVALID");
         (await Fails(() => PledgeMaterial(Volunteer(parish: Guid.NewGuid())).HandleAsync(Cable(1)))).Code.Should().Be("WORK_AREA_NOT_FOUND");
@@ -189,5 +195,92 @@ public sealed class PledgeTests
         _store.Add(direct);
 
         (await Fails(() => Cancel(Officer()).HandleAsync(new CancelPledgeCommand(direct.DonationId, null, "x")))).Code.Should().Be("DONATION_INVALID_STATE");
+    }
+
+    // ── 03/12/2026: quyên góp phải dựa trên YÊU CẦU HỖ TRỢ VẬT TƯ của MO ───────────────────────
+
+    [Fact]
+    public async Task Material_pledge_requires_a_support_request()
+    {
+        var noAppeal = new PledgeMaterialCommand(_area.WorkAreaId, Guid.Empty,
+            [new PledgedMaterialInput(_cable.MaterialId, 1, null)], null);
+
+        (await Fails(() => PledgeMaterial().HandleAsync(noAppeal))).Code.Should().Be("PLEDGE_APPEAL_REQUIRED");
+        _store.Donations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Pledge_is_rejected_when_the_appeal_is_missing_or_not_a_request_for_donations()
+    {
+        var unknown = new PledgeMaterialCommand(_area.WorkAreaId, Guid.NewGuid(),
+            [new PledgedMaterialInput(_cable.MaterialId, 1, null)], null);
+        (await Fails(() => PledgeMaterial().HandleAsync(unknown))).Code.Should().Be("PLEDGE_APPEAL_NOT_FOUND");
+
+        var staffing = Guid.NewGuid();
+        _appeals.Appeals[staffing] = _appeals.Appeals[_appealId] with { Id = staffing, SupportType = "STAFFING" };
+        (await Fails(() => PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId, staffing,
+            [new PledgedMaterialInput(_cable.MaterialId, 1, null)], null)))).Code.Should().Be("PLEDGE_APPEAL_TYPE_INVALID");
+    }
+
+    [Fact]
+    public async Task Pledge_is_rejected_when_the_appeal_is_closed_or_of_another_area()
+    {
+        var closed = Guid.NewGuid();
+        _appeals.Appeals[closed] = _appeals.Appeals[_appealId] with { Id = closed, Status = "CLOSED" };
+        (await Fails(() => PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId, closed,
+            [new PledgedMaterialInput(_cable.MaterialId, 1, null)], null)))).Code.Should().Be("PLEDGE_APPEAL_NOT_OPEN");
+
+        var otherArea = Guid.NewGuid();
+        _appeals.Appeals[otherArea] = _appeals.Appeals[_appealId] with { Id = otherArea, WorkAreaId = Guid.NewGuid() };
+        (await Fails(() => PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId, otherArea,
+            [new PledgedMaterialInput(_cable.MaterialId, 1, null)], null)))).Code.Should().Be("PLEDGE_APPEAL_SCOPE_MISMATCH");
+    }
+
+    [Fact]
+    public async Task Pledge_only_lists_materials_of_the_appeal_within_its_quantity()
+    {
+        var narrow = Guid.NewGuid();
+        _appeals.Appeals[narrow] = _appeals.Appeals[_appealId] with { Id = narrow, Materials = [new SupportAppealMaterial(_paint.MaterialId, 5)] };
+
+        _requirements.Add(MaterialRequirement.Create(_area.WorkAreaId, _paint.MaterialId, 5, 0, null, DateTimeOffset.UtcNow));
+        (await Fails(() => PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId, narrow,
+            [new PledgedMaterialInput(_cable.MaterialId, 1, null)], null)))).Code.Should().Be("PLEDGE_MATERIAL_NOT_IN_APPEAL");
+        (await Fails(() => PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId, narrow,
+            [new PledgedMaterialInput(_paint.MaterialId, 6, null)], null)))).Code.Should().Be("PLEDGE_QUANTITY_EXCEEDS_APPEAL");
+
+        var ok = await PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId, narrow,
+            [new PledgedMaterialInput(_paint.MaterialId, 5, null)], null));
+        ok.SupportRequestId.Should().Be(narrow);
+        ok.Items.Single().PledgedQuantity.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Pledge_accepts_the_appeal_snapshot_even_when_the_contract_uses_raw_enum_names()
+    {
+        // TaskExecution từng trả `MATERIALDONATION` / `PARTIALLYFULFILLED` (tên enum) — Resource phải đọc được cả hai.
+        var raw = Guid.NewGuid();
+        _appeals.Appeals[raw] = _appeals.Appeals[_appealId] with
+        {
+            Id = raw,
+            SupportType = "MATERIALDONATION",
+            Status = "PARTIALLYFULFILLED",
+        };
+
+        var donation = await PledgeMaterial().HandleAsync(new PledgeMaterialCommand(_area.WorkAreaId, raw,
+            [new PledgedMaterialInput(_cable.MaterialId, 2, null)], null));
+
+        donation.SupportRequestId.Should().Be(raw);
+    }
+
+    [Fact]
+    public async Task Pledge_fails_closed_when_the_appeal_cannot_be_verified()
+    {
+        _appeals.Unavailable = true;
+
+        var error = await Assert.ThrowsAsync<BuildingBlocks.Web.Exceptions.DomainException>(
+            () => PledgeMaterial().HandleAsync(Cable(1)));
+
+        error.Code.Should().Be("PLEDGE_APPEAL_UNAVAILABLE");
+        error.StatusCode.Should().Be(503);
     }
 }

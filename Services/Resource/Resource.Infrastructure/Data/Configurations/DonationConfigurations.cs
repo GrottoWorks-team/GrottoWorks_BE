@@ -26,6 +26,9 @@ public sealed class DonationConfiguration : IEntityTypeConfiguration<Donation>
         // season_id, work_area_id and user ids reference other services: no FK (spec 2.1).
         builder.Property(donation => donation.SeasonId).HasColumnName("season_id").IsRequired();
         builder.Property(donation => donation.WorkAreaId).HasColumnName("work_area_id");
+        // 03/12/2026: yêu cầu hỗ trợ (TaskExecution) mà cam kết vật tư này ứng với.
+        builder.Property(donation => donation.SupportRequestId).HasColumnName("support_request_id");
+        builder.HasIndex(donation => donation.SupportRequestId, "ix_donation_support_request");
         builder.Property(donation => donation.Type).HasColumnName("donation_type").HasConversion(EnumText.Converter<DonationType>()).HasMaxLength(30).IsRequired();
         builder.Property(donation => donation.Status).HasColumnName("donation_status").HasConversion(EnumText.Converter<DonationStatus>()).HasMaxLength(30).IsRequired();
         builder.Property(donation => donation.PledgedAmount).HasColumnName("pledged_amount").HasPrecision(14, 2);

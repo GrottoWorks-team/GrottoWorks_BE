@@ -104,6 +104,12 @@ public sealed class Donation
 
     public string? CancelReason { get; private set; }
 
+    /// <summary>
+    /// 03/12/2026: yêu cầu hỗ trợ (của MO) mà cam kết này ứng với — bắt buộc với MATERIAL pledge để không ai tự
+    /// phát quyên góp ngoài yêu cầu. NULL với dữ liệu cũ và với các quỹ tiền (tiền không đổi luật).
+    /// </summary>
+    public Guid? SupportRequestId { get; private set; }
+
     public string? Note { get; private set; }
 
     /// <summary>Optimistic concurrency token mapped to PostgreSQL <c>xmin</c>.</summary>
@@ -206,11 +212,19 @@ public sealed class Donation
         Guid donorId,
         Guid seasonId,
         Guid workAreaId,
+        Guid supportRequestId,
         IReadOnlyCollection<PledgedMaterialInput> items,
         string? note,
         Guid volunteerUserId,
         DateTimeOffset now)
     {
+        if (supportRequestId == Guid.Empty)
+        {
+            throw DomainRuleException.Validation(
+                "PLEDGE_APPEAL_REQUIRED",
+                "A material pledge must reference the published support request it answers.");
+        }
+
         if (items.Count == 0)
         {
             throw DomainRuleException.Validation("DONATION_ITEMS_REQUIRED", "A MATERIAL pledge needs at least one item (BR-37).");
@@ -227,6 +241,7 @@ public sealed class Donation
         }
 
         var donation = Pledged(donorId, seasonId, workAreaId, DonationType.Material, note, volunteerUserId, now);
+        donation.SupportRequestId = supportRequestId;
         foreach (var input in items)
         {
             donation._items.Add(DonationItem.Pledged(donation.DonationId, input.MaterialId, input.PledgedQuantity, input.Note));

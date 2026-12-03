@@ -947,3 +947,22 @@ public sealed class FakeParishStockLock : Resource.Application.Inventory.IParish
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }
+
+/// <summary>03/12/2026: TaskExecution chưa gọi được trong unit test → fake snapshot yêu cầu hỗ trợ.</summary>
+public sealed class FakeSupportAppealLookup : Resource.Application.Contributions.ISupportAppealLookup
+{
+    public Dictionary<Guid, Resource.Application.Contributions.SupportAppealSnapshot> Appeals { get; } = [];
+
+    /// <summary>true = service không gọi được → handler phải fail-closed (503).</summary>
+    public bool Unavailable { get; set; }
+
+    public Task<Resource.Application.Contributions.SupportAppealSnapshot?> FindAsync(Guid supportRequestId, CancellationToken cancellationToken = default)
+    {
+        if (Unavailable)
+        {
+            throw new Resource.Application.Contributions.SupportAppealLookupUnavailableException("Simulated outage.");
+        }
+
+        return Task.FromResult(Appeals.TryGetValue(supportRequestId, out var snapshot) ? snapshot : null);
+    }
+}

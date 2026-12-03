@@ -27,7 +27,7 @@ public sealed class FinanceStatementTests
     public FinanceStatementTests()
     {
         _area = _scopes.Seed(Parish, Season);
-        _scopes.AddSeason(SeasonScope.Create(Season, SeasonStatus.Completed, 1, DateTimeOffset.UtcNow));
+        _scopes.AddSeason(SeasonScope.Create(Season, SeasonStatus.Completed, 1, DateTimeOffset.UtcNow, 5_000_000m));
         var money = DonationView.Create(Guid.NewGuid(), Guid.NewGuid(), null, Season, Parish, null, "MONEY");
         money.Receive(null, 1_000_000m, 0, 0, DateTimeOffset.UtcNow);
         _readModels.Add(money);
@@ -74,7 +74,8 @@ public sealed class FinanceStatementTests
         preview.SelfPurchaseCost.Should().Be(150_000m);
         preview.ParishPurchaseCost.Should().Be(250_000m);
         preview.NetAmount.Should().Be(300_000m);
-        preview.Lines.Should().HaveCount(7);
+        preview.Lines.Should().HaveCount(8);
+        preview.Lines.Should().Contain(line => line.Key == "estimatedBudget" && line.Amount == 5_000_000m);
         preview.FundBalance.Should().Be(0m);
     }
 

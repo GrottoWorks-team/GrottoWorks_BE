@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-03 (rev 49) — Quyết toán có dòng ngân sách dự kiến của mùa
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: ParishCoordination, Reporting
+- Files:
+  - `ParishCoordination.Contracts/Events/PlanningEvents.cs`: `SeasonScopeSnapshot` + `decimal? EstimatedBudget = null`
+    (tham số cuối, optional → không phá caller cũ); `PlanningSnapshotMapper.Season` map `season.EstimatedBudget`.
+  - `Reporting.Domain/Scope/SeasonScope.cs`: cột `EstimatedBudget`, `Create/Apply` nhận budget (null thì giữ giá trị cũ —
+    task snapshot không mang budget).
+  - `Reporting.Application/Scope/ScopeHandlers.cs` + `ScopeReplication.cs`: truyền budget từ snapshot planning.
+  - `Reporting.Application/Finance/FinanceStatementHandlers.cs`: thêm dòng đầu `estimatedBudget` (Ngân sách dự kiến của mùa)
+    vào `FinanceFiguresBuilder` → được đóng băng cùng `LinesJson` khi công bố.
+  - `SeasonScopeConfiguration.cs` + migration `AddSeasonScopeEstimatedBudget` (numeric(14,2) nullable).
+  - Tests: `Reporting.UnitTests/FinanceStatementTests.cs` (8 dòng + assert `estimatedBudget = 5.000.000`).
+- Change: bản quyết toán thu/chi hiển thị thêm **ngân sách dự kiến** của mùa (lấy từ ParishCoordination qua snapshot).
+  Ngân sách đi vào `Lines` nên bản đã công bố vẫn giữ số tại thời điểm chốt.
+- Contract impact: **additive** (1 field optional trong snapshot + 1 dòng trong lines).
+- Migration: **Có** — `AddSeasonScopeEstimatedBudget`.
+- Tests: Reporting **99**, Readiness 57, Resource 303 xanh; TaskExecution 435/437 (2 test route DI fail sẵn).
+- Cần làm thêm: bản ghi `season_scope` cũ chỉ có budget khi mùa/khu vực phát sinh snapshot mới; FE đã thêm dòng
+  “Ngân sách dự kiến” đầu thẻ quyết toán.
+
+---
 ## 2026-12-03 (rev 48) — `TaskDto.createdByUserId` để FE chỉ cho leader của việc nộp báo cáo vật tư
 
 - Branch: `feat/backend-workflow-improvements`

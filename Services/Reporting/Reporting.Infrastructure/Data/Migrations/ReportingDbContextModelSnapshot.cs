@@ -1115,6 +1115,11 @@ namespace Reporting.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("season_id");
 
+                    b.Property<decimal?>("EstimatedBudget")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("estimated_budget");
+
                     b.Property<long>("SourceVersion")
                         .HasColumnType("bigint")
                         .HasColumnName("source_version");

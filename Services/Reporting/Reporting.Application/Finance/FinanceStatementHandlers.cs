@@ -63,6 +63,9 @@ public sealed class FinanceFiguresBuilder(
 
         var lines = new List<FinanceStatementLineDto>
         {
+            // 03/12/2026: ngân sách dự kiến của mùa đứng đầu bảng quyết toán.
+            new("estimatedBudget", (await scopes.GetSeasonAsync(seasonId, cancellationToken))?.EstimatedBudget ?? 0m,
+                "Ngân sách dự kiến của mùa"),
             new("moneyDonations", moneyIn, "Tiền quyên góp đã thực nhận"),
             new("purchaseRequests", purchaseCost, "Chi theo đơn mua đã duyệt"),
             new("selfPurchases", selfPurchaseCost, "Vật tư tự mua có hoá đơn"),

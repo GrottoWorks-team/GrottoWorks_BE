@@ -205,6 +205,22 @@ public sealed class ChecklistHandlerTests
     }
 
     [Fact]
+    public async Task Leader_creates_the_corrective_task_through_the_readiness_handler()
+    {
+        var (_, check) = await CreateAsync();
+        await Inspection(ParishUser()).RecordResultAsync(
+            new ItemResultCommand(check.Id, check.Items[0].Id, null, InspectionResult.Failed, null, []));
+
+        var definition = new CorrectiveTaskDefinition(Guid.NewGuid(), "Sửa lan can", null, null, "MEDIUM", 120, 1, null,
+            DateTimeOffset.UtcNow.AddDays(3));
+        var linked = await Inspection(LeaderUser()).LinkCorrectiveTaskAsync(
+            new LinkCorrectiveTaskCommand(check.Id, check.Items[0].Id, null, null, definition));
+
+        linked.Status.Should().Be(ItemStatus.CorrectiveAction);
+        linked.CorrectiveTaskId.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task Completed_corrective_task_moves_the_item_to_recheck()
     {
         var (scope, check) = await CreateAsync();

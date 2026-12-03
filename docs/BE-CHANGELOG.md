@@ -9,14 +9,16 @@
     thêm `Leader` vào policy (trước chỉ `Parish`/`Admin`).
   - `Readiness.Application/Checklists/ChecklistHandlers.cs`: `LinkCorrectiveTaskAsync` chọn loader theo vai —
     `Leader` đi `ChecklistLoader.ForLeaderAsync` (đúng trưởng khu, mùa còn ghi được), còn lại giữ `ForParishAsync`.
-  - `tests/Readiness.UnitTests/ChecklistHandlerTests.cs`: +1 test `Leader_of_the_area_can_link_the_corrective_task`
-    (leader đúng khu gắn được; leader khu khác nhận `WORK_AREA_SCOPE_DENIED`).
+  - `tests/Readiness.UnitTests/ChecklistHandlerTests.cs`: +2 test — `Leader_of_the_area_can_link_the_corrective_task`
+    (leader đúng khu gắn task có sẵn; leader khu khác nhận `WORK_AREA_SCOPE_DENIED`) và
+    `Leader_creates_the_corrective_task_through_the_readiness_handler` (tạo qua `create` của endpoint,
+    không dùng `POST /work-areas/{id}/tasks` nữa vì TaskExecution chỉ nhận `WORK`/`DISMANTLE`).
 - Change: mục checklist `FAILED` do ban hành giáo ghi nhận, nhưng **việc khắc phục thuộc trưởng khu** — leader tạo
   task `CORRECTIVE` của khu mình rồi gắn vào mục (hoặc gắn task khắc phục đang mở sẵn có). Ban hành giáo vẫn giữ
   quyền gắn (tương thích dữ liệu cũ); không đổi request/response.
 - Contract impact: **additive** (mở rộng quyền, không đổi schema).
 - Migration: **Không**.
-- Tests: Readiness **56** xanh; FE **305** xanh (`tsc -b` sạch).
+- Tests: Readiness **57** xanh; FE **305** xanh (`tsc -b` sạch).
 - Cần làm thêm: thông báo `readiness.item.failed` cho trưởng khu (hiện chỉ phát event); nút "Khắc phục" ở UI
   leader đã nối, cần kiểm E2E trên mùa đang mở khi demo.
 

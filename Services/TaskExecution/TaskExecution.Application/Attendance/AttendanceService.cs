@@ -17,10 +17,10 @@ using TaskState = TaskExecution.Domain.Tasks.TaskStatus;
 
 namespace TaskExecution.Application.Attendance;
 
-public sealed record AttendanceRequestDto(Guid Id, Guid AssignmentId, string Type, DateTimeOffset RequestedAt,
+public sealed record AttendanceRequestDto(Guid Id, Guid AssignmentId, Guid VolunteerId, string Type, DateTimeOffset RequestedAt,
     AttendanceRequestStatus Status, string? Note, Guid? AttendanceId, Guid? ReviewedBy, string? ReviewNote, DateTimeOffset? ReviewedAt, int Version)
 {
-    public static AttendanceRequestDto From(AttendanceRequest row) => new(row.Id,row.AssignmentId,row.Type,row.RequestedAt,
+    public static AttendanceRequestDto From(AttendanceRequest row) => new(row.Id,row.AssignmentId,row.VolunteerId,row.Type,row.RequestedAt,
         row.Status,row.Note,row.AttendanceId,row.ReviewedBy,row.ReviewNote,row.ReviewedAt,row.Version);
 }
 

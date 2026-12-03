@@ -9,11 +9,12 @@ namespace Resource.Api.Endpoints;
 
 /// <summary>
 /// F-RES-23 returns of unused stock from a work area to the parish warehouse (the reverse of a distribution). The
-/// material officer (or the parish) sends it, the parish confirms receipt; only the usable part enters the warehouse.
+/// material officer sends it (03/12/2026: only MO creates/cancels), the parish confirms receipt; only the usable part
+/// enters the warehouse.
 /// </summary>
 public static class ParishReturnEndpoints
 {
-    private static readonly string[] Writers = [GrottoWorksRoles.Parish, GrottoWorksRoles.MaterialOfficer];
+    private static readonly string[] Writers = [GrottoWorksRoles.MaterialOfficer];
     private static readonly string[] Readers =
         [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Admin];
 

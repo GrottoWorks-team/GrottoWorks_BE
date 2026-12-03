@@ -1,5 +1,23 @@
 # BE Changelog
 
+## 2026-12-03 (rev 51) — Phiếu trả vật tư do MO lập; DTO đơn vào ca có `volunteerId`
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: Resource, TaskExecution
+- Files:
+  - `Resource.Api/Endpoints/ParishReturnEndpoints.cs`: `Writers` chỉ còn `MATERIAL_OFFICER` (tạo/huỷ phiếu trả);
+    ban hành giáo vẫn `confirm-receipt` (PARISH). Trước đây PARISH cũng tạo được nên UI parish hiện nút “Lập phiếu trả”.
+  - `TaskExecution.Application/Attendance/AttendanceService.cs`: `AttendanceRequestDto` thêm `VolunteerId` (additive) —
+    màn Giờ đóng góp của trưởng khu hết hiện “Không rõ tình nguyện viên”.
+- Change: nghiệp vụ trả vật tư dư: **MO lập phiếu**, **ban hành giáo xác nhận nhận hàng**. Đơn vào ca trả kèm người
+  nộp để FE hiển thị tên.
+- Contract impact: **breaking nhẹ** với PARISH gọi `POST /parish-returns` hoặc `cancel` (nay 403); DTO additive.
+- Migration: **Không**.
+- Tests: Resource **303**, TaskExecution **437/439** (2 test route DI fail sẵn, không liên quan).
+- Cần làm thêm: FE parish đã ẩn nút lập/huỷ phiếu trả; báo cáo vật tư nay do **trưởng nhóm nhiệm vụ** nộp (FE xác định
+  qua `teamLeaderAssignmentId`), BE vẫn cho người tạo việc nộp dự phòng vì `task_projection` chưa có team leader.
+
+---
 ## 2026-12-03 (rev 50) — Xác nhận tay “đã nhận đủ quà” cho yêu cầu hỗ trợ quyên góp
 
 - Branch: `feat/backend-workflow-improvements`

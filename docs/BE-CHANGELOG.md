@@ -1,5 +1,24 @@
 # BE Changelog
 
+## 2026-12-04 (rev 55) — Bổ sung 5 route YARP còn thiếu cho luồng vật tư hỗ trợ chéo khu
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ApiGateway (YarpApiGateway)
+- Files:
+  - `ApiGateway/YarpApiGateway/appsettings.json`: thêm `task-support-request-fulfill-route`,
+    `task-support-material-source-approve-route`, `task-support-material-pending-source-route`,
+    `task-support-material-reconcile-route` (cluster `task`) và `resource-support-material-transfer-route`
+    (cluster `resource`).
+  - `tests/TaskExecution.UnitTests/Api/TaskGatewayRouteTests.cs`: 2 test mới (Theory 4 route task + 1 test route Resource).
+- Change: các endpoint đã có trong TaskExecution/Resource từ rev 33/50 (`approve-source`, `pending-source`,
+  `reconcile`, `fulfill`, `support-transfer`) nhưng **chưa được YARP route** → gọi qua gateway 6102 trả 404, FE
+  chết ở bước "leader khu nguồn duyệt" và "MO khu đích lấy phiếu chuyển để nhận hàng". Nay đã route đủ.
+- Contract: không đổi (chỉ mở đường dẫn tới endpoint đã tồn tại).
+- Migration: không.
+- Tests: `TaskGatewayRouteTests` 13/13 xanh (11 cũ + 2 mới).
+- Cần làm thêm: **rebuild image gateway** (`up -d --build yarpapigateway` — `docker restart` không nạp lại config);
+  khi deploy Railway/nơi khác cũng phải build lại image tương ứng.
+
 ## 2026-12-03 (rev 54) — Chặn phân công trực tiếp TNV ngoài cộng đoàn khi không có yêu cầu hỗ trợ
 
 - Branch: `feat/backend-workflow-improvements`

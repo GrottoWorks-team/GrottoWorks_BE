@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-06 (rev 59) — Yêu cầu bổ sung không gắn tiền: bỏ dòng chi theo lần mua khỏi quyết toán
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Reporting
+- Files: `Application/Finance/FinanceStatementHandlers.cs`, `tests/Reporting.UnitTests/FinanceStatementTests.cs`
+- Change: theo chốt nghiệp vụ 06/12/2026 — **"yêu cầu bổ sung vật tư" là yêu cầu, không phát sinh tiền**; tiền chi
+  của mùa chỉ đến từ phiếu **Ban phụ trách mua** (`parish_purchase_receipt`) và **vật tư tự mua có hoá đơn**
+  (`self_purchase_receipt`, chỉ tính phiếu `APPROVED`).
+  - `FinanceFiguresBuilder`: không còn cộng `rm_purchase_request.actual_cost`; `PurchaseCost` giữ trong DTO/DB
+    nhưng luôn = 0 (tương thích bản quyết toán đã chốt và export cũ).
+  - Bỏ dòng `purchaseRequests` khỏi `FinanceStatementLineDto[]` ⇒ quyết toán còn 7 dòng
+    (`allocatedBudget`, `moneyDonations`, `selfPurchases`, `parishPurchases`, `fundIncome`, `fundExpense`,
+    `fundBalance`); `NetAmount = MoneyIn − SelfPurchase − ParishPurchase`.
+- Contract: **breaking nhẹ** — client đọc `lines` sẽ không thấy key `purchaseRequests` nữa; field `purchaseCost`
+  vẫn tồn tại (luôn 0) nên không vỡ type. Bản quyết toán **đã công bố** vẫn đọc theo `linesJson` đã lưu.
+- Migration: không.
+- Tests: Reporting **100** (cập nhật: `PurchaseCost = 0`, `Lines = 7`, `NetAmount` 5,6tr / 6tr mẫu).
+- Phụ thuộc dữ liệu: seed demo bỏ `purchase`/`purchase_item` (file `23-purchase*.json` đã xoá, bỏ khỏi
+  `CLONE_TABLES`) để dữ liệu mẫu khớp luồng; ERP thật không ghi nhận lần mua nữa thì `purchase` để trống.
+- Cần làm thêm: rebuild image `reporting.api` (đã build lại trên máy dev ngày 06/12/2026). Nếu muốn bỏ luôn nút
+  "Ghi nhận lần mua" trên FE thì cần một đợt FE riêng (endpoint `POST /api/v1/purchase-requests/{id}/purchases`
+  vẫn còn).
+
 ## 2026-12-06 (rev 58) — Nhãn dòng chi mua trong quyết toán dùng đúng thuật ngữ "yêu cầu bổ sung"
 
 - Branch: `feat/backend-workflow-improvements`

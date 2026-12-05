@@ -56,9 +56,10 @@ public sealed class FinanceFiguresBuilder(
         var donationMoney = donations.Where(donation => donation.DonationType == "MONEY").Sum(donation => donation.ReceivedAmount);
         var moneyIn = allocatedBudget + donationMoney;
 
-        var purchases = await readModels.ListPurchaseRequestsAsync(
-            areas.Select(area => area.WorkAreaId).ToList(), cancellationToken);
-        var purchaseCost = purchases.Sum(request => request.ActualCost);
+        // 06/12/2026: "yêu cầu bổ sung vật tư" là YÊU CẦU, không gắn tiền — tiền chỉ phát sinh khi Ban phụ trách
+        // mua (parish_purchase_receipt) hoặc khi có người tự mua rồi xin hoàn (self_purchase_receipt). Vì vậy
+        // không còn dòng chi theo lần mua gắn yêu cầu; `PurchaseCost` giữ lại = 0 cho tương thích DTO/bản đã chốt.
+        const decimal purchaseCost = 0m;
 
         var totals = await resourceTotals.GetAsync(parishId, seasonId, cancellationToken);
         var selfPurchaseCost = totals.Available ? totals.SelfPurchaseTotal : 0m;
@@ -72,9 +73,6 @@ public sealed class FinanceFiguresBuilder(
             // 05/12/2026: tiền được cấp cho mùa đứng đầu bảng quyết toán và đã nằm trong tổng tiền vào ở trên.
             new("allocatedBudget", allocatedBudget, "Tiền được cấp cho mùa"),
             new("moneyDonations", donationMoney, "Tiền quyên góp đã thực nhận"),
-            // 06/12/2026: thuật ngữ nghiệp vụ hiện tại là "yêu cầu bổ sung vật tư" (không còn "đề nghị mua");
-            // đây là tiền thật của các lần mua đã ghi nhận cho yêu cầu đã duyệt.
-            new("purchaseRequests", purchaseCost, "Chi mua theo yêu cầu bổ sung"),
             new("selfPurchases", selfPurchaseCost, "Vật tư tự mua có hoá đơn"),
             new("parishPurchases", parishPurchaseCost, "Ban phụ trách mua trực tiếp cho kho tổng"),
             new("fundIncome", fundIncome, "Sổ quỹ: tiền thực thu"),

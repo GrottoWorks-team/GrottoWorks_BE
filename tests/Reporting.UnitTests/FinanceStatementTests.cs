@@ -70,11 +70,13 @@ public sealed class FinanceStatementTests
         preview.Id.Should().BeNull();
         preview.Status.Should().Be("DRAFT");
         preview.MoneyIn.Should().Be(6_000_000m);
-        preview.PurchaseCost.Should().Be(300_000m);
+        // 06/12/2026: yêu cầu bổ sung không gắn tiền nên không còn chi phí theo lần mua.
+        preview.PurchaseCost.Should().Be(0m);
         preview.SelfPurchaseCost.Should().Be(150_000m);
         preview.ParishPurchaseCost.Should().Be(250_000m);
-        preview.NetAmount.Should().Be(5_300_000m);
-        preview.Lines.Should().HaveCount(8);
+        preview.NetAmount.Should().Be(5_600_000m);
+        preview.Lines.Should().HaveCount(7);
+        preview.Lines.Should().NotContain(line => line.Key == "purchaseRequests");
         preview.Lines.Should().Contain(line => line.Key == "allocatedBudget" && line.Amount == 5_000_000m);
         preview.FundBalance.Should().Be(0m);
     }
@@ -86,7 +88,7 @@ public sealed class FinanceStatementTests
 
         published.Status.Should().Be("PUBLISHED");
         published.PublishedAt.Should().NotBeNull();
-        published.NetAmount.Should().Be(5_300_000m);
+        published.NetAmount.Should().Be(5_600_000m);
 
         var publicView = await For(GrottoWorksRoles.MaterialOfficer).Public.HandleAsync(Season);
         publicView.Id.Should().Be(published.Id);
@@ -132,8 +134,8 @@ public sealed class FinanceStatementTests
         request.Delivered(100_000m, "COMPLETED", DateTimeOffset.UtcNow);
 
         var refreshed = await For().Save.HandleAsync(new SaveFinanceDraftCommand(Season, null));
-        refreshed.PurchaseCost.Should().Be(400_000m);
-        refreshed.NetAmount.Should().Be(5_200_000m);
+        refreshed.PurchaseCost.Should().Be(0m);
+        refreshed.NetAmount.Should().Be(5_600_000m);
     }
 
     [Fact]

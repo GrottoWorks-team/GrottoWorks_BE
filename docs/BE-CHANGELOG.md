@@ -1,5 +1,22 @@
 # BE Changelog
 
+## 2026-12-06 (rev 58) — Nhãn dòng chi mua trong quyết toán dùng đúng thuật ngữ "yêu cầu bổ sung"
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Reporting
+- Files: `Application/Finance/FinanceStatementHandlers.cs`
+- Change: chỉ đổi **nhãn dòng** của `FinanceFiguresBuilder` cho khớp thuật ngữ nghiệp vụ hiện tại (không đổi số
+  liệu, không đổi công thức):
+  - `purchaseRequests`: "Chi theo đơn mua đã duyệt" → **"Chi mua theo yêu cầu bổ sung"** (đây là tiền thật của
+    các lần mua đã ghi nhận cho yêu cầu bổ sung đã duyệt; entity `purchase_request` đã được gọi là "yêu cầu bổ
+    sung vật tư" từ 02/12/2026, TNV không còn "đi mua").
+  - `parishPurchases`: "Ban phụ trách mua cho kho tổng" → **"Ban phụ trách mua trực tiếp cho kho tổng"** (nhấn
+    mạnh đây là lần mua **không** gắn yêu cầu bổ sung/khu vực).
+- Contract: không đổi (chỉ giá trị `note` của line DTO; `key`/`amount` giữ nguyên).
+- Migration: không.
+- Tests: Reporting 100 — xanh (không test nào assert chuỗi `note`).
+- Cần làm thêm: rebuild image `reporting.api` (đã build lại trên máy dev ngày 06/12/2026).
+
 ## 2026-12-05 (rev 57) — Khoá mùa COMPLETED cho kho tổng/quyên góp + bút toán sổ quỹ parish purchase
 
 - Branch: `feat/backend-workflow-improvements`

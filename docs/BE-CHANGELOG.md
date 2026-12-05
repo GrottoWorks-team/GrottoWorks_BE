@@ -20,7 +20,8 @@
     (tạo/sửa) và `PublishSupportRequest` qua `TaskScopeAccess.EnsureSeasonOpen` (409 `SEASON_CLOSED`).
 - Contract: additive (event mới), thêm mã 409 `SEASON_CLOSED` ở các đường ghi kho tổng/cam kết.
 - Migration: không.
-- Tests: Resource 304, TaskExecution 448, Reporting 99 xanh; FE 308 + tsc.
+- Tests: Resource 305 (+1: phiếu mua mùa COMPLETED → `SEASON_CLOSED`), TaskExecution 448, Reporting 100 (+1:
+  `parish.purchase.recorded` → một bút toán Chi/Mua, redelivery không trùng), ParishCoordination 374; FE 308 + tsc.
 - Cần làm thêm: rebuild image resource/reporting/task + gateway nếu deploy.
 
 ## 2026-12-05 (rev 56) — Trưởng nhóm nộp báo cáo vật tư, thiếu hụt cuối mùa, khoá mùa COMPLETED, tiền được cấp

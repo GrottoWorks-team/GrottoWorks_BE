@@ -32,6 +32,8 @@ public sealed class CreateTaskCommandHandler(
             command.WorkAreaId,
             cancellationToken);
 
+        TaskScopeAccess.EnsureSeasonOpen(season);
+
         if (command.Type is not (TaskType.Work or TaskType.Dismantle))
         {
             throw DomainRuleException.Validation(

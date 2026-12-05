@@ -35,6 +35,7 @@ public sealed class SpecialTaskService(ITaskRepository tasks,ISpecialTaskStore s
                 var area=await scopes.GetWorkAreaAsync(command.WorkAreaId,ct) ?? throw DomainRuleException.NotFound("WORK_AREA_NOT_FOUND","The work area projection is missing.");
                 var season=await scopes.GetSeasonAsync(area.SeasonId,ct) ?? throw DomainRuleException.NotFound("SEASON_NOT_FOUND","The season projection is missing.");
                 if(season.IsReadOnly) throw new DomainRuleException("SEASON_READ_ONLY","Archived seasons are read-only.");
+                TaskScopeAccess.EnsureSeasonOpen(season);
                 if(command.RequestedByUserId!=area.LeaderUserId) throw DomainRuleException.Forbidden("WORK_AREA_ACCESS_DENIED","The requesting user must be the assigned leader.");
                 await users.EnsureActiveAsync(command.RequestedByUserId,area.ParishId,GrottoWorksRoles.Leader,ct);
                 TaskScheduleRules.EnsureFitsScope(command.StartAt,command.Deadline,area,season);

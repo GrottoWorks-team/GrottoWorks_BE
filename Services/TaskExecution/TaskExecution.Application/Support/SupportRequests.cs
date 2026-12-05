@@ -85,9 +85,10 @@ public sealed partial class SupportRequestService(ISupportRequestRepository repo
         if (effectiveType==SupportType.Mixed)
             throw DomainRuleException.Validation("SUPPORT_TYPE_RETIRED",
                 "The combined staffing-and-material request is retired; create a manpower request or a material request instead.");
-        var (area,_)=effectiveType==SupportType.Staffing
+        var (area, season)=effectiveType==SupportType.Staffing
             ? await scopes.GetWorkAreaForLeaderWriteAsync(request.WorkAreaId,ct)
             : await scopes.GetWorkAreaForMaterialOfficerWriteAsync(request.WorkAreaId,ct);
+        TaskScopeAccess.EnsureSeasonOpen(season);
         await users.EnsureCallerAsync(area.ParishId,ct);
         request.Update(command.SupportType,command.ChangeDescription,command.Description,command.ChangeDeadline,command.Deadline,
             command.ChangePositions,command.Positions,command.ChangeMaterials,command.Materials,command.ExpectedVersion,DateTimeOffset.UtcNow);
@@ -111,9 +112,10 @@ public sealed partial class SupportRequestService(ISupportRequestRepository repo
         if (command.SupportType==SupportType.Mixed)
             throw DomainRuleException.Validation("SUPPORT_TYPE_RETIRED",
                 "The combined staffing-and-material request is retired; create a manpower request or a material request instead.");
-        var (area,_)=command.SupportType==SupportType.Staffing
+        var (area, season)=command.SupportType==SupportType.Staffing
             ? await scopes.GetWorkAreaForLeaderWriteAsync(command.WorkAreaId,ct)
             : await scopes.GetWorkAreaForMaterialOfficerWriteAsync(command.WorkAreaId,ct);
+        TaskScopeAccess.EnsureSeasonOpen(season);
         await users.EnsureCallerAsync(area.ParishId,ct);
         if (area.SeasonId!=command.SeasonId)
             throw DomainRuleException.Validation("SUPPORT_SEASON_MISMATCH","The work area belongs to another season.");

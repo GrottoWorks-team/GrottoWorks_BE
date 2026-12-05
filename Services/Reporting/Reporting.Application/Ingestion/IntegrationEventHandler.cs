@@ -138,7 +138,18 @@ public sealed class IntegrationEventHandler(IInboxStore inbox, ContributionRecor
     /// </summary>
     private async Task<bool> RecordFundAsync(IncomingEvent incoming, CancellationToken cancellationToken)
     {
-        if (incoming.EventType != SelfPurchaseApproved.EventType || fundLedger is null)
+        if (fundLedger is null)
+        {
+            return false;
+        }
+
+        // 05/12/2026: parish đã chi tiền mua vật tư cho kho tổng — chi phí đã xác thực, ghi vào sổ quỹ.
+        if (incoming.EventType == ParishPurchaseRecorded.EventType)
+        {
+            return RecordParishPurchase(incoming);
+        }
+
+        if (incoming.EventType != SelfPurchaseApproved.EventType)
         {
             return false;
         }
@@ -177,6 +188,59 @@ public sealed class IntegrationEventHandler(IInboxStore inbox, ContributionRecor
                     ? $"Hoàn tiền vật tư nhiệm vụ ({approved.Currency})"
                     : approved.Description,
                 approved.ApprovedByUserId,
+                now,
+                today);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw DomainRuleException.Validation("FUND_TRANSACTION_INVALID", exception.Message);
+        }
+
+        fundLedger.Add(transaction);
+        return true;
+    }
+
+    /// <summary>
+    /// 05/12/2026: <c>parish.purchase.recorded</c> — ban phụ trách mua vật tư cho kho tổng bằng tiền của giáo xứ; mỗi
+    /// phiếu đúng một bút toán <c>EXPENSE</c>/<c>PURCHASE</c> (inbox chống ghi trùng khi redelivery).
+    /// </summary>
+    private bool RecordParishPurchase(IncomingEvent incoming)
+    {
+        if (fundLedger is null)
+        {
+            return false;
+        }
+
+        var purchase = Read<ParishPurchaseRecorded>(incoming);
+        if (purchase.ParishId == Guid.Empty || purchase.SeasonId == Guid.Empty || purchase.TotalCost <= 0 ||
+            purchase.RecordedByUserId == Guid.Empty)
+        {
+            throw DomainRuleException.Validation(
+                "EVENT_PAYLOAD_INVALID",
+                "parish.purchase.recorded needs parishId, seasonId, a positive total and the recording user.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var today = ParishClock.Today(now);
+        var occurredOn = purchase.PurchaseDate > today ? today : purchase.PurchaseDate;
+
+        FundTransaction transaction;
+        try
+        {
+            transaction = FundTransaction.Create(
+                purchase.ParishId,
+                purchase.SeasonId,
+                FundTransactionKind.Expense,
+                FundTransactionCategory.Purchase,
+                purchase.TotalCost,
+                occurredOn,
+                purchase.RecordedByUserId,
+                purchase.BuyerName,
+                string.IsNullOrWhiteSpace(purchase.VoucherReference) ? null : purchase.VoucherReference,
+                string.IsNullOrWhiteSpace(purchase.Description)
+                    ? $"Parish mua vật tư ({purchase.Currency})"
+                    : purchase.Description,
+                purchase.RecordedByUserId,
                 now,
                 today);
         }

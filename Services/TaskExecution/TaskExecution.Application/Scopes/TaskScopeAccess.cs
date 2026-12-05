@@ -6,6 +6,19 @@ namespace TaskExecution.Application.Scopes;
 
 public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser currentUser)
 {
+    /// <summary>
+    /// 05/12/2026: a COMPLETED season is closed for planning (no new/edited task or support request). Administrative
+    /// closeout actions (reviews, attendance corrections, fulfilling/closing a support request) stay available.
+    /// </summary>
+    public static void EnsureSeasonOpen(SeasonScope season)
+    {
+        if (season.Status == SeasonScopeStatus.Completed)
+        {
+            throw new DomainRuleException("SEASON_CLOSED", "The season is completed; its planning data is read-only.",
+                DomainErrorKind.Conflict);
+        }
+    }
+
     public async Task<WorkAreaScope> GetWorkAreaForReadAsync(
         Guid workAreaId,
         CancellationToken cancellationToken = default)
@@ -47,12 +60,6 @@ public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser c
             throw new DomainRuleException("SEASON_READ_ONLY", "The archived season is read-only.");
         }
 
-        if (season.IsClosed)
-        {
-            throw new DomainRuleException("SEASON_CLOSED", "The season is completed; its tasks are read-only.",
-                DomainErrorKind.Conflict);
-        }
-
         return (workArea, season);
     }
 
@@ -76,12 +83,6 @@ public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser c
         if (season.IsReadOnly)
         {
             throw new DomainRuleException("SEASON_READ_ONLY", "The archived season is read-only.");
-        }
-
-        if (season.IsClosed)
-        {
-            throw new DomainRuleException("SEASON_CLOSED", "The season is completed; its tasks are read-only.",
-                DomainErrorKind.Conflict);
         }
 
         return (workArea, season);

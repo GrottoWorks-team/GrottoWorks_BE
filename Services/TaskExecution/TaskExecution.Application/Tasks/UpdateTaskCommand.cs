@@ -34,6 +34,8 @@ public sealed class UpdateTaskCommandHandler(ITaskRepository tasks, TaskScopeAcc
             task.WorkAreaId,
             cancellationToken);
 
+        TaskScopeAccess.EnsureSeasonOpen(season);
+
         task.EnsurePlanningCanBeUpdated(command.ExpectedVersion);
 
         if (command.RequiredVolunteers.HasValue)

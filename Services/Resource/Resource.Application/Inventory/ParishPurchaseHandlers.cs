@@ -106,6 +106,31 @@ public sealed class RecordParishPurchaseCommandHandler(
         purchases.Add(receipt);
         await purchases.SaveChangesAsync(cancellationToken);
 
+        // 05/12/2026: tiền parish đã chi để mua vật tư cho kho tổng là CHI PHÍ ĐÃ XÁC THỰC → Reporting ghi một bút toán
+        // Chi/Mua vào sổ quỹ (inbox chống trùng). Trước đây khoản này chỉ nằm trong quyết toán mà thiếu ở sổ quỹ.
+        if (receipt.TotalCost > 0)
+        {
+            await publisher.PublishAsync(
+                ParishPurchaseRecorded.EventType,
+                ParishPurchaseRecorded.Version,
+                new ParishPurchaseRecorded(
+                    receipt.ParishPurchaseReceiptId,
+                    parishId,
+                    command.SeasonId,
+                    receipt.BuyerName,
+                    receipt.SupplierName,
+                    receipt.TotalCost,
+                    "VND",
+                    receipt.PurchaseDate,
+                    $"PP-{receipt.ParishPurchaseReceiptId.ToString("N")[..10].ToUpperInvariant()}",
+                    $"Parish mua vật tư cho kho tổng ({receipt.Items.Count} dòng)",
+                    currentUser.UserId,
+                    now),
+                "parish_purchase_receipt",
+                receipt.ParishPurchaseReceiptId,
+                cancellationToken);
+        }
+
         foreach (var materialId in receipt.Items.Select(item => item.MaterialId).Distinct())
         {
             await PublishStockAsync(parishId, command.SeasonId, materials[materialId], cancellationToken);

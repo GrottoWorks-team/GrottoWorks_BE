@@ -88,7 +88,7 @@ public sealed class StocktakeContext(
                 "Only the parish warehouse is counted at end of season; work areas return their surplus instead.");
         }
 
-        var (_, parishId) = await parishAccess.RequireWritableSeasonAsync(stocktake.SeasonId, cancellationToken);
+        var (_, parishId) = await parishAccess.RequireCloseoutSeasonAsync(stocktake.SeasonId, cancellationToken);
         if (parishId != stocktake.ParishId)
         {
             throw NotFound();
@@ -148,7 +148,7 @@ public sealed class OpenStocktakeCommandHandler(
         }
         else
         {
-            var (_, writableParishId) = await parishAccess.RequireWritableSeasonAsync(command.SeasonId, cancellationToken);
+            var (_, writableParishId) = await parishAccess.RequireCloseoutSeasonAsync(command.SeasonId, cancellationToken);
             parishId = writableParishId;
             snapshot = (await parishInventory.GetTotalsAsync(parishId, command.SeasonId, null, cancellationToken))
                 .Where(row => row.Quantity != 0)

@@ -133,7 +133,7 @@ public sealed class PledgeMaterialCommandHandler(
     private async Task<DonationDto> HandleInTransactionAsync(PledgeMaterialCommand command, CancellationToken cancellationToken)
     {
         var scope = await access.ForReadAsync(command.WorkAreaId, cancellationToken);
-        WorkAreaAccess.EnsureWritable(scope);
+        WorkAreaAccess.EnsureSeasonOpen(scope);
 
         var appeal = await LoadAppealAsync(command.SupportRequestId, scope, cancellationToken);
 
@@ -266,7 +266,7 @@ public sealed class PledgeMoneyCommandHandler(
                 ?? throw DomainRuleException.NotFound("SEASON_NOT_FOUND", "The season does not exist or is outside your parish.");
         }
 
-        WorkAreaAccess.EnsureWritable(target);
+        WorkAreaAccess.EnsureSeasonOpen(target);
 
         var donor = await donorResolver.ResolveAsync(target.ParishId, cancellationToken);
         var donation = Donation.PledgeMoney(donor.DonorId, command.SeasonId, command.WorkAreaId, command.Amount, command.Note,

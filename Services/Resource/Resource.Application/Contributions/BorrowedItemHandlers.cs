@@ -163,7 +163,7 @@ public sealed class OfferItemForLoanCommandHandler(
             throw DomainRuleException.Validation("LOAN_SEASON_MISMATCH", "The work area does not belong to this season.");
         }
 
-        WorkAreaAccess.EnsureWritable(areas[0]);
+        WorkAreaAccess.EnsureSeasonOpen(areas[0]);
         var now = DateTimeOffset.UtcNow;
         var today = ParishClock.Today(now);
         var item = BorrowedItem.Offer(offer, currentUser.UserId, today, now);

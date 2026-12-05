@@ -163,7 +163,7 @@ public sealed class ConfirmParishReturnCommandHandler(
     {
         var parishReturn = await store.GetAsync(command.ParishReturnId, cancellationToken)
             ?? throw NotFound();
-        var (_, parishId) = await access.RequireWritableSeasonAsync(parishReturn.SeasonId, cancellationToken);
+        var (_, parishId) = await access.RequireCloseoutSeasonAsync(parishReturn.SeasonId, cancellationToken);
         if (parishId != parishReturn.ParishId)
         {
             throw NotFound();
@@ -258,7 +258,7 @@ public sealed class CancelParishReturnCommandHandler(
         WorkAreaScope scope;
         if (currentUser.Role == GrottoWorksRoles.Parish)
         {
-            var (_, parishId) = await parishAccess.RequireWritableSeasonAsync(parishReturn.SeasonId, cancellationToken);
+            var (_, parishId) = await parishAccess.RequireCloseoutSeasonAsync(parishReturn.SeasonId, cancellationToken);
             if (parishId != parishReturn.ParishId)
             {
                 throw ConfirmParishReturnCommandHandler.NotFound();

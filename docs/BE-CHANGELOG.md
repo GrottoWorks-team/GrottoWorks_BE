@@ -1,5 +1,28 @@
 # BE Changelog
 
+## 2026-12-05 (rev 57) — Khoá mùa COMPLETED cho kho tổng/quyên góp + bút toán sổ quỹ parish purchase
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: Resource, Reporting
+- Files / thay đổi:
+  - **Resource — kho tổng:** `ParishWarehouseAccess.RequireWritableSeasonAsync` trả 409 `SEASON_CLOSED` khi mùa
+    COMPLETED (tồn đầu kỳ, điều chỉnh, phiếu mua, phiếu phân bổ, xác nhận nhận hàng). Thêm
+    `RequireCloseoutSeasonAsync` (chỉ chặn ARCHIVED) cho `ParishReturnHandlers` (xác nhận/huỷ trả vật tư) và
+    `StocktakeHandlers` (mở/duyệt kiểm kê).
+  - **Resource — quyên góp/cho mượn:** `PledgeHandlers` (cam kết vật tư/tiền) và
+    `BorrowedItemHandlers.OfferItemForLoan` dùng `EnsureSeasonOpen` (chặn mùa COMPLETED).
+  - **Resource — event tiền:** `ParishPurchaseRecorded` (`parish.purchase.recorded`) phát khi ghi phiếu parish mua
+    vật tư cho kho tổng.
+  - **Reporting — sổ quỹ:** `IntegrationEventHandler.RecordParishPurchase` ghi một bút toán
+    `EXPENSE`/`PURCHASE` vào `fund_transaction` cho mỗi phiếu (inbox chống trùng; ngày chi kẹp về hôm nay).
+  - **TaskExecution:** bỏ chặn Completed ở `TaskScopeAccess` (để duyệt chấm công, nghiệm thu, fulfill/close YC vẫn
+    chạy) và chặn riêng ở `CreateTaskCommand`, `UpdateTaskCommand`, `SpecialTaskService`, `SupportRequests`
+    (tạo/sửa) và `PublishSupportRequest` qua `TaskScopeAccess.EnsureSeasonOpen` (409 `SEASON_CLOSED`).
+- Contract: additive (event mới), thêm mã 409 `SEASON_CLOSED` ở các đường ghi kho tổng/cam kết.
+- Migration: không.
+- Tests: Resource 304, TaskExecution 448, Reporting 99 xanh; FE 308 + tsc.
+- Cần làm thêm: rebuild image resource/reporting/task + gateway nếu deploy.
+
 ## 2026-12-05 (rev 56) — Trưởng nhóm nộp báo cáo vật tư, thiếu hụt cuối mùa, khoá mùa COMPLETED, tiền được cấp
 
 - Branch: `feat/backend-workflow-improvements`

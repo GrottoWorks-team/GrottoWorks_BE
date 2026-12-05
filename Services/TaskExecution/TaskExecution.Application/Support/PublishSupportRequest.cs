@@ -19,9 +19,10 @@ public sealed class PublishSupportRequestHandler(ISupportRequestRepository reque
         {
             var request = await requests.GetAsync(requestId, true, cancellationToken)
                 ?? throw DomainRuleException.NotFound("SUPPORT_REQUEST_NOT_FOUND", "The support request does not exist.");
-            var (area, _) = request.SupportType == SupportType.Staffing
+            var (area, season) = request.SupportType == SupportType.Staffing
                 ? await scopes.GetWorkAreaForLeaderWriteAsync(request.WorkAreaId, cancellationToken)
                 : await scopes.GetWorkAreaForMaterialOfficerWriteAsync(request.WorkAreaId, cancellationToken);
+            TaskScopeAccess.EnsureSeasonOpen(season);
             var actor = await users.EnsureCallerAsync(area.ParishId, cancellationToken);
             request.EnsurePublicationAllowed(expectedVersion);
 

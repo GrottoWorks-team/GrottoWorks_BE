@@ -163,7 +163,7 @@ public sealed class ConfirmTransferReceiptCommandHandler(
         WorkAreaScope target;
         try
         {
-            target = await access.ForMaterialOfficerWriteAsync(transfer.TargetWorkAreaId, cancellationToken);
+            target = await access.ForMaterialOfficerCloseoutAsync(transfer.TargetWorkAreaId, cancellationToken);
         }
         catch (DomainRuleException exception) when (exception.Kind == DomainErrorKind.NotFound)
         {

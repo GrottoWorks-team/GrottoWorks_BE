@@ -44,6 +44,15 @@ public sealed record TaskMaterialReportDto(
     IReadOnlyList<TaskMaterialReportItemDto> Items,
     long Version);
 
+/// <summary>One allocated line of a task (05/12/2026) — what the team leader must report leftover/damaged/lost for.</summary>
+public sealed record TaskAllocationLineDto(
+    Guid MaterialAllocationItemId,
+    Guid MaterialId,
+    string MaterialCode,
+    string MaterialName,
+    string Unit,
+    decimal AllocatedQuantity);
+
 public sealed record SubmitMaterialReportCommand(Guid TaskId, IReadOnlyList<ReportedLineInput> Items, string? Note);
 
 public sealed record VerifyMaterialReportCommand(Guid ReportId, long? Version, IReadOnlyList<VerifiedLineInput> Items);
@@ -87,6 +96,32 @@ public sealed class MaterialReportContext(
 
     public async Task<IReadOnlyDictionary<Guid, MaterialAllocationItem>> AllocationItemsAsync(Guid taskId, CancellationToken cancellationToken) =>
         (await allocations.ListItemsOfTaskAsync(taskId, cancellationToken)).ToDictionary(item => item.MaterialAllocationItemId);
+
+    /// <summary>
+    /// 05/12/2026: the allocation lines of one task, with catalog names, for the material-report form.
+    /// A task's team leader is a VOLUNTEER and cannot read the whole work area's allocations, so the UI gets only the
+    /// lines of the task they are assigned to.
+    /// </summary>
+    public async Task<IReadOnlyList<TaskAllocationLineDto>> AllocationLinesAsync(Guid taskId, CancellationToken cancellationToken)
+    {
+        var items = await allocations.ListItemsOfTaskAsync(taskId, cancellationToken);
+        if (items.Count == 0)
+        {
+            return [];
+        }
+
+        var materials = (await catalog.GetMaterialsAsync(items.Select(item => item.MaterialId).Distinct().ToList(), cancellationToken))
+            .ToDictionary(material => material.MaterialId);
+        return items
+            .Select(item =>
+            {
+                var material = materials[item.MaterialId];
+                return new TaskAllocationLineDto(item.MaterialAllocationItemId, item.MaterialId, material.Code, material.Name,
+                    material.Unit, item.AllocatedQuantity);
+            })
+            .OrderBy(line => line.MaterialName, StringComparer.CurrentCulture)
+            .ToList();
+    }
 
     public async Task<TaskMaterialReportDto> ToDtoAsync(
         TaskMaterialReport report,
@@ -227,6 +262,30 @@ public sealed class ListTaskMaterialReportsQueryHandler(MaterialReportContext co
 }
 
 /// <summary>
+/// 05/12/2026 <c>listTaskAllocationLines</c>: allocation lines of one task for the material-report form. Readable by a
+/// volunteer assigned to the task (the team leader reports materials), the task/area leader, the material officer and the
+/// parish board — never by an unrelated volunteer, so an area's stock is not exposed.
+/// </summary>
+public sealed class ListTaskAllocationLinesQueryHandler(MaterialReportContext context, ICurrentUser currentUser)
+{
+    public async Task<IReadOnlyList<TaskAllocationLineDto>> HandleAsync(Guid taskId, CancellationToken cancellationToken = default)
+    {
+        var (task, scope) = await context.TaskAsync(taskId, cancellationToken);
+        var isAssignee = currentUser.Role == GrottoWorksRoles.Volunteer && task.AssigneeUserIds.Contains(currentUser.UserId);
+        var isOfficer = currentUser.Role == GrottoWorksRoles.MaterialOfficer && scope.MaterialOfficerUserId == currentUser.UserId;
+        var isAreaLeader = currentUser.Role == GrottoWorksRoles.Leader && scope.LeaderUserId == currentUser.UserId;
+        var isTaskLeader = currentUser.Role == GrottoWorksRoles.Leader && task.CreatedByUserId == currentUser.UserId;
+        var isParish = currentUser.Role is GrottoWorksRoles.Parish or GrottoWorksRoles.Admin;
+        if (!isAssignee && !isOfficer && !isAreaLeader && !isTaskLeader && !isParish)
+        {
+            throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
+        }
+
+        return await context.AllocationLinesAsync(taskId, cancellationToken);
+    }
+}
+
+/// <summary>
 /// F-RES-17 <c>verifyTaskMaterialReport</c> (MO of the task's work area, BR-47): verified values for every item; verified
 /// remaining goes back to the same work area's stock as <c>TASK_RETURN</c> (reference <c>TASK_MATERIAL_REPORT_ITEM</c>,
 /// posted once — BR-49); damaged and lost never do (BR-50); allocations stay untouched (BR-51). One transaction.
@@ -248,7 +307,7 @@ public sealed class VerifyMaterialReportCommandHandler(
     {
         var report = await store.GetAsync(command.ReportId, cancellationToken) ?? throw NotFound();
         var (task, _) = await context.TaskAsync(report.TaskId, cancellationToken);
-        var scope = await access.ForMaterialOfficerWriteAsync(task.WorkAreaId, cancellationToken);
+        var scope = await access.ForMaterialOfficerCloseoutAsync(task.WorkAreaId, cancellationToken);
         report.EnsureVersion(command.Version);
 
         var allocationItems = await context.AllocationItemsAsync(task.TaskId, cancellationToken);
@@ -306,7 +365,7 @@ public sealed class RequestReportRevisionCommandHandler(
     {
         var report = await store.GetAsync(command.ReportId, cancellationToken) ?? throw VerifyMaterialReportCommandHandler.NotFound();
         var (task, _) = await context.TaskAsync(report.TaskId, cancellationToken);
-        var scope = await access.ForMaterialOfficerWriteAsync(task.WorkAreaId, cancellationToken);
+        var scope = await access.ForMaterialOfficerCloseoutAsync(task.WorkAreaId, cancellationToken);
         report.EnsureVersion(command.Version);
         report.RequestRevision(command.Reason);
         await store.SaveChangesAsync(cancellationToken);

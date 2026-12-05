@@ -38,7 +38,7 @@ public sealed class UpdateWorkAreaCommandHandler(
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
         EnsureCanUpdateWorkArea(workArea.LeaderUserId);
 
-        if (season.Status is SeasonStatus.Archived)
+        if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
             return UpdateWorkAreaResult.SeasonInvalidState();
         }

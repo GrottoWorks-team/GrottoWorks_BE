@@ -395,7 +395,7 @@ public sealed class ConfirmParishDistributionCommandHandler(
         WorkAreaScope target;
         try
         {
-            target = await access.ForMaterialOfficerWriteAsync(distribution.TargetWorkAreaId, cancellationToken);
+            target = await access.ForMaterialOfficerCloseoutAsync(distribution.TargetWorkAreaId, cancellationToken);
         }
         catch (DomainRuleException exception) when (exception.Kind is DomainErrorKind.NotFound or DomainErrorKind.Forbidden)
         {

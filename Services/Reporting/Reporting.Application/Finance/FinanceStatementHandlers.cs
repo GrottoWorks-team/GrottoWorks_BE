@@ -47,8 +47,14 @@ public sealed class FinanceFiguresBuilder(
             throw DomainRuleException.NotFound("SEASON_NOT_FOUND", "The season does not exist or is outside your parish.");
         }
 
+        var season = await scopes.GetSeasonAsync(seasonId, cancellationToken);
+        // 05/12/2026: ngân sách của mùa không còn là "dự kiến" — đó là TIỀN ĐƯỢC CẤP cho mùa (parish giữ tiền),
+        // nên nó được cộng vào tổng tiền vào của báo cáo chi thu.
+        var allocatedBudget = season?.EstimatedBudget ?? 0m;
+
         var donations = await readModels.ListDonationsAsync(parishId, seasonId, cancellationToken);
-        var moneyIn = donations.Where(donation => donation.DonationType == "MONEY").Sum(donation => donation.ReceivedAmount);
+        var donationMoney = donations.Where(donation => donation.DonationType == "MONEY").Sum(donation => donation.ReceivedAmount);
+        var moneyIn = allocatedBudget + donationMoney;
 
         var purchases = await readModels.ListPurchaseRequestsAsync(
             areas.Select(area => area.WorkAreaId).ToList(), cancellationToken);
@@ -63,10 +69,9 @@ public sealed class FinanceFiguresBuilder(
 
         var lines = new List<FinanceStatementLineDto>
         {
-            // 03/12/2026: ngân sách dự kiến của mùa đứng đầu bảng quyết toán.
-            new("estimatedBudget", (await scopes.GetSeasonAsync(seasonId, cancellationToken))?.EstimatedBudget ?? 0m,
-                "Ngân sách dự kiến của mùa"),
-            new("moneyDonations", moneyIn, "Tiền quyên góp đã thực nhận"),
+            // 05/12/2026: tiền được cấp cho mùa đứng đầu bảng quyết toán và đã nằm trong tổng tiền vào ở trên.
+            new("allocatedBudget", allocatedBudget, "Tiền được cấp cho mùa"),
+            new("moneyDonations", donationMoney, "Tiền quyên góp đã thực nhận"),
             new("purchaseRequests", purchaseCost, "Chi theo đơn mua đã duyệt"),
             new("selfPurchases", selfPurchaseCost, "Vật tư tự mua có hoá đơn"),
             new("parishPurchases", parishPurchaseCost, "Ban phụ trách mua cho kho tổng"),

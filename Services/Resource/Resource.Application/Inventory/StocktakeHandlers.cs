@@ -45,7 +45,7 @@ public sealed class StocktakeAccess(WorkAreaAccess areas, ICurrentUser currentUs
     {
         if (currentUser.Role == GrottoWorksRoles.MaterialOfficer)
         {
-            return await areas.ForMaterialOfficerWriteAsync(workAreaId, cancellationToken);
+            return await areas.ForMaterialOfficerCloseoutAsync(workAreaId, cancellationToken);
         }
 
         if (currentUser.Role == GrottoWorksRoles.Parish)

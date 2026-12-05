@@ -53,6 +53,9 @@ public sealed class SelfPurchaseStore(ResourceDbContext dbContext) : ISelfPurcha
 
     public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>
         dbContext.SelfPurchaseReceipts
-            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId)
+            // 05/12/2026: chỉ phiếu PARISH ĐÃ DUYỆT mới là chi phí đã xác thực; phiếu chờ duyệt/bị từ chối
+            // là "tiền chưa xác thực" nên không được cộng vào quyết toán.
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId &&
+                              receipt.Status == SelfPurchaseStatus.Approved)
             .SumAsync(receipt => receipt.TotalCost, cancellationToken);
 }

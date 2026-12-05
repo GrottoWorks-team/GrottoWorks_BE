@@ -127,6 +127,26 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
                 "Only the material officer assigned to this work area can change its materials.");
         }
 
+        EnsureSeasonOpen(scope);
+        return scope;
+    }
+
+    /// <summary>
+    /// 05/12/2026: like <see cref="ForMaterialOfficerWriteAsync"/> but still allowed after the season is COMPLETED — for the
+    /// end-of-season flows that finish a season (parish returns, stocktakes, material-report verification, receipts).
+    /// Only an ARCHIVED season is read-only.
+    /// </summary>
+    public async Task<WorkAreaScope> ForMaterialOfficerCloseoutAsync(Guid workAreaId, CancellationToken cancellationToken = default)
+    {
+        var scope = await ForReadAsync(workAreaId, cancellationToken);
+
+        if (scope.MaterialOfficerUserId != currentUser.UserId)
+        {
+            throw DomainRuleException.Forbidden(
+                "WORK_AREA_SCOPE_DENIED",
+                "Only the material officer assigned to this work area can change its materials.");
+        }
+
         EnsureWritable(scope);
         return scope;
     }
@@ -143,7 +163,7 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
                 "Only the leader assigned to this work area can decide on it.");
         }
 
-        EnsureWritable(scope);
+        EnsureSeasonOpen(scope);
         return scope;
     }
 
@@ -152,6 +172,26 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
         if (scope.IsReadOnly)
         {
             throw new DomainRuleException("SEASON_READ_ONLY", "The season is archived; its data is read-only.");
+        }
+    }
+
+    /// <summary>
+    /// 05/12/2026: a COMPLETED season keeps its planning data read-only too (no new estimates, allocations, purchases,
+    /// donations, tasks…). End-of-season flows must use the closeout variants / <see cref="EnsureWritable"/> instead.
+    /// </summary>
+    public static void EnsureSeasonOpen(WorkAreaScope scope)
+    {
+        if (scope.SeasonStatus is SeasonStatus.Archived)
+        {
+            throw new DomainRuleException("SEASON_READ_ONLY", "The season is archived; its data is read-only.");
+        }
+
+        if (scope.SeasonStatus is SeasonStatus.Completed)
+        {
+            throw new DomainRuleException(
+                "SEASON_CLOSED",
+                "The season is completed; its planning data is read-only.",
+                DomainErrorKind.Conflict);
         }
     }
 

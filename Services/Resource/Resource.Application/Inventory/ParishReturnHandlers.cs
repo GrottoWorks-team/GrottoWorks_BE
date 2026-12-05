@@ -40,7 +40,7 @@ public sealed class ParishReturnAccess(WorkAreaAccess areas, ICurrentUser curren
     {
         if (currentUser.Role == GrottoWorksRoles.MaterialOfficer)
         {
-            return await areas.ForMaterialOfficerWriteAsync(workAreaId, cancellationToken);
+            return await areas.ForMaterialOfficerCloseoutAsync(workAreaId, cancellationToken);
         }
 
         if (currentUser.Role == GrottoWorksRoles.Parish)

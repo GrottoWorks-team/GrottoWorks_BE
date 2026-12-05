@@ -108,6 +108,7 @@ public static class DependencyInjection
         services.AddScoped<MaterialReportContext>();
         services.AddScoped<SubmitMaterialReportCommandHandler>();
         services.AddScoped<ListTaskMaterialReportsQueryHandler>();
+        services.AddScoped<ListTaskAllocationLinesQueryHandler>();
         services.AddScoped<VerifyMaterialReportCommandHandler>();
         services.AddScoped<RequestReportRevisionCommandHandler>();
 

@@ -1,5 +1,42 @@
 # BE Changelog
 
+## 2026-12-05 (rev 56) — Trưởng nhóm nộp báo cáo vật tư, thiếu hụt cuối mùa, khoá mùa COMPLETED, tiền được cấp
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: Resource, TaskExecution, ParishCoordination, Reporting, ApiGateway
+- Files / thay đổi:
+  - **Resource — báo cáo vật tư cho trưởng nhóm nhiệm vụ:** thêm
+    `GET /api/v1/tasks/{taskId}/material-allocations` (`MaterialReportEndpoints.cs`,
+    `ListTaskAllocationLinesQueryHandler` + `MaterialReportContext.AllocationLinesAsync` trong
+    `MaterialReportHandlers.cs`, DI ở `DependencyInjection.cs`). Chỉ trả dòng cấp phát của đúng task; cho
+    VOLUNTEER là assignee, trưởng khu/trưởng nhóm nhiệm vụ, MO và PARISH. Route YARP mới
+    `resource-task-material-allocations-route` (`ApiGateway/YarpApiGateway/appsettings.json`).
+  - **Resource — hết thiếu hụt giả khi trả vật tư cuối mùa:** `IInventoryStore.GetParishReturnTotalsAsync` +
+    `InventoryStore` (tổng `PARISH_RETURN`), `InventoryCalculator.Calculate(..., parishReturned)` trừ phần đã trả
+    khỏi `required`; `InventoryReader` đọc thêm tổng này. Trả 4/10 thì "cần" và "có" cùng còn 6, shortage vẫn 0.
+  - **Resource — khoá ghi khi mùa COMPLETED:** `WorkAreaAccess.EnsureSeasonOpen` (409 `SEASON_CLOSED`, archived
+    vẫn `SEASON_READ_ONLY`); `ForMaterialOfficerWriteAsync`/`ForLeaderWriteAsync` và nhánh season-only của
+    `MaterialOfficerScope` dùng guard mới. Thêm `ForMaterialOfficerCloseoutAsync` (chỉ chặn ARCHIVED) cho luồng
+    cuối mùa: trả vật tư (`ParishReturnHandlers`), kiểm kê (`StocktakeHandlers`), nghiệm thu/trả lại báo cáo vật tư
+    (`MaterialReportHandlers`), xác nhận nhận hàng phân bổ (`ParishDistributionHandlers`), xác nhận chuyển vật tư
+    hỗ trợ (`SupportTransferHandlers`).
+  - **Resource — người quyên góp:** `POST/GET /api/v1/donors` mở thêm role PARISH (cùng giáo xứ) ở
+    `DonorEndpoints.cs` để ban hành giáo ghi nhận quyên góp trực tiếp khi danh bạ trống.
+  - **Resource — chi phí đã xác thực:** `SelfPurchaseStore.TotalCostAsync` chỉ cộng phiếu `APPROVED` (bỏ
+    PENDING_APPROVAL/REJECTED khỏi quyết toán).
+  - **TaskExecution:** `SeasonScope.IsClosed`; `GetWorkAreaForLeaderWriteAsync` /
+    `GetWorkAreaForMaterialOfficerWriteAsync` trả 409 `SEASON_CLOSED` khi mùa COMPLETED (tạo/sửa task, yêu cầu hỗ trợ).
+  - **ParishCoordination:** Update/Assign leader/MO/community/SaveScene chặn cả mùa `Completed` (trước chỉ
+    `Archived`) → trả 409 `SEASON_INVALID_STATE` thay vì 500 từ DbContext guard.
+  - **Reporting — tiền được cấp:** dòng quyết toán `estimatedBudget` → `allocatedBudget` ("Tiền được cấp cho mùa") và
+    **cộng vào `MoneyIn`**; `NetAmount = MoneyIn − các khoản chi` (`FinanceStatementHandlers.cs`).
+- Contract: additive (`GET /tasks/{id}/material-allocations`), đổi mã lỗi mới `SEASON_CLOSED` (409), đổi key dòng
+  quyết toán `allocatedBudget` (FE đã đọc được cả key cũ).
+- Migration: không.
+- Tests: Resource 304, TaskExecution 448, ParishCoordination 374, Reporting 99 xanh; FE 308 + tsc; mobile tsc.
+- Cần làm thêm: **rebuild image resource/task/parish/notification + gateway** (route mới + guard mới);
+  mùa đã COMPLETED không còn tạo/sửa được dữ liệu planning (trừ các luồng closeout ở trên).
+
 ## 2026-12-04 (rev 55) — Bổ sung 5 route YARP còn thiếu cho luồng vật tư hỗ trợ chéo khu
 
 - Branch: `feat/backend-workflow-improvements`

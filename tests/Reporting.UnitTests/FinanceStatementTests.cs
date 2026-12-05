@@ -69,13 +69,13 @@ public sealed class FinanceStatementTests
         preview.IsPreview.Should().BeTrue();
         preview.Id.Should().BeNull();
         preview.Status.Should().Be("DRAFT");
-        preview.MoneyIn.Should().Be(1_000_000m);
+        preview.MoneyIn.Should().Be(6_000_000m);
         preview.PurchaseCost.Should().Be(300_000m);
         preview.SelfPurchaseCost.Should().Be(150_000m);
         preview.ParishPurchaseCost.Should().Be(250_000m);
-        preview.NetAmount.Should().Be(300_000m);
+        preview.NetAmount.Should().Be(5_300_000m);
         preview.Lines.Should().HaveCount(8);
-        preview.Lines.Should().Contain(line => line.Key == "estimatedBudget" && line.Amount == 5_000_000m);
+        preview.Lines.Should().Contain(line => line.Key == "allocatedBudget" && line.Amount == 5_000_000m);
         preview.FundBalance.Should().Be(0m);
     }
 
@@ -86,11 +86,11 @@ public sealed class FinanceStatementTests
 
         published.Status.Should().Be("PUBLISHED");
         published.PublishedAt.Should().NotBeNull();
-        published.NetAmount.Should().Be(300_000m);
+        published.NetAmount.Should().Be(5_300_000m);
 
         var publicView = await For(GrottoWorksRoles.MaterialOfficer).Public.HandleAsync(Season);
         publicView.Id.Should().Be(published.Id);
-        publicView.MoneyIn.Should().Be(1_000_000m);
+        publicView.MoneyIn.Should().Be(6_000_000m);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class FinanceStatementTests
 
         var refreshed = await For().Save.HandleAsync(new SaveFinanceDraftCommand(Season, null));
         refreshed.PurchaseCost.Should().Be(400_000m);
-        refreshed.NetAmount.Should().Be(200_000m);
+        refreshed.NetAmount.Should().Be(5_200_000m);
     }
 
     [Fact]

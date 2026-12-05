@@ -70,7 +70,7 @@ public sealed class MaterialOfficerScope(
             throw DomainRuleException.Forbidden("WORK_AREA_SCOPE_DENIED", "Only a material officer of this season can do this.");
         }
 
-        WorkAreaAccess.EnsureWritable(areas[0]);
+        WorkAreaAccess.EnsureSeasonOpen(areas[0]);
         return (null, requiredSeason, parishId);
     }
 }

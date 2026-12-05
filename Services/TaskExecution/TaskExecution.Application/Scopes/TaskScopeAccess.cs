@@ -47,6 +47,12 @@ public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser c
             throw new DomainRuleException("SEASON_READ_ONLY", "The archived season is read-only.");
         }
 
+        if (season.IsClosed)
+        {
+            throw new DomainRuleException("SEASON_CLOSED", "The season is completed; its tasks are read-only.",
+                DomainErrorKind.Conflict);
+        }
+
         return (workArea, season);
     }
 
@@ -70,6 +76,12 @@ public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser c
         if (season.IsReadOnly)
         {
             throw new DomainRuleException("SEASON_READ_ONLY", "The archived season is read-only.");
+        }
+
+        if (season.IsClosed)
+        {
+            throw new DomainRuleException("SEASON_CLOSED", "The season is completed; its tasks are read-only.",
+                DomainErrorKind.Conflict);
         }
 
         return (workArea, season);

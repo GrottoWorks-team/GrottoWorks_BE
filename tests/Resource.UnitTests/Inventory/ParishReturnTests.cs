@@ -85,7 +85,26 @@ public sealed class ParishReturnTests
         _inventory.Ledger[1].ReferenceType.Should().Be(TransactionReferenceType.ParishReturnItem);
         _areaLock.Acquired.Should().Be(1);
         _parishInventory.Ledger.Should().BeEmpty();
-        _events.Events.Should().ContainSingle(e => e.EventType == "material.shortage.changed");
+        // 05/12/2026: trả vật tư về kho tổng KHÔNG được báo thiếu — nhu cầu cũng giảm theo phần đã trả.
+        _events.Events.Should().NotContain(e => e.EventType == "material.shortage.changed");
+    }
+
+    /// <summary>
+    /// 05/12/2026: câu hỏi nghiệp vụ — nếu KHÔNG trừ nhu cầu khi cấp phát, thì trả vật tư cuối mùa sẽ làm khu
+    /// "báo thiếu". Đảm bảo trả 4/10 thì "cần" và "có" cùng giảm còn 6 và shortage vẫn 0.
+    /// </summary>
+    [Fact]
+    public async Task Returning_stock_does_not_create_a_shortage()
+    {
+        var reader = new InventoryReader(_inventory, _catalog);
+        (await reader.ReadAsync([_area], _cable.MaterialId)).Single().Shortage.Should().Be(0);
+
+        await For(_officer, GrottoWorksRoles.MaterialOfficer).Create.HandleAsync(Send(4));
+
+        var after = (await reader.ReadAsync([_area], _cable.MaterialId)).Single();
+        after.Required.Should().Be(6);
+        after.ConfirmedAvailable.Should().Be(6);
+        after.Shortage.Should().Be(0);
     }
 
     [Fact]

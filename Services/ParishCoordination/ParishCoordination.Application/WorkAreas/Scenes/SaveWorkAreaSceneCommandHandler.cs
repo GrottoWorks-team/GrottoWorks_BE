@@ -77,7 +77,7 @@ public sealed class SaveWorkAreaSceneCommandHandler(
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
         EnsureCanEditScene(workArea.LeaderUserId);
 
-        if (season.Status is SeasonStatus.Archived)
+        if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
             return SaveWorkAreaSceneResult.Archived();
         }

@@ -55,6 +55,27 @@ public sealed class InventoryStore(ResourceDbContext dbContext) : IInventoryStor
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>05/12/2026: unused stock already returned to the parish warehouse — see IInventoryStore.</summary>
+    public async Task<IReadOnlyList<QuantityByMaterial>> GetParishReturnTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds,
+        Guid? materialId,
+        CancellationToken cancellationToken = default)
+    {
+        var query = dbContext.MaterialTransactions.AsNoTracking()
+            .Where(transaction => workAreaIds.Contains(transaction.WorkAreaId) &&
+                                  transaction.ReferenceType == TransactionReferenceType.ParishReturnItem);
+        if (materialId is { } material)
+        {
+            query = query.Where(transaction => transaction.MaterialId == material);
+        }
+
+        return await query
+            .GroupBy(transaction => new { transaction.WorkAreaId, transaction.MaterialId })
+            .Select(group => new QuantityByMaterial(group.Key.WorkAreaId, group.Key.MaterialId,
+                group.Sum(transaction => -transaction.Quantity)))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<QuantityByMaterial>> GetRequiredTotalsAsync(
         IReadOnlyCollection<Guid> workAreaIds,
         Guid? materialId,

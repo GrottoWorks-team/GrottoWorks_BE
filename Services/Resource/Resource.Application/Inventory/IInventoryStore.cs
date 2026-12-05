@@ -30,6 +30,16 @@ public interface IInventoryStore
         Guid? materialId,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 05/12/2026: SUM of unused stock an area already sent back to the parish warehouse (<c>PARISH_RETURN</c>) per
+    /// (work area, material). That stock no longer serves the season's need, so it is subtracted from the requirement
+    /// instead of turning into a false shortage after the end-of-season return.
+    /// </summary>
+    Task<IReadOnlyList<QuantityByMaterial>> GetParishReturnTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds,
+        Guid? materialId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Required quantity of ACTIVE requirements per (work area, material).</summary>
     Task<IReadOnlyList<QuantityByMaterial>> GetRequiredTotalsAsync(
         IReadOnlyCollection<Guid> workAreaIds,

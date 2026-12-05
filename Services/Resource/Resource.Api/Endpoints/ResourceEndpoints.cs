@@ -19,13 +19,13 @@ public static class ResourceEndpoints
         app.MapParishReturnEndpoints();
         app.MapShortageEndpoints();
         app.MapPurchaseRequestEndpoints();
-        app.MapPurchaseEndpoints();
+        // 06/12/2026: chỉ còn YÊU CẦU BỔ SUNG (purchase-requests). Luồng "ghi nhận lần mua" đã bỏ — Ban phụ trách
+        // mua trực tiếp qua `parish-inventory/purchases`, người khác tự mua thì đi luồng hoàn tiền `self-purchases`.
         app.MapSelfPurchaseEndpoints();
         app.MapDonorEndpoints();
         app.MapDonationEndpoints();
         app.MapMaterialReportEndpoints();
         app.MapBorrowedItemEndpoints();
-        app.MapRecordFileEndpoints();
         return app;
     }
 }

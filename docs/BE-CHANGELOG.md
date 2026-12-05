@@ -1,5 +1,25 @@
 # BE Changelog
 
+## 2026-12-06 (rev 60) — Gỡ hẳn API "ghi nhận lần mua" (yêu cầu bổ sung chỉ là yêu cầu)
+
+- Branch: `feat/backend-workflow-improvements`
+- Services: Resource, ApiGateway
+- Files: xoá `Resource.Api/Endpoints/PurchaseEndpoints.cs`, `Resource.Api/Endpoints/RecordFileEndpoints.cs`;
+  sửa `Resource.Api/Endpoints/ResourceEndpoints.cs` (bỏ `MapPurchaseEndpoints` + `MapRecordFileEndpoints`),
+  `ApiGateway/YarpApiGateway/appsettings.json` (bỏ route `resource-purchases-route`), `Services/Resource/README.md`
+- Change: đồng bộ toàn bộ hệ thống với chốt "yêu cầu bổ sung không gắn tiền — Ban phụ trách tự mua":
+  - **Gỡ 6 route**: `POST /purchase-requests/{id}/purchases`, `POST /purchases/{id}/receipts`,
+    `POST /purchases/{id}/confirm-delivery`, `POST /purchases/{id}/request-info`,
+    `POST /purchases/{id}/approve-cost-overrun`, `GET /purchases/{id}/receipts/{fileId}/download-url`
+    → giờ trả **404** (trước đây tạo được dữ liệu `purchase` mà quyết toán không còn tính ⇒ số liệu sai).
+  - Giữ nguyên Domain/Application `Purchase` + handler + event `purchase.delivery.confirmed` + read model
+    `rm_purchase_request.actual_cost` để **đọc dữ liệu lịch sử** vẫn chạy; chỉ không còn đường tạo mới.
+- Contract: **breaking** — 6 endpoint bị xoá (FE web đã bỏ màn/nút tương ứng cùng ngày); không đổi DTO nào khác
+  (`GET /purchase-requests/{id}` vẫn trả `purchases: []`).
+- Migration: không.
+- Tests: solution build 0 warning/0 error; Reporting 100, Resource/TaskExecution… chạy lại ở lượt sau (chỉ gỡ route).
+- Cần làm thêm: rebuild image `resource.api` + `yarpapigateway` (đã build lại trên máy dev 06/12/2026).
+
 ## 2026-12-06 (rev 59) — Yêu cầu bổ sung không gắn tiền: bỏ dòng chi theo lần mua khỏi quyết toán
 
 - Branch: `feat/backend-workflow-improvements`

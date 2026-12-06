@@ -39,6 +39,21 @@ public sealed class AllocationStore(ResourceDbContext dbContext) : IAllocationSt
             .SelectMany(allocation => allocation.Items)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<MaterialAllocationItem>> ListItemsOfWorkAreaTasksAsync(Guid workAreaId, CancellationToken cancellationToken = default) =>
+        await dbContext.MaterialAllocations.AsNoTracking()
+            .Where(allocation => allocation.WorkAreaId == workAreaId && allocation.TaskId != null)
+            .SelectMany(allocation => allocation.Items)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<MaterialAllocationItem>> ListItemsByIdsAsync(IReadOnlyCollection<Guid> allocationItemIds,
+        CancellationToken cancellationToken = default) =>
+        allocationItemIds.Count == 0
+            ? []
+            : await dbContext.MaterialAllocations.AsNoTracking()
+                .SelectMany(allocation => allocation.Items)
+                .Where(item => allocationItemIds.Contains(item.MaterialAllocationItemId))
+                .ToListAsync(cancellationToken);
+
     public void Add(MaterialAllocation allocation) => dbContext.MaterialAllocations.Add(allocation);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => dbContext.SaveChangesAsync(cancellationToken);

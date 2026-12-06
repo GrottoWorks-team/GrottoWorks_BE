@@ -67,6 +67,14 @@ public interface ITaskMaterialReportStore
     /// <summary>Tracked, with items — at most one per task.</summary>
     Task<TaskMaterialReport?> GetByTaskAsync(Guid taskId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 06/12/2026: những dòng cấp phát đã nằm trong một báo cáo khác (bỏ qua báo cáo <paramref name="excludeReportId"/>).
+    /// Báo cáo <b>thu dọn cuối mùa</b> phải phủ toàn bộ vật tư của công trình, nhưng dòng nào đã được báo cáo ở nhiệm vụ
+    /// khác thì không đưa vào nữa — tránh MO nghiệm thu hai lần và nhập kho gấp đôi.
+    /// </summary>
+    Task<IReadOnlyCollection<Guid>> ListReportedAllocationItemIdsAsync(IReadOnlyCollection<Guid> allocationItemIds,
+        Guid? excludeReportId, CancellationToken cancellationToken = default);
+
     void Add(TaskMaterialReport report);
 
     /// <summary>Saves the unit of work, including ledger rows appended to the same context.</summary>
@@ -77,6 +85,7 @@ public interface ITaskMaterialReportStore
 public sealed class MaterialReportContext(
     ITaskProjectionStore tasks,
     IAllocationStore allocations,
+    ITaskMaterialReportStore reports,
     IMaterialCatalogStore catalog,
     WorkAreaAccess access)
 {
@@ -94,17 +103,56 @@ public sealed class MaterialReportContext(
         }
     }
 
-    public async Task<IReadOnlyDictionary<Guid, MaterialAllocationItem>> AllocationItemsAsync(Guid taskId, CancellationToken cancellationToken) =>
-        (await allocations.ListItemsOfTaskAsync(taskId, cancellationToken)).ToDictionary(item => item.MaterialAllocationItemId);
+    /// <summary>
+    /// 06/12/2026: phạm vi dòng cấp phát mà báo cáo của <paramref name="task"/> phải khai.
+    /// - Việc thường: đúng các dòng cấp cho việc đó (BR-45).
+    /// - Việc <b>thu dọn cuối mùa</b> (DISMANTLE): mọi dòng MO đã cấp cho <b>các nhiệm vụ</b> của công trình đó.
+    ///   Phiếu cấp cho khu (không gắn nhiệm vụ) KHÔNG thuộc báo cáo — phần đó MO lập phiếu trả kho tổng.
+    ///   Dòng nào đã nằm trong báo cáo khác thì bỏ ra, để nghiệm thu không nhập kho hai lần; <c>AlreadyReported</c>
+    ///   cho biết đã bỏ bao nhiêu dòng như vậy.
+    /// </summary>
+    public async Task<(IReadOnlyDictionary<Guid, MaterialAllocationItem> Reportable, int AlreadyReported)> ReportScopeAsync(
+        TaskProjection task, Guid? excludeReportId, CancellationToken cancellationToken)
+    {
+        var candidates = task.Type == ProjectedTaskType.Dismantle
+            ? await allocations.ListItemsOfWorkAreaTasksAsync(task.WorkAreaId, cancellationToken)
+            : await allocations.ListItemsOfTaskAsync(task.TaskId, cancellationToken);
+        if (candidates.Count == 0)
+        {
+            return (new Dictionary<Guid, MaterialAllocationItem>(), 0);
+        }
+
+        var reported = await reports.ListReportedAllocationItemIdsAsync(
+            candidates.Select(item => item.MaterialAllocationItemId).ToList(), excludeReportId, cancellationToken);
+        return (candidates.Where(item => !reported.Contains(item.MaterialAllocationItemId))
+            .ToDictionary(item => item.MaterialAllocationItemId), reported.Count);
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, MaterialAllocationItem>> ReportableItemsAsync(TaskProjection task,
+        Guid? excludeReportId = null, CancellationToken cancellationToken = default) =>
+        (await ReportScopeAsync(task, excludeReportId, cancellationToken)).Reportable;
+
+    /// <summary>06/12/2026: tra dòng cấp phát theo id — báo cáo thu dọn chứa cả dòng của nhiệm vụ khác trong công trình.</summary>
+    public async Task<IReadOnlyDictionary<Guid, MaterialAllocationItem>> ItemsByIdsAsync(
+        IReadOnlyCollection<Guid> allocationItemIds, CancellationToken cancellationToken)
+    {
+        if (allocationItemIds.Count == 0)
+        {
+            return new Dictionary<Guid, MaterialAllocationItem>();
+        }
+
+        return (await allocations.ListItemsByIdsAsync(allocationItemIds, cancellationToken))
+            .ToDictionary(item => item.MaterialAllocationItemId);
+    }
 
     /// <summary>
     /// 05/12/2026: the allocation lines of one task, with catalog names, for the material-report form.
     /// A task's team leader is a VOLUNTEER and cannot read the whole work area's allocations, so the UI gets only the
-    /// lines of the task they are assigned to.
+    /// lines of the task they are assigned to — và với việc thu dọn là toàn bộ dòng của công trình (06/12/2026).
     /// </summary>
-    public async Task<IReadOnlyList<TaskAllocationLineDto>> AllocationLinesAsync(Guid taskId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<TaskAllocationLineDto>> AllocationLinesAsync(TaskProjection task, CancellationToken cancellationToken)
     {
-        var items = await allocations.ListItemsOfTaskAsync(taskId, cancellationToken);
+        var items = (await ReportableItemsAsync(task, null, cancellationToken)).Values.ToList();
         if (items.Count == 0)
         {
             return [];
@@ -210,13 +258,21 @@ public sealed class SubmitMaterialReportCommandHandler(
         }
 
         WorkAreaAccess.EnsureWritable(scope);
-        var allocationItems = await context.AllocationItemsAsync(task.TaskId, cancellationToken);
-        var allocated = allocationItems.ToDictionary(pair => pair.Key, pair => pair.Value.AllocatedQuantity);
-        // Nothing allocated to a dismantle task is still a valid “no recovered materials” report.
-        var allowEmpty = task.Type == ProjectedTaskType.Dismantle && allocated.Count == 0;
-
         var now = DateTimeOffset.UtcNow;
         var report = await store.GetByTaskAsync(task.TaskId, cancellationToken);
+        // 06/12/2026: việc THU DỌN báo cáo toàn bộ vật tư đã phân cho công trình (mọi nhiệm vụ của khu),
+        // trừ dòng đã có trong báo cáo khác — nếu không sẽ nhập kho hai lần.
+        var scopeItems = await context.ReportScopeAsync(task, report?.TaskMaterialReportId, cancellationToken);
+        var allocationItems = scopeItems.Reportable;
+        var allocated = allocationItems.ToDictionary(pair => pair.Key, pair => pair.Value.AllocatedQuantity);
+        if (report is null && task.Type != ProjectedTaskType.Dismantle && scopeItems.AlreadyReported > 0)
+        {
+            throw new DomainRuleException("MATERIAL_REPORT_ALREADY_REPORTED",
+                "Vật tư của việc này đã được nhập lại kho qua báo cáo khác nên không báo cáo lại được.");
+        }
+
+        // Nothing left to report on a dismantle task is still a valid “no recovered materials” report.
+        var allowEmpty = task.Type == ProjectedTaskType.Dismantle && allocated.Count == 0;
         if (report is null)
         {
             report = TaskMaterialReport.Submit(task.TaskId, currentUser.UserId, allocated, command.Items, command.Note, now, allowEmpty);
@@ -257,7 +313,9 @@ public sealed class ListTaskMaterialReportsQueryHandler(MaterialReportContext co
             return [];
         }
 
-        return [await context.ToDtoAsync(report, task, await context.AllocationItemsAsync(taskId, cancellationToken), cancellationToken)];
+        return [await context.ToDtoAsync(report, task,
+            await context.ItemsByIdsAsync(report.Items.Select(item => item.MaterialAllocationItemId).Distinct().ToList(), cancellationToken),
+            cancellationToken)];
     }
 }
 
@@ -281,7 +339,7 @@ public sealed class ListTaskAllocationLinesQueryHandler(MaterialReportContext co
             throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
         }
 
-        return await context.AllocationLinesAsync(taskId, cancellationToken);
+        return await context.AllocationLinesAsync(task, cancellationToken);
     }
 }
 
@@ -310,7 +368,9 @@ public sealed class VerifyMaterialReportCommandHandler(
         var scope = await access.ForMaterialOfficerCloseoutAsync(task.WorkAreaId, cancellationToken);
         report.EnsureVersion(command.Version);
 
-        var allocationItems = await context.AllocationItemsAsync(task.TaskId, cancellationToken);
+        // 06/12/2026: báo cáo việc THU DỌN chứa dòng cấp phát của các nhiệm vụ khác trong công trình → tra theo id.
+        var allocationItems = await context.ItemsByIdsAsync(
+            report.Items.Select(item => item.MaterialAllocationItemId).Distinct().ToList(), cancellationToken);
         foreach (var item in report.Items)
         {
             item.AttachAllocated(allocationItems[item.MaterialAllocationItemId].AllocatedQuantity);
@@ -379,6 +439,8 @@ public sealed class RequestReportRevisionCommandHandler(
             "task_material_report",
             report.TaskMaterialReportId,
             cancellationToken);
-        return await context.ToDtoAsync(report, task, await context.AllocationItemsAsync(task.TaskId, cancellationToken), cancellationToken);
+        return await context.ToDtoAsync(report, task,
+            await context.ItemsByIdsAsync(report.Items.Select(item => item.MaterialAllocationItemId).Distinct().ToList(), cancellationToken),
+            cancellationToken);
     }
 }

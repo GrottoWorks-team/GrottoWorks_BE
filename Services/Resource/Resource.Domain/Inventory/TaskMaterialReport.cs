@@ -164,7 +164,7 @@ public sealed class TaskMaterialReport
         {
             throw DomainRuleException.Validation(
                 "MATERIAL_REPORT_ITEMS_MISMATCH",
-                "Report every material allocated to the task exactly once, and nothing else (BR-45).");
+                "Report every material allocated to the task (for a dismantle task: every material allocated to the work area's tasks) exactly once, and nothing else (BR-45).");
         }
 
         var cleaned = string.IsNullOrWhiteSpace(note) ? null : note.Trim();

@@ -32,8 +32,17 @@ public static class InventoryCalculator
 
         // The ledger never goes below zero through the commands of this service (outflows are checked against
         // unallocated stock); clamp defensively so reports never show negative stock.
-        var confirmedAvailable = Math.Max(0, ledgerTotal);
-        var receivedForRequirement = Math.Max(0, ledgerTotal - taskReturned);
+        //
+        // 06/12/2026 (BUG): TASK_RETURN đã nằm trong ledger nhưng đó là vật tư QUAY VỀ từ nhiệm vụ, không phải nhập
+        // thêm — còn phần đã cấp cho nhiệm vụ thì không hề bị trừ khỏi sổ (allocations là reservation). Lấy
+        // `confirmedAvailable = ledgerTotal` thì mỗi lần nghiệm thu báo cáo vật tư dư, tồn kho của khu lại tăng thêm
+        // một lần nữa. Vì vậy:
+        //   confirmedAvailable  = ledgerTotal − taskReturned          (tồn thực nhận của khu)
+        //   outstandingAllocated = activeAllocated − taskReturned     (phần còn thực sự nằm ngoài kho)
+        //   unallocated         = confirmedAvailable − outstandingAllocated  (bằng đúng ledgerTotal − activeAllocated)
+        var confirmedAvailable = Math.Max(0, ledgerTotal - taskReturned);
+        var outstandingAllocated = Math.Max(0, activeAllocated - taskReturned);
+        var receivedForRequirement = confirmedAvailable;
         // Stock handed back to the parish is no longer part of what the work area needs.
         var effectiveRequired = Math.Max(0, required - parishReturned);
 
@@ -41,7 +50,7 @@ public static class InventoryCalculator
             effectiveRequired,
             confirmedAvailable,
             activeAllocated,
-            Math.Max(0, confirmedAvailable - activeAllocated),
+            Math.Max(0, confirmedAvailable - outstandingAllocated),
             // P2-3 (01/12/2026): equipment lent to the work area covers the requirement too (it is not stock and is
             // never allocated), so a parish stops buying what a parishioner already lent.
             Math.Max(0, effectiveRequired - receivedForRequirement - borrowedAvailable)); // BR-25: shortage never negative.

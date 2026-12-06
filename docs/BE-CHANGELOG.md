@@ -1,5 +1,47 @@
 # BE Changelog
 
+## 2026-12-06 (rev 62) — Báo cáo vật tư thu dọn phủ vật tư cấp cho nhiệm vụ của công trình + sửa tồn kho bị cộng đôi khi trả vật tư dư
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files:
+  - `Resource.Domain/Inventory/InventoryCalculator.cs`
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`
+  - `Resource.Application/Inventory/AllocationHandlers.cs` (interface `IAllocationStore`)
+  - `Resource.Infrastructure/Inventory/AllocationStore.cs`, `Resource.Infrastructure/Inventory/TaskMaterialReportStore.cs`
+  - `Resource.Domain/Inventory/TaskMaterialReport.cs` (thông điệp lỗi)
+  - `tests/Resource.UnitTests/Inventory/MaterialReportTests.cs`, `Inventory/InventoryCalculatorTests.cs`, `Fakes.cs`
+
+### 1. Fix — tồn kho bị cộng đôi khi nghiệm thu báo cáo vật tư dư
+
+- **Bug**: vật tư MO cấp cho nhiệm vụ (`material_allocation`) **không hề bị trừ khỏi sổ kho**; khi trưởng nhóm báo cáo vật tư dư và MO nghiệm thu,
+  `TASK_RETURN` được ghi dương vào `material_transaction` ⇒ `confirmedAvailable` (= `SUM(ledger)`) **tăng thêm lần nữa**.
+  Thực tế seed: khu `58fd94b7…` mặt hàng `5d9ae122…` — nhận 40, cấp cho nhiệm vụ 20, trả về 20 → sổ 60, tồn thật 40 nhưng UI hiện **60**.
+- **Fix** (`InventoryCalculator.Calculate`):
+  - `confirmedAvailable = max(0, ledgerTotal − taskReturned)` — `TASK_RETURN` không còn được tính là nhập thêm.
+  - `outstandingAllocated = max(0, activeAllocated − taskReturned)`; `unallocated = confirmedAvailable − outstandingAllocated`
+    → **giá trị không đổi** so với trước (`ledgerTotal − activeAllocated`), nên `StockGuard`/cấp phát hành xử y như cũ.
+  - `Shortage` giữ nguyên công thức (đã trừ `taskReturned` từ trước) ⇒ số thiếu không đổi.
+- **Ảnh hưởng**: `confirmedAvailable` trong `GET /inventory`, shortages, stock blockers, dashboard "tồn kho" giờ đúng (nhỏ hơn hoặc bằng trước).
+  `unallocated`/`shortage` **không đổi** ⇒ không ảnh hưởng nghiệp vụ cấp phát/mua.
+- Contract: không đổi DTO/route (chỉ đổi giá trị). Migration: không.
+
+### 2. Change — phạm vi báo cáo vật tư của việc THU DỌN
+
+- Báo cáo vật tư của việc `DISMANTLE` giờ gồm **mọi dòng MO đã cấp cho các NHIỆM VỤ của công trình đó**
+  (`IAllocationStore.ListItemsOfWorkAreaTasksAsync` — `WorkAreaId = khu` **và** `TaskId IS NOT NULL`).
+- **Không** gồm phiếu cấp cho khu (phiếu không gắn nhiệm vụ): phần đó MO lập **phiếu trả kho tổng** (`POST /parish-returns`).
+- Dòng nào đã nằm trong báo cáo khác thì loại khỏi báo cáo thu dọn (`ListReportedAllocationItemIdsAsync`) để MO nghiệm thu
+  không nhập kho hai lần; nếu ngược lại (báo cáo việc thường nộp sau khi vật tư đã được trả qua báo cáo thu dọn) thì trả
+  `422 MATERIAL_REPORT_ALREADY_REPORTED`.
+- `GET /tasks/{taskId}/material-allocations` trả cùng phạm vi này (form FE/BE dựng báo cáo), nên FE web đã chuyển form báo cáo
+  sang endpoint này thay vì `GET /material-allocations?taskId=` (endpoint cũ chỉ LEADER/MO/PARISH đọc được).
+- Tests: `Dismantle_task_files_its_report_while_in_review` (3 dòng: 2 của việc thường + 1 của việc thu dọn),
+  `Dismantle_report_skips_lines_already_reported_by_another_task`, `Dismantle_task_with_nothing_allocated_files_an_empty_report`.
+- Contract: **additive** (`GET /tasks/{id}/material-allocations` trả nhiều dòng hơn với việc thu dọn). Migration: không.
+- Verify: Resource **306** test pass, Reporting **100**, TaskExecution **450**; solution build 0 warning/0 error.
+- Cần làm thêm: rebuild image `resource.api`.
+
 ## 2026-12-06 (rev 61) — Fix 403 khi trưởng khu duyệt đơn đăng ký của TNV (yêu cầu hỗ trợ nhân lực đang mở)
 
 - Branch: `feat/backend-workflow-improvements`

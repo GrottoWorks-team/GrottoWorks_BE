@@ -49,7 +49,7 @@ public sealed class MaterialReportTests
     private FakeCurrentUser Officer(Guid? id = null) => new(id ?? _officer, GrottoWorksRoles.MaterialOfficer, Parish);
 
     private MaterialReportContext Context(FakeCurrentUser user) =>
-        new(_tasks, new FakeAllocationStore(_inventory), _catalog, new WorkAreaAccess(_scopes, user));
+        new(_tasks, new FakeAllocationStore(_inventory), _reports, _catalog, new WorkAreaAccess(_scopes, user));
 
     private SubmitMaterialReportCommandHandler Submit(FakeCurrentUser? user = null)
     {
@@ -116,26 +116,48 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
-    public async Task Dismantle_task_files_its_report_while_in_review()    {
+    public async Task Dismantle_task_files_its_report_while_in_review()
+    {
         // 03/12/2026: TaskExecution chỉ cho nghiệm thu DISMANTLE khi đã có báo cáo vật tư, nên báo cáo phải nộp
         // được lúc task còn SUBMITTED (trước approve), không đợi tới COMPLETED.
+        // 06/12/2026: báo cáo thu dọn phải gồm TẤT CẢ vật tư đã phân cho công trình (mọi nhiệm vụ của khu),
+        // không chỉ phiếu cấp cho chính việc thu dọn.
         var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
         var allocation = MaterialAllocation.Create(_area.WorkAreaId, dismantle.TaskId,
             [new AllocationLineInput(_cable.MaterialId, 12)], DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow);
         _inventory.Allocations.Add(allocation);
         var item = allocation.Items.Single(i => i.MaterialId == _cable.MaterialId).MaterialAllocationItemId;
 
-        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(
-            dismantle.TaskId, [new ReportedLineInput(item, 12, 0, 0, null)], "Thu hồi dây điện"));
+        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [
+                new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null),
+                new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null),
+                new ReportedLineInput(item, 12, 0, 0, null)
+            ], "Thu hồi dây điện"));
 
         dto.TaskId.Should().Be(dismantle.TaskId);
-        dto.Items.Should().ContainSingle();
+        dto.Items.Should().HaveCount(3); // 2 dòng của việc thường trong khu + 1 dòng của việc thu dọn
         _events.Events.Single().Payload.Should().BeOfType<MaterialReportSubmitted>().Which.TaskId.Should().Be(dismantle.TaskId);
+    }
+
+    [Fact]
+    public async Task Dismantle_report_skips_lines_already_reported_by_another_task()
+    {
+        // 06/12/2026: dòng đã nằm trong báo cáo của nhiệm vụ khác thì không đưa vào báo cáo thu dọn
+        // — nếu không MO nghiệm thu hai báo cáo sẽ nhập kho hai lần.
+        await Submit().HandleAsync(Report());
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+
+        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId, [], "Không còn vật tư thu hồi"));
+
+        dto.TaskId.Should().Be(dismantle.TaskId);
+        dto.Items.Should().BeEmpty();
     }
 
     [Fact]
     public async Task Dismantle_task_with_nothing_allocated_files_an_empty_report()
     {
+        _inventory.Allocations.Clear();
         var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
 
         var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId, [], "Không có vật tư thu hồi"));

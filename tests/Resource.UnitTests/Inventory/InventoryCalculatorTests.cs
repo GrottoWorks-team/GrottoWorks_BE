@@ -31,8 +31,9 @@ public sealed class InventoryCalculatorTests
 
     [Theory]
     //          required  ledger  allocated returned | available unallocated shortage
-    [InlineData(120,       110,    30,       10,        110,      80,         20)]  // 100 received, 30 allocated, 10 returned
-    [InlineData(100,       107,    30,       7,         107,      77,         0)]   // requirement already covered before the task
+    // 06/12/2026: TASK_RETURN không phải nhập thêm — tồn kho = ledger − phần đã trả về nhiệm vụ.
+    [InlineData(120,       110,    30,       10,        100,      80,         20)]  // 100 received, 30 allocated, 10 returned
+    [InlineData(100,       107,    30,       7,         100,      77,         0)]   // requirement already covered before the task
     public void Task_returns_free_stock_but_never_cover_the_requirement_twice(
         decimal required, decimal ledger, decimal allocated, decimal returned,
         decimal expectedAvailable, decimal expectedUnallocated, decimal expectedShortage)
@@ -42,6 +43,8 @@ public sealed class InventoryCalculatorTests
         figures.ConfirmedAvailable.Should().Be(expectedAvailable);
         figures.Unallocated.Should().Be(expectedUnallocated);
         figures.Shortage.Should().Be(expectedShortage);
+        // Tồn kho của khu không bao giờ vượt quá phần thực nhận (không cộng đôi phần trả về).
+        figures.ConfirmedAvailable.Should().BeLessThanOrEqualTo(ledger);
     }
 
     [Theory]

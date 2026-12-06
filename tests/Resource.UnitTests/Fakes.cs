@@ -515,6 +515,17 @@ public sealed class FakeAllocationStore(FakeInventoryStore inventory) : Resource
         Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>>(
             inventory.Allocations.Where(a => a.TaskId == taskId).SelectMany(a => a.Items).ToList());
 
+    /// <summary>06/12/2026: mọi dòng cấp phát của KHU cho các nhiệm vụ — báo cáo vật tư thu dọn cuối mùa.</summary>
+    public Task<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>> ListItemsOfWorkAreaTasksAsync(Guid workAreaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>>(
+            inventory.Allocations.Where(a => a.WorkAreaId == workAreaId && a.TaskId != null).SelectMany(a => a.Items).ToList());
+
+    public Task<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>> ListItemsByIdsAsync(
+        IReadOnlyCollection<Guid> allocationItemIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>>(
+            inventory.Allocations.SelectMany(a => a.Items)
+                .Where(i => allocationItemIds.Contains(i.MaterialAllocationItemId)).ToList());
+
     public void Add(Resource.Domain.Inventory.MaterialAllocation allocation) => inventory.Allocations.Add(allocation);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -632,6 +643,17 @@ public sealed class FakeTaskMaterialReportStore : Resource.Application.Inventory
 
     public Task<Resource.Domain.Inventory.TaskMaterialReport?> GetByTaskAsync(Guid taskId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Reports.FirstOrDefault(r => r.TaskId == taskId));
+
+    /// <summary>06/12/2026: dòng cấp phát đã nằm trong báo cáo khác (bỏ qua báo cáo đang sửa).</summary>
+    public Task<IReadOnlyCollection<Guid>> ListReportedAllocationItemIdsAsync(IReadOnlyCollection<Guid> allocationItemIds,
+        Guid? excludeReportId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyCollection<Guid>>(Reports
+            .Where(r => excludeReportId is null || r.TaskMaterialReportId != excludeReportId)
+            .SelectMany(r => r.Items)
+            .Where(i => allocationItemIds.Contains(i.MaterialAllocationItemId))
+            .Select(i => i.MaterialAllocationItemId)
+            .Distinct()
+            .ToList());
 
     public void Add(Resource.Domain.Inventory.TaskMaterialReport report) => Reports.Add(report);
 

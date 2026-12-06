@@ -32,8 +32,10 @@ public sealed class SupportDirectAssignmentLink(ISupportRequestRepository reques
                     return false;
 
                 var now = clock.GetUtcNow();
+                // 06/12/2026: duyệt đơn / gán việc là hành động của trưởng khu, không phải TNV tự ứng cử → directAssignment.
                 var response = request.OfferResponse(actorUserId, null,
-                    [new SupportMemberInput(position.Id, volunteerId)], [], "Phân công trực tiếp từ nhiệm vụ", now);
+                    [new SupportMemberInput(position.Id, volunteerId)], [], "Phân công trực tiếp từ nhiệm vụ", now,
+                    directAssignment: true);
                 var member = response.Members.Single();
                 request.ReviewMember(member.Id, approve: true, assignmentId, actorUserId,
                     "Phân công trực tiếp", expectedVersion: null, now, requiresConfirmation: false);

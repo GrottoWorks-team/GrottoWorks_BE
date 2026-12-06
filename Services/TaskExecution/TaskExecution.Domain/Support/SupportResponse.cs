@@ -23,19 +23,22 @@ public sealed class SupportResponse
     public IReadOnlyCollection<SupportResponseMaterial> Materials=>materials;
 
     internal static SupportResponse Create(Guid requestId,Guid actor,Guid? communityId,IReadOnlyList<SupportMemberInput> inputs,
-        IReadOnlyList<SupportMaterialOfferInput> offers,IReadOnlyDictionary<Guid,SupportMaterial> demands,string? note,DateTimeOffset now)
+        IReadOnlyList<SupportMaterialOfferInput> offers,IReadOnlyDictionary<Guid,SupportMaterial> demands,string? note,DateTimeOffset now,
+        bool directAssignment=false)
     {
         if(actor==Guid.Empty || communityId==Guid.Empty || (inputs.Count==0 && offers.Count==0))
             throw DomainRuleException.Validation("SUPPORT_RESPONSE_INVALID","An actor and at least one participant or material offer are required.");
         if(inputs.Any(member=>member.PositionId==Guid.Empty || member.VolunteerId==Guid.Empty) ||
             inputs.Select(member=>member.VolunteerId).Distinct().Count()!=inputs.Count)
             throw DomainRuleException.Validation("SUPPORT_MEMBER_INVALID","Participants must have valid identities and may appear only once.");
-        if(inputs.Count>0 && communityId is null && (inputs.Count!=1 || inputs[0].VolunteerId!=actor))
+        // 06/12/2026: trưởng khu phân công trực tiếp (duyệt đơn / gán việc) thì ghi nhận thay cho TNV — không phải TNV tự ứng cử.
+        if(!directAssignment && inputs.Count>0 && communityId is null && (inputs.Count!=1 || inputs[0].VolunteerId!=actor))
             throw DomainRuleException.Forbidden("SUPPORT_RESPONSE_ACCESS_DENIED","Individual volunteers may only offer themselves.");
         if(note?.Length>2000) throw DomainRuleException.Validation("SUPPORT_NOTE_INVALID","Note must not exceed 2000 characters.");
         var response=new SupportResponse
         {
-            Id=Guid.NewGuid(),RequestId=requestId,SubmittedBy=actor,VolunteerId=communityId is null && inputs.Count>0 ? actor : null,
+            Id=Guid.NewGuid(),RequestId=requestId,SubmittedBy=actor,
+            VolunteerId=!directAssignment && communityId is null && inputs.Count>0 ? actor : null,
             RespondingCommunityId=communityId,ResponseQuantity=inputs.Count,Note=string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
             CreatedAt=now.ToUniversalTime()
         };
@@ -239,7 +242,7 @@ public sealed partial class SupportRequest
     }
 
     public SupportResponse OfferResponse(Guid actor,Guid? communityId,IReadOnlyList<SupportMemberInput> inputs,
-        IReadOnlyList<SupportMaterialOfferInput> offers,string? note,DateTimeOffset now)
+        IReadOnlyList<SupportMaterialOfferInput> offers,string? note,DateTimeOffset now,bool directAssignment=false)
     {
         EnsureAcceptsResponses();
         if(SupportType==SupportType.MaterialDonation)
@@ -255,7 +258,7 @@ public sealed partial class SupportRequest
         if(inputs.Any(member=>active.Contains(member.VolunteerId)))
             throw new DomainRuleException("SUPPORT_MEMBER_DUPLICATE","A volunteer already has an active position in this request.");
         ValidateMaterialOffers(offers);
-        var response=SupportResponse.Create(Id,actor,communityId,inputs,offers,materials.ToDictionary(demand=>demand.Id),note,now);
+        var response=SupportResponse.Create(Id,actor,communityId,inputs,offers,materials.ToDictionary(demand=>demand.Id),note,now,directAssignment);
         responses.Add(response);
         UpdatedAt=now.ToUniversalTime();Version++;
         return response;

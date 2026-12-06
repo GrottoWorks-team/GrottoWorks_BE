@@ -1,5 +1,34 @@
 # BE Changelog
 
+## 2026-12-06 (rev 61) — Fix 403 khi trưởng khu duyệt đơn đăng ký của TNV (yêu cầu hỗ trợ nhân lực đang mở)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files: `TaskExecution.Domain/Support/SupportResponse.cs`,
+  `TaskExecution.Application/Support/SupportDirectAssignmentLink.cs`,
+  `tests/TaskExecution.UnitTests/Application/SupportFulfillmentTests.cs`
+- Bug: `POST /api/v1/task-applications/{id}/approve` trả
+  `403 SUPPORT_RESPONSE_ACCESS_DENIED — "Individual volunteers may only offer themselves."`
+  cho **LEADER**, nếu nhiệm vụ đó có **yêu cầu hỗ trợ nhân lực đang mở** (PUBLISHED/PARTIALLY_FULFILLED).
+  Nguyên nhân: sau khi duyệt, `ReviewApplicationAsync` gọi `SupportDirectAssignmentLink.LinkAsync` để ghi phân
+  công vào vị trí đang mở của yêu cầu — nhưng `SupportResponse.Create` áp luật "TNV chỉ được tự ứng cử"
+  cho **mọi** response không có `communityId`, nên actor = trưởng khu + volunteer = TNV ⇒ chặn.
+- Change:
+  - Thêm cờ `directAssignment` (tuỳ chọn, mặc định `false`) xuyên suốt `SupportRequest.OfferResponse` →
+    `SupportResponse.Create`. Khi `true`: bỏ qua luật tự ứng cử và `VolunteerId = null` (SubmittedBy = người
+    phân công, tức trưởng khu).
+  - `SupportDirectAssignmentLink` gọi `OfferResponse(..., directAssignment: true)`.
+  - Luật cũ **giữ nguyên** cho đường HTTP `POST /support-requests/{id}/responses` (TNV/MO): TNV vẫn chỉ được
+    tự ứng cử, cá nhân đứng tên người khác vẫn 403.
+- Contract: **không đổi** DTO/route; chỉ đổi hành vi (duyệt đơn không còn 403 oan).
+- Migration: không.
+- Tests: TaskExecution **450 pass** (thêm `Leader_direct_assignment_records_the_volunteer_on_their_behalf`,
+  `Offering_another_person_without_direct_assignment_is_still_forbidden`); solution build 0 warning/0 error.
+- Verify end-to-end: đơn `66914f03…` (task `03595337…`, khu Hang đá trung tâm, yêu cầu hỗ trợ PUBLISHED)
+  duyệt bằng LEADER `ngan.nguyen@…` → **200 ACCEPTED**; `support_response_member` sinh 1 dòng APPROVED gắn
+  `task_assignment_id`, yêu cầu hỗ trợ chuyển **FULFILLED**. Seed đã chạy lại để trả dữ liệu về 4 mùa 2022–2025.
+- Cần làm thêm: rebuild image `taskexecution.api` khi deploy (đã build lại trên máy dev 06/12/2026).
+
 ## 2026-12-06 (rev 60) — Gỡ hẳn API "ghi nhận lần mua" (yêu cầu bổ sung chỉ là yêu cầu)
 
 - Branch: `feat/backend-workflow-improvements`

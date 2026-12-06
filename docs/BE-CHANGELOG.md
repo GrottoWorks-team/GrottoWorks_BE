@@ -28,17 +28,21 @@
 
 ### 2. Change — phạm vi báo cáo vật tư của việc THU DỌN
 
-- Báo cáo vật tư của việc `DISMANTLE` giờ gồm **mọi dòng MO đã cấp cho các NHIỆM VỤ của công trình đó**
-  (`IAllocationStore.ListItemsOfWorkAreaTasksAsync` — `WorkAreaId = khu` **và** `TaskId IS NOT NULL`).
+- Báo cáo vật tư của việc `DISMANTLE` (do **trưởng nhóm nhiệm vụ** nộp) giờ gồm **mọi dòng MO đã cấp cho các NHIỆM VỤ của
+  công trình đó** (`IAllocationStore.ListItemsOfWorkAreaTasksAsync` — `WorkAreaId = khu` **và** `TaskId IS NOT NULL`),
+  **kể cả** dòng đã được báo cáo ở nhiệm vụ khác (khi tháo dỡ phải đối chiếu đủ).
 - **Không** gồm phiếu cấp cho khu (phiếu không gắn nhiệm vụ): phần đó MO lập **phiếu trả kho tổng** (`POST /parish-returns`).
-- Dòng nào đã nằm trong báo cáo khác thì loại khỏi báo cáo thu dọn (`ListReportedAllocationItemIdsAsync`) để MO nghiệm thu
-  không nhập kho hai lần; nếu ngược lại (báo cáo việc thường nộp sau khi vật tư đã được trả qua báo cáo thu dọn) thì trả
+- **Chống nhập kho hai lần**: ở bước nghiệm thu (`VerifyMaterialReportCommandHandler`), dòng nào đã nằm trong một báo cáo
+  khác (`ListReportedAllocationItemIdsAsync`) thì **không** sinh bút toán `TASK_RETURN` nữa — nên trưởng nhóm vẫn thấy đủ
+  danh sách để khai, mà tồn kho của khu không bị cộng trùng.
+- Việc thường (WORK/CORRECTIVE/PURCHASE) giữ nguyên: nộp sau khi vật tư đã được trả qua báo cáo khác thì trả
   `422 MATERIAL_REPORT_ALREADY_REPORTED`.
-- `GET /tasks/{taskId}/material-allocations` trả cùng phạm vi này (form FE/BE dựng báo cáo), nên FE web đã chuyển form báo cáo
+- `GET /tasks/{taskId}/material-allocations` trả đúng phạm vi này (form FE web + app mobile), nên FE web đã chuyển form báo cáo
   sang endpoint này thay vì `GET /material-allocations?taskId=` (endpoint cũ chỉ LEADER/MO/PARISH đọc được).
-  Bộ lọc **luôn bỏ qua báo cáo của chính việc đó**, nên báo cáo bị MO trả lại vẫn thấy đủ dòng để nộp lại.
-- Tests: `Dismantle_task_files_its_report_while_in_review` (3 dòng: 2 của việc thường + 1 của việc thu dọn),
-  `Dismantle_report_skips_lines_already_reported_by_another_task`, `Dismantle_task_with_nothing_allocated_files_an_empty_report`.
+  Bộ lọc luôn bỏ qua báo cáo của chính việc đó, nên báo cáo bị MO trả lại vẫn thấy đủ dòng để nộp lại.
+- Tests: `Dismantle_task_files_its_report_while_in_review`, `Dismantle_report_lists_every_task_allocation_of_the_work_area`,
+  `Verifying_a_dismantle_report_never_returns_the_same_material_twice`, `Dismantle_task_with_nothing_allocated_files_an_empty_report`,
+  `Report_form_still_lists_the_lines_of_a_task_whose_report_was_sent_back`.
 - Contract: **additive** (`GET /tasks/{id}/material-allocations` trả nhiều dòng hơn với việc thu dọn). Migration: không.
 - Verify: Resource **306** test pass, Reporting **100**, TaskExecution **450**; solution build 0 warning/0 error.
 - Cần làm thêm: rebuild image `resource.api`.

@@ -141,17 +141,46 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
-    public async Task Dismantle_report_skips_lines_already_reported_by_another_task()
+    public async Task Dismantle_report_lists_every_task_allocation_of_the_work_area()
     {
-        // 06/12/2026: dòng đã nằm trong báo cáo của nhiệm vụ khác thì không đưa vào báo cáo thu dọn
-        // — nếu không MO nghiệm thu hai báo cáo sẽ nhập kho hai lần.
+        // 06/12/2026: trưởng nhóm nhiệm vụ báo cáo THU DỌN phải thấy ĐỦ vật tư đã cấp cho các nhiệm vụ của công trình,
+        // kể cả dòng đã được báo cáo ở nhiệm vụ khác (khi tháo dỡ phải đối chiếu lại toàn bộ).
         await Submit().HandleAsync(Report());
         var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
 
-        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId, [], "Không còn vật tư thu hồi"));
+        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null), new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null)],
+            "Thu dọn cuối mùa"));
 
         dto.TaskId.Should().Be(dismantle.TaskId);
-        dto.Items.Should().BeEmpty();
+        dto.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Verifying_a_dismantle_report_never_returns_the_same_material_twice()
+    {
+        // 06/12/2026: dòng đã về kho qua báo cáo của nhiệm vụ khác thì nghiệm thu báo cáo thu dọn KHÔNG cộng tồn nữa.
+        var first = await Submit().HandleAsync(Report());
+        await Verify().HandleAsync(Verified(first));
+        var returnsAfterFirst = _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn);
+
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+        var allocation = MaterialAllocation.Create(_area.WorkAreaId, dismantle.TaskId,
+            [new AllocationLineInput(_bulb.MaterialId, 4)], DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow);
+        _inventory.Allocations.Add(allocation);
+        var fresh = allocation.Items.Single(item => item.MaterialId == _bulb.MaterialId).MaterialAllocationItemId;
+
+        var report = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [
+                new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null),
+                new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null),
+                new ReportedLineInput(fresh, 4, 0, 0, null)
+            ], "Thu dọn"));
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
+            report.Items.Select(item => new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, 0, 0)).ToList()));
+
+        // Chỉ dòng mới của việc thu dọn sinh bút toán TASK_RETURN; 2 dòng đã trả trước đó thì không.
+        _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn).Should().Be(returnsAfterFirst + 1);
     }
 
     [Fact]

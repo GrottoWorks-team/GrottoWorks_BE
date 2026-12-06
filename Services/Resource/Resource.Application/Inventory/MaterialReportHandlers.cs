@@ -105,21 +105,29 @@ public sealed class MaterialReportContext(
 
     /// <summary>
     /// 06/12/2026: phạm vi dòng cấp phát mà báo cáo của <paramref name="task"/> phải khai.
-    /// - Việc thường: đúng các dòng cấp cho việc đó (BR-45).
-    /// - Việc <b>thu dọn cuối mùa</b> (DISMANTLE): mọi dòng MO đã cấp cho <b>các nhiệm vụ</b> của công trình đó.
+    /// - Việc thường: đúng các dòng cấp cho việc đó (BR-45), trừ dòng đã nằm trong báo cáo khác (chống nhập kho 2 lần).
+    /// - Việc <b>thu dọn cuối mùa</b> (DISMANTLE) do trưởng nhóm nhiệm vụ báo cáo: <b>đủ mọi</b> dòng MO đã cấp cho
+    ///   các <b>nhiệm vụ</b> của công trình đó (kể cả dòng đã báo cáo ở nhiệm vụ khác — khi tháo dỡ phải đối chiếu đủ).
     ///   Phiếu cấp cho khu (không gắn nhiệm vụ) KHÔNG thuộc báo cáo — phần đó MO lập phiếu trả kho tổng.
-    ///   Dòng nào đã nằm trong báo cáo khác thì bỏ ra, để nghiệm thu không nhập kho hai lần; <c>AlreadyReported</c>
-    ///   cho biết đã bỏ bao nhiêu dòng như vậy.
+    ///   Chống nhập kho hai lần được xử lý ở bước <b>nghiệm thu</b> (<see cref="VerifyMaterialReportCommandHandler"/>):
+    ///   dòng đã có trong báo cáo khác thì không cộng tồn kho nữa.
     /// </summary>
     public async Task<(IReadOnlyDictionary<Guid, MaterialAllocationItem> Reportable, int AlreadyReported)> ReportScopeAsync(
         TaskProjection task, Guid? excludeReportId, CancellationToken cancellationToken)
     {
-        var candidates = task.Type == ProjectedTaskType.Dismantle
+        var dismantle = task.Type == ProjectedTaskType.Dismantle;
+        var candidates = dismantle
             ? await allocations.ListItemsOfWorkAreaTasksAsync(task.WorkAreaId, cancellationToken)
             : await allocations.ListItemsOfTaskAsync(task.TaskId, cancellationToken);
         if (candidates.Count == 0)
         {
             return (new Dictionary<Guid, MaterialAllocationItem>(), 0);
+        }
+
+        // Việc thu dọn: giữ đủ danh sách cho trưởng nhóm đối chiếu; chỉ việc thường mới loại dòng đã báo cáo.
+        if (dismantle)
+        {
+            return (candidates.ToDictionary(item => item.MaterialAllocationItemId), 0);
         }
 
         var reported = await reports.ListReportedAllocationItemIdsAsync(
@@ -381,8 +389,16 @@ public sealed class VerifyMaterialReportCommandHandler(
         var now = DateTimeOffset.UtcNow;
         report.Verify(currentUser.UserId, command.Items, now);
 
+        // 06/12/2026: báo cáo THU DỌN liệt kê đủ mọi vật tư đã cấp cho các nhiệm vụ của công trình — kể cả dòng đã
+        // được trả về kho qua báo cáo khác. Nếu cộng tồn kho cho những dòng đó nữa thì kho bị cộng hai lần, nên chỉ
+        // những dòng CHƯA từng nằm trong báo cáo nào khác mới sinh bút toán TASK_RETURN.
+        var alreadyReported = await store.ListReportedAllocationItemIdsAsync(
+            report.Items.Select(item => item.MaterialAllocationItemId).Distinct().ToList(),
+            report.TaskMaterialReportId, cancellationToken);
+
         var before = new List<ShortageTracker.Snapshot>();
-        foreach (var item in report.Items.Where(item => item.VerifiedRemaining > 0))
+        foreach (var item in report.Items.Where(item =>
+                     item.VerifiedRemaining > 0 && !alreadyReported.Contains(item.MaterialAllocationItemId)))
         {
             var materialId = allocationItems[item.MaterialAllocationItemId].MaterialId;
             before.Add(await shortages.CaptureAsync(scope, materialId, cancellationToken));

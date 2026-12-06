@@ -155,6 +155,19 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
+    public async Task Report_form_still_lists_the_lines_of_a_task_whose_report_was_sent_back()
+    {
+        // 06/12/2026: form nộp lại phải thấy đủ dòng của chính việc mình (chỉ loại dòng của BÁO CÁO KHÁC).
+        var submitted = await Submit().HandleAsync(Report());
+        await Revise().HandleAsync(new RequestReportRevisionCommand(submitted.Id, submitted.Version, "Số dư sai"));
+
+        var user = Volunteer();
+        var lines = await new ListTaskAllocationLinesQueryHandler(Context(user), user).HandleAsync(_task.TaskId);
+
+        lines.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Dismantle_task_with_nothing_allocated_files_an_empty_report()
     {
         _inventory.Allocations.Clear();

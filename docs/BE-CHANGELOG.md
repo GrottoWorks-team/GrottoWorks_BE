@@ -36,6 +36,7 @@
   `422 MATERIAL_REPORT_ALREADY_REPORTED`.
 - `GET /tasks/{taskId}/material-allocations` trả cùng phạm vi này (form FE/BE dựng báo cáo), nên FE web đã chuyển form báo cáo
   sang endpoint này thay vì `GET /material-allocations?taskId=` (endpoint cũ chỉ LEADER/MO/PARISH đọc được).
+  Bộ lọc **luôn bỏ qua báo cáo của chính việc đó**, nên báo cáo bị MO trả lại vẫn thấy đủ dòng để nộp lại.
 - Tests: `Dismantle_task_files_its_report_while_in_review` (3 dòng: 2 của việc thường + 1 của việc thu dọn),
   `Dismantle_report_skips_lines_already_reported_by_another_task`, `Dismantle_task_with_nothing_allocated_files_an_empty_report`.
 - Contract: **additive** (`GET /tasks/{id}/material-allocations` trả nhiều dòng hơn với việc thu dọn). Migration: không.

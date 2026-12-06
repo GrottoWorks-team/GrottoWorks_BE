@@ -152,7 +152,9 @@ public sealed class MaterialReportContext(
     /// </summary>
     public async Task<IReadOnlyList<TaskAllocationLineDto>> AllocationLinesAsync(TaskProjection task, CancellationToken cancellationToken)
     {
-        var items = (await ReportableItemsAsync(task, null, cancellationToken)).Values.ToList();
+        // 06/12/2026: loại trừ theo báo cáo CỦA CHÍNH VIỆC này — báo cáo bị MO trả lại vẫn phải thấy đủ dòng để nộp lại.
+        var own = await reports.GetByTaskAsync(task.TaskId, cancellationToken);
+        var items = (await ReportableItemsAsync(task, own?.TaskMaterialReportId, cancellationToken)).Values.ToList();
         if (items.Count == 0)
         {
             return [];

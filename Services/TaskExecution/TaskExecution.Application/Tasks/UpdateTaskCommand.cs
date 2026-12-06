@@ -14,7 +14,8 @@ public sealed record UpdateTaskCommand(
     int? RequiredVolunteers,
     DateTimeOffset? StartAt,
     DateTimeOffset? Deadline,
-    int? ExpectedVersion);
+    int? ExpectedVersion,
+    string? WorkInstructions = null);
 
 public sealed class UpdateTaskCommandHandler(ITaskRepository tasks, TaskScopeAccess scopeAccess,
     TaskExecution.Application.Assignments.IAssignmentStore assignments)
@@ -32,6 +33,8 @@ public sealed class UpdateTaskCommandHandler(ITaskRepository tasks, TaskScopeAcc
         var (workArea, season) = await scopeAccess.GetWorkAreaForLeaderWriteAsync(
             task.WorkAreaId,
             cancellationToken);
+
+        TaskScopeAccess.EnsureSeasonOpen(season);
 
         task.EnsurePlanningCanBeUpdated(command.ExpectedVersion);
 
@@ -56,7 +59,8 @@ public sealed class UpdateTaskCommandHandler(ITaskRepository tasks, TaskScopeAcc
             command.StartAt,
             command.Deadline,
             command.ExpectedVersion,
-            DateTimeOffset.UtcNow);
+            DateTimeOffset.UtcNow,
+            command.WorkInstructions);
 
         try
         {

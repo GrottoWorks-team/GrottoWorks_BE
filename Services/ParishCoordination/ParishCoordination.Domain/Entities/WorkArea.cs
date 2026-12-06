@@ -171,10 +171,14 @@ public sealed class WorkArea
             throw new ArgumentOutOfRangeException(nameof(completedTasks));
         if (Status == WorkAreaStatus.Completed) return false;
 
+        var noTasks = countsVerified && eligibleTasks == 0 && completedTasks == 0;
         var allCompleted = countsVerified && eligibleTasks > 0 && completedTasks == eligibleTasks;
         var target = Status;
         if (readinessReopened)
             target = WorkAreaStatus.NeedsCorrection;
+        else if (noTasks)
+            // A work area that raises no tasks (donation-only, merged…) still has to pass its checklist.
+            target = readinessConfirmed ? WorkAreaStatus.Ready : WorkAreaStatus.ReadinessReview;
         else if (allCompleted && (workStarted || Status != WorkAreaStatus.Planned))
             target = readinessConfirmed ? WorkAreaStatus.Ready : WorkAreaStatus.ReadinessReview;
         else if (workStarted || Status is WorkAreaStatus.Ready or WorkAreaStatus.ReadinessReview)
@@ -192,6 +196,19 @@ public sealed class WorkArea
         if (Status != WorkAreaStatus.Ready)
             throw new InvalidOperationException("Only a READY Work Area can be completed.");
         Status = WorkAreaStatus.Completed;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>
+    /// P1-3 (01/12/2026): the parish confirms that this area raises no task at all (donation-only, merged area…), so it
+    /// can enter the readiness review instead of waiting forever for tasks that will never exist.
+    /// </summary>
+    public void ConfirmNoWork(DateTimeOffset now)
+    {
+        if (Status is not (WorkAreaStatus.Planned or WorkAreaStatus.InProgress))
+            throw new InvalidOperationException("Only a planned or in-progress work area can be confirmed as having no work.");
+        Status = WorkAreaStatus.ReadinessReview;
         UpdatedAt = now;
         Version++;
     }

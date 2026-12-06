@@ -13,6 +13,9 @@ public enum TransactionType
     AdjustmentLost,
     AdjustmentDisposed,
 
+    /// <summary>An approved stocktake counted more usable stock than the ledger (posted positive) — F-RES-22.</summary>
+    AdjustmentSurplus,
+
     /// <summary>Parish warehouse only: stock handed down to a work area (posted negative).</summary>
     DistributionOut,
 
@@ -36,7 +39,13 @@ public enum TransactionReferenceType
     SelfPurchaseItem,
 
     /// <summary>26/11/2026: a line of a parish committee purchase receipt (parish warehouse inflow).</summary>
-    ParishPurchaseItem
+    ParishPurchaseItem,
+
+    /// <summary>An approved stocktake line posting its surplus/lost correction (F-RES-22).</summary>
+    StocktakeItem,
+
+    /// <summary>Unused stock returned from a work area to the parish warehouse (F-RES-23).</summary>
+    ParishReturnItem
 }
 
 /// <summary>
@@ -76,6 +85,7 @@ public sealed class MaterialTransaction
         TransactionType.DonationReceipt or
         TransactionType.TaskReturn or
         TransactionType.TransferIn or
+        TransactionType.AdjustmentSurplus or
         TransactionType.DistributionReturn;
 
     /// <summary>

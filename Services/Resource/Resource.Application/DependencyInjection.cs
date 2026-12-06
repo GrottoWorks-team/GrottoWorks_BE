@@ -47,7 +47,8 @@ public static class DependencyInjection
         services.AddScoped<InventoryReader>();
         services.AddScoped<RecordOpeningStockCommandHandler>();
         services.AddScoped<ListInventoryQueryHandler>();
-        services.AddScoped<GetMaterialHistoryQueryHandler>();
+        // P2-5: “còn vướng gì” trước khi trả vật tư / duyệt kiểm kê.
+        services.AddScoped<StockBlockersQueryHandler>();        services.AddScoped<GetMaterialHistoryQueryHandler>();
 
         // F-RES-15 allocations
         services.AddScoped<AllocationProjector>();
@@ -60,6 +61,7 @@ public static class DependencyInjection
         // 26/11/2026 self-purchase receipts (materials bought outside the purchase flow)
         services.AddScoped<CreateSelfPurchaseReceiptCommandHandler>();
         services.AddScoped<RecordEmergencyPurchaseCommandHandler>();
+        services.AddScoped<DecideSelfPurchaseCommandHandler>();
         services.AddScoped<ListSelfPurchaseReceiptsQueryHandler>();
 
         // F-RES-21 parish warehouse (central store) and two-step distributions
@@ -73,16 +75,40 @@ public static class DependencyInjection
         services.AddScoped<ListParishPurchasesQueryHandler>();
         services.AddScoped<ParishDistributionIssuer>();
         services.AddScoped<ParishDistributionProjector>();
+        services.AddScoped<ParishDistributionLimits>();
         services.AddScoped<CreateParishDistributionCommandHandler>();
         services.AddScoped<ListParishDistributionsQueryHandler>();
         services.AddScoped<GetParishDistributionQueryHandler>();
         services.AddScoped<ConfirmParishDistributionCommandHandler>();
         services.AddScoped<CancelParishDistributionCommandHandler>();
 
+        // F-RES-22 physical counts (end-of-season snapshot + variance)
+        services.AddScoped<StocktakeAccess>();
+        services.AddScoped<StocktakeContext>();
+        services.AddScoped<OpenStocktakeCommandHandler>();
+        services.AddScoped<UpdateStocktakeCountsCommandHandler>();
+        services.AddScoped<AddStocktakeItemCommandHandler>();        services.AddScoped<SubmitStocktakeCommandHandler>();
+        services.AddScoped<ApproveStocktakeCommandHandler>();
+        services.AddScoped<RejectStocktakeCommandHandler>();
+        services.AddScoped<ListStocktakesQueryHandler>();
+        services.AddScoped<GetStocktakeQueryHandler>();
+
+        // F-RES-23 unused stock returned from a work area to the parish warehouse
+        services.AddScoped<ParishReturnAccess>();
+        services.AddScoped<CreateParishReturnCommandHandler>();
+        services.AddScoped<ConfirmParishReturnCommandHandler>();
+        services.AddScoped<CancelParishReturnCommandHandler>();
+        services.AddScoped<ListParishReturnsQueryHandler>();
+        services.AddScoped<GetParishReturnQueryHandler>();
+
+        // Internal totals for the Reporting finance statement (F-RPT-07)
+        services.AddScoped<InternalFinanceQueries>();
+
         // F-RES-17 task material reports
         services.AddScoped<MaterialReportContext>();
         services.AddScoped<SubmitMaterialReportCommandHandler>();
         services.AddScoped<ListTaskMaterialReportsQueryHandler>();
+        services.AddScoped<ListTaskAllocationLinesQueryHandler>();
         services.AddScoped<VerifyMaterialReportCommandHandler>();
         services.AddScoped<RequestReportRevisionCommandHandler>();
 
@@ -91,6 +117,7 @@ public static class DependencyInjection
         services.AddScoped<ISupportTransferStarter>(provider => provider.GetRequiredService<StartSupportTransferCommandHandler>());
         services.AddScoped<SupportTransferOperationHandler>();
         services.AddScoped<ConfirmTransferReceiptCommandHandler>();
+        services.AddScoped<GetSupportTransferQueryHandler>();
 
         // F-RES-05 shortages
         services.AddScoped<ShortageTracker>();

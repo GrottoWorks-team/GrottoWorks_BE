@@ -67,7 +67,7 @@ public sealed partial class IntegrationEventIngestionHandler(INotificationEventS
         var sourceMessage = message;
         if(message.EventType=="support.request.published")AddSafeSupportRequirements(message.Payload,[]);
         var notifications = MapNotifications(message, out var requiresContext);
-        if(requiresContext && audience is not null && message.EventType is ("support.request.published" or "planning.season.activated" or "planning.season.completed" or "planning.season.archived" or "purchase.request.submitted"))
+        if(requiresContext && audience is not null && message.EventType is ("support.request.published" or "planning.season.activated" or "planning.season.completed" or "planning.season.archived" or "purchase.request.submitted" or "reporting.finance-statement.published"))
         {
             var recipients=await audience.ResolveAsync(message,cancellationToken);
             if(recipients is not null)
@@ -118,7 +118,9 @@ public sealed partial class IntegrationEventIngestionHandler(INotificationEventS
 
         if (message.EventType is "purchase.request.submitted" or "purchase.request.decided" or
             "readiness.item.failed" or "recognition.entry.created" or
-            "parish.distribution.issued" or "parish.distribution.received")
+            "parish.distribution.issued" or "parish.distribution.received" or
+            "material.stocktake.reviewed" or "material.parish-return.decided" or
+            "reporting.finance-statement.published")
             return MapUpstreamWorkflow(message, out requiresContext);
 
         if (message.EventType == "task.status.changed" && GetString(payload, "status") is "COMPLETED" or "REVISION_REQUIRED")

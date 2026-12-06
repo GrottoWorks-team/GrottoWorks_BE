@@ -33,6 +33,14 @@ public static class InventoryEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        app.MapGet("/api/v1/work-areas/{workAreaId:guid}/stock-blockers", StockBlockersAsync)
+            .WithName("listWorkAreaStockBlockers")
+            .WithTags("Materials")
+            .RequireAuthorization(policy => policy.RequireRole(Readers))
+            .Produces<ApiResponse<IReadOnlyList<StockBlockerDto>>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         app.MapPost("/api/v1/material-allocations", AllocateAsync)
             .WithName("allocateMaterial")
             .WithTags("Materials")
@@ -47,8 +55,7 @@ public static class InventoryEndpoints
         app.MapGet("/api/v1/material-allocations", ListAllocationsAsync)
             .WithName("listMaterialAllocations")
             .WithTags("Materials")
-            .RequireAuthorization(policy => policy.RequireRole(Readers))
-            .Produces<PagedResponse<MaterialAllocationDto>>()
+            .RequireAuthorization(policy => policy.RequireRole(Readers))            .Produces<PagedResponse<MaterialAllocationDto>>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
 
         app.MapPost("/api/v1/inventory-adjustments", AdjustAsync)
@@ -61,6 +68,14 @@ public static class InventoryEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+
+        app.MapGet("/api/v1/support-response-materials/{itemId:guid}/support-transfer", GetSupportTransferAsync)
+            .WithName("getSupportTransfer")
+            .WithTags("Support")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer))
+            .Produces<ApiResponse<SupportTransferDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         app.MapPost("/api/v1/support-response-materials/{itemId:guid}/confirm-receipt", ConfirmTransferReceiptAsync)
             .WithName("confirmSupportMaterialReceipt")
@@ -151,8 +166,14 @@ public static class InventoryEndpoints
         return Results.Json(ApiResults.Ok(transaction, httpContext), statusCode: StatusCodes.Status201Created);
     }
 
-    private static async Task<IResult> ConfirmTransferReceiptAsync(
+    private static async Task<IResult> GetSupportTransferAsync(
         Guid itemId,
+        HttpContext httpContext,
+        GetSupportTransferQueryHandler handler,
+        CancellationToken cancellationToken) =>
+        Results.Ok(ApiResults.Ok(await handler.HandleAsync(itemId, cancellationToken), httpContext));
+
+    private static async Task<IResult> ConfirmTransferReceiptAsync(        Guid itemId,
         ConfirmTransferReceiptRequest request,
         HttpContext httpContext,
         ConfirmTransferReceiptCommandHandler handler,
@@ -166,6 +187,13 @@ public static class InventoryEndpoints
     }
 
     /// <summary><c>AllocationFilter</c>: seasonId, workAreaId, taskId, materialId; newest first; paged.</summary>
+    private static async Task<IResult> StockBlockersAsync(
+        Guid workAreaId,
+        HttpContext httpContext,
+        StockBlockersQueryHandler handler,
+        CancellationToken cancellationToken) =>
+        Results.Ok(ApiResults.Ok(await handler.HandleAsync(workAreaId, cancellationToken), httpContext));
+
     private static async Task<IResult> ListAllocationsAsync(
         HttpContext httpContext,
         ListMaterialAllocationsQueryHandler handler,

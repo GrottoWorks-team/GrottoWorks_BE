@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Reporting.Domain.Exports;
+using Reporting.Domain.Finance;
 using Reporting.Domain.Inbox;
 using Reporting.Domain.ReadModels;
 using Reporting.Domain.Recognition;
@@ -41,6 +42,12 @@ public sealed class ReportingDbContext(DbContextOptions<ReportingDbContext> opti
     public DbSet<ReadinessHistoryEntry> ReadinessHistory => Set<ReadinessHistoryEntry>();
 
     public DbSet<ReportExportJob> ReportExportJobs => Set<ReportExportJob>();
+
+    /// <summary>F-RPT-07: the frozen (or draft) money statement of a parish season.</summary>
+    public DbSet<SeasonFinanceStatement> SeasonFinanceStatements => Set<SeasonFinanceStatement>();
+
+    /// <summary>P1-5: append-only cash book (thu/chi) of a parish season.</summary>
+    public DbSet<FundTransaction> FundTransactions => Set<FundTransaction>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

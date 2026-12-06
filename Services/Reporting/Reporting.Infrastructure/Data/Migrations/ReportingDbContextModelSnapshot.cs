@@ -147,6 +147,213 @@ namespace Reporting.Infrastructure.Data.Migrations
                     b.ToTable("report_export_job", (string)null);
                 });
 
+            modelBuilder.Entity("Reporting.Domain.Finance.FundTransaction", b =>
+                {
+                    b.Property<Guid>("FundTransactionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fund_transaction_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("category");
+
+                    b.Property<string>("CounterpartyName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("counterparty_name");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateOnly>("OccurredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("occurred_on");
+
+                    b.Property<Guid>("PaidByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("paid_by_user_id");
+
+                    b.Property<Guid>("ParishId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parish_id");
+
+                    b.Property<string>("ReceiptReference")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("receipt_reference");
+
+                    b.Property<Guid>("SeasonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("season_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("void_reason");
+
+                    b.Property<DateTimeOffset?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.Property<Guid?>("VoidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voided_by_user_id");
+
+                    b.HasKey("FundTransactionId");
+
+                    b.HasIndex("ParishId", "SeasonId", "OccurredOn")
+                        .HasDatabaseName("ix_fund_transaction_parish_season_date");
+
+                    b.ToTable("fund_transaction", null, t =>
+                        {
+                            t.HasCheckConstraint("fund_transaction_amount_positive", "\"amount\" > 0");
+
+                            t.HasCheckConstraint("fund_transaction_expense_needs_voucher", "\"kind\" <> 'EXPENSE' OR \"receipt_reference\" IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Reporting.Domain.Finance.SeasonFinanceStatement", b =>
+                {
+                    b.Property<Guid>("SeasonFinanceStatementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("season_finance_statement_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<decimal>("FundBalance")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("fund_balance");
+
+                    b.Property<decimal>("FundExpense")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("fund_expense");
+
+                    b.Property<decimal>("FundIncome")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("fund_income");
+
+                    b.Property<string>("LinesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("lines");
+
+                    b.Property<decimal>("MoneyIn")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("money_in");
+
+                    b.Property<decimal>("NetAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("net_amount");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("statement_note");
+
+                    b.Property<Guid>("ParishId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parish_id");
+
+                    b.Property<decimal>("ParishPurchaseCost")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("parish_purchase_cost");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<Guid?>("PublishedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("published_by_user_id");
+
+                    b.Property<decimal>("PurchaseCost")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("purchase_cost");
+
+                    b.Property<Guid>("SeasonId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("season_id");
+
+                    b.Property<decimal>("SelfPurchaseCost")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("self_purchase_cost");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("statement_status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("SeasonFinanceStatementId");
+
+                    b.HasIndex("ParishId", "SeasonId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_season_finance_statement_parish_season");
+
+                    b.ToTable("season_finance_statement", null, t =>
+                        {
+                            t.HasCheckConstraint("season_finance_statement_non_negative", "\"money_in\" >= 0 AND \"purchase_cost\" >= 0 AND \"self_purchase_cost\" >= 0 AND \"parish_purchase_cost\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Reporting.Domain.Inbox.ProcessedEvent", b =>
                 {
                     b.Property<Guid>("EventId")
@@ -908,6 +1115,11 @@ namespace Reporting.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("season_id");
 
+                    b.Property<decimal?>("EstimatedBudget")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("estimated_budget");
+
                     b.Property<long>("SourceVersion")
                         .HasColumnType("bigint")
                         .HasColumnName("source_version");
@@ -1054,6 +1266,26 @@ namespace Reporting.Infrastructure.Data.Migrations
                     b.ToTable("work_area_scope", (string)null);
                 });
 
+            modelBuilder.Entity("Reporting.Infrastructure.Messaging.ScopeReplicationReceipt", b =>
+                {
+                    b.Property<string>("Consumer")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("consumer");
+
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("event_id");
+
+                    b.Property<DateTimeOffset>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
+                    b.HasKey("Consumer", "EventId");
+
+                    b.ToTable("scope_replication_inbox", (string)null);
+                });
+
             modelBuilder.Entity("Reporting.Infrastructure.Outbox.OutboxMessage", b =>
                 {
                     b.Property<Guid>("EventId")
@@ -1143,7 +1375,6 @@ namespace Reporting.Infrastructure.Data.Migrations
                         .IsRequired();
                 });
 #pragma warning restore 612, 618
-            modelBuilder.ApplyConfiguration(new Reporting.Infrastructure.Messaging.ScopeReplicationReceiptConfiguration());
         }
     }
 }

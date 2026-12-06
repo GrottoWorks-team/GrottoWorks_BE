@@ -46,7 +46,7 @@ public static partial class SupportRequestEndpoints
     {
         var group=app.MapGroup("/api/v1").WithTags("Support").RequireAuthorization();
         group.MapPost("/support-requests/{requestId:guid}/publish",PublishAsync).WithName("publishSupportRequest")
-            .RequireAuthorization(p=>p.RequireRole(GrottoWorksRoles.Leader))
+            .RequireAuthorization(p=>p.RequireRole(GrottoWorksRoles.Leader,GrottoWorksRoles.MaterialOfficer))
             .Produces<ApiResponse<SupportRequestDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
             .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409)
             .Produces<ProblemDetails>(412).Produces<ProblemDetails>(422).Produces<ProblemDetails>(503);
@@ -54,7 +54,7 @@ public static partial class SupportRequestEndpoints
             .Produces<PagedResponse<SupportRequestDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
             .Produces<ProblemDetails>(403);
         group.MapPost("/support-requests",CreateAsync).WithName("createSupportRequest")
-            .RequireAuthorization(p=>p.RequireRole(GrottoWorksRoles.Leader))
+            .RequireAuthorization(p=>p.RequireRole(GrottoWorksRoles.Leader,GrottoWorksRoles.MaterialOfficer))
             .Produces<ApiResponse<SupportRequestDto>>(201).Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
             .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409)
             .Produces<ProblemDetails>(412).Produces<ProblemDetails>(422).Produces<ProblemDetails>(503);
@@ -62,7 +62,7 @@ public static partial class SupportRequestEndpoints
             .Produces<ApiResponse<SupportRequestDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
             .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404);
         group.MapPatch("/support-requests/{requestId:guid}",UpdateAsync).WithName("updateSupportRequest")
-            .RequireAuthorization(p=>p.RequireRole(GrottoWorksRoles.Leader))
+            .RequireAuthorization(p=>p.RequireRole(GrottoWorksRoles.Leader,GrottoWorksRoles.MaterialOfficer))
             .Produces<ApiResponse<SupportRequestDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
             .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409)
             .Produces<ProblemDetails>(412).Produces<ProblemDetails>(422).Produces<ProblemDetails>(503);

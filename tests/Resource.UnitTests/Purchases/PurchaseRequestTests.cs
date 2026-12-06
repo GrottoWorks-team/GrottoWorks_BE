@@ -329,6 +329,22 @@ public sealed class PurchaseRequestTests
     }
 
     [Fact]
+    public async Task The_requester_cannot_decide_their_own_request()
+    {
+        // P2-12: cùng một người vừa lập vừa duyệt thì mất kiểm soát nội bộ.
+        var pending = await Pending(Line(_cable, 5));
+
+        // A parish account that happens to be the same person who raised the request.
+        (await Fails(() => Decide(ParishUser(_officer)).ApproveAsync(new PurchaseRequestCommand(pending.Id, null))))
+            .Code.Should().Be("PURCHASE_SELF_APPROVAL_DENIED");
+        (await Fails(() => Decide(ParishUser(_officer)).RejectAsync(new PurchaseRequestCommand(pending.Id, null, "Tự từ chối"))))
+            .Code.Should().Be("PURCHASE_SELF_APPROVAL_DENIED");
+
+        var stillPending = await Decide().ApproveAsync(new PurchaseRequestCommand(pending.Id, null));
+        stillPending.Status.Should().Be(PurchaseRequestStatus.Approved);
+    }
+
+    [Fact]
     public async Task Rejection_needs_a_reason()
     {
         var pending = await Pending(Line(_cable, 5));

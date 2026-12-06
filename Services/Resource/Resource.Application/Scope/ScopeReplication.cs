@@ -45,7 +45,7 @@ public static class ScopeReplicationMapping
             throw new FormatException("Invalid task snapshot envelope.");
         return new(snapshot.TaskId, snapshot.WorkAreaId, snapshot.Name,
             Status<ProjectedTaskType>(snapshot.TaskType), Status<ProjectedTaskStatus>(snapshot.Status),
-            snapshot.PurchaseRequestId, snapshot.AssigneeUserIds, snapshot.SourceVersion);
+            snapshot.PurchaseRequestId, snapshot.AssigneeUserIds, snapshot.SourceVersion, snapshot.CreatedByUserId);
     }
 }
 

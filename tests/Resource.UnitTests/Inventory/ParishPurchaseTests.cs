@@ -100,4 +100,13 @@ public sealed class ParishPurchaseTests
         (await Fails(() => Handler().HandleAsync(Bought() with { SeasonId = Guid.NewGuid() }))).Code
             .Should().BeOneOf("SEASON_NOT_FOUND", "SEASON_SCOPE_NOT_FOUND", "PARISH_SEASON_NOT_FOUND");
     }
+
+    /// <summary>05/12/2026: mùa đã chốt thì không ghi thêm phiếu mua kho tổng (SEASON_CLOSED).</summary>
+    [Fact]
+    public async Task A_completed_season_rejects_new_parish_purchases()
+    {
+        _scopes.Seasons.Single().Apply(SeasonStatus.Completed, 2, DateTimeOffset.UtcNow);
+
+        (await Fails(() => Handler().HandleAsync(Bought()))).Code.Should().Be("SEASON_CLOSED");
+    }
 }

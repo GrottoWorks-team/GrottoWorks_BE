@@ -25,7 +25,9 @@ public sealed record AssignmentDto(Guid Id, Guid TaskId, Guid VolunteerId, Assig
 
 public sealed partial class AssignmentService(IAssignmentStore assignments, ITaskRepository tasks,
     TaskScopeAccess scopeAccess, ActiveUserAccess users, ICurrentUser user, TaskEventRecorder events,
-    TaskExecution.Application.Support.ISupportAssignmentLifecycle support)
+    TaskExecution.Application.Support.ISupportAssignmentLifecycle support,
+    TaskExecution.Application.Support.ISupportTaskLink supportLink,
+    TaskExecution.Application.Support.SupportDirectAssignmentLink? directSupportLink = null)
 {
     public async Task<AssignmentDto> RespondAsync(Guid assignmentId, bool accept, string? reason, int? expectedVersion,
         CancellationToken cancellationToken = default)
@@ -69,8 +71,39 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
         }, cancellationToken);
     }
 
-    public async Task<AssignmentDto> AssignAsync(AssignVolunteerCommand command, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// P2-2 (01/12/2026): the leader marks an accepted member as absent; the slot is freed at once so a pending
+    /// applicant can take it (the task used to stay “full” with a member who never came).
+    /// </summary>
+    public async Task<AssignmentDto> MarkNoShowAsync(Guid assignmentId, string reason, int? expectedVersion,
+        CancellationToken cancellationToken = default)
     {
+        var assignmentInfo = await assignments.GetAsync(assignmentId, cancellationToken)
+            ?? throw DomainRuleException.NotFound("TASK_ASSIGNMENT_NOT_FOUND", "The assignment does not exist.");
+        return await assignments.InTaskTransactionAsync(assignmentInfo.TaskId, async () =>
+        {
+            var assignment = await assignments.GetForUpdateAsync(assignmentId, cancellationToken)
+                ?? throw DomainRuleException.NotFound("TASK_ASSIGNMENT_NOT_FOUND", "The assignment does not exist.");
+            var task = await tasks.GetByIdForUpdateAsync(assignment.TaskId, cancellationToken)
+                ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
+            var (area, _) = await scopeAccess.GetWorkAreaForLeaderWriteAsync(task.WorkAreaId, cancellationToken);
+            await users.EnsureCallerAsync(area.ParishId, cancellationToken);
+
+            assignment.MarkNoShow(reason, expectedVersion, DateTimeOffset.UtcNow);
+            task.RegisterAssignmentChange(DateTimeOffset.UtcNow);
+            task.ClearInvalidTeamLeaderForCurrentChange(assignment.Id);
+            events.Record(TaskEventTypes.AssignmentNoShow, task, area, new
+            {
+                assignmentId = assignment.Id, taskId = task.Id, workAreaId = area.WorkAreaId,
+                volunteerUserId = assignment.VolunteerId, leaderUserId = area.LeaderUserId,
+                reason = assignment.ResponseReason
+            });
+            await assignments.SaveAsync(cancellationToken);
+            return AssignmentDto.From(assignment);
+        }, cancellationToken);
+    }
+
+    public async Task<AssignmentDto> AssignAsync(AssignVolunteerCommand command, CancellationToken cancellationToken = default)    {
         return await assignments.InTaskTransactionAsync(command.TaskId, async () =>
         {
             var task = await tasks.GetByIdForUpdateAsync(command.TaskId, cancellationToken)
@@ -81,6 +114,12 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
             // supply request; a volunteer only buys in an emergency during a task (Resource emergency-purchases).
             var volunteer = await users.EnsureActiveAsync(command.VolunteerId, area.ParishId,
                 task.Type == TaskType.Purchase ? GrottoWorksRoles.Parish : GrottoWorksRoles.Volunteer, cancellationToken);
+            // 03/12/2026: phân công trực tiếp chỉ dùng TNV của chính cộng đoàn sở hữu khu, trừ khi khu đã phát
+            // hành yêu cầu hỗ trợ nhân lực cho chính nhiệm vụ này (trước đây trưởng khu lách được luật
+            // "chỉ làm việc của cộng đoàn mình" bằng nút phân công tay).
+            if (task.Type != TaskType.Purchase)
+                await EnsureSameCommunityOrSupportAsync(task, area, volunteer, cancellationToken,
+                    "TASK_ASSIGNEE_OUTSIDE_AREA");
             task.EnsureRecruitmentAllowed();
 
             var existing = await assignments.ListAsync(task.Id, cancellationToken);
@@ -102,12 +141,14 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
                 status = "PENDING", assignmentType = "DIRECT"
             });
             await assignments.SaveAsync(cancellationToken);
+            // 03/12/2026: phân công trực tiếp cũng phải được ghi vào yêu cầu hỗ trợ nhân lực đang mở (nếu có).
+            if (directSupportLink is not null)
+                await directSupportLink.LinkAsync(task.Id, volunteer.UserId, assignment.Id, user.UserId, cancellationToken);
             return AssignmentDto.From(assignment, warnings);
         }, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<AssignmentDto>> ListAsync(Guid taskId, CancellationToken cancellationToken = default)
-    {
+    public async Task<IReadOnlyList<AssignmentDto>> ListAsync(Guid taskId, CancellationToken cancellationToken = default)    {
         var task = await tasks.GetByIdAsync(taskId, cancellationToken)
             ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
         await scopeAccess.GetWorkAreaForLeaderReadAsync(task.WorkAreaId, cancellationToken);
@@ -123,6 +164,15 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
     public async Task<IReadOnlyList<AssignmentDto>> MyAssignmentsAsync(CancellationToken cancellationToken = default) =>
         (await assignments.ListForVolunteerAsync(user.UserId, cancellationToken))
         .Select(row => AssignmentDto.From(row)).ToList();
+
+    /// <summary>
+    /// 03/12/2026: đơn đăng ký (APPLICATION) của chính TNV — app đọc trạng thái thật từ BE thay cho cache cục bộ
+    /// trên từng thiết bị (cache cũ khiến TNV khác đăng nhập cùng máy thấy "đang đăng ký" dù chưa bấm).
+    /// </summary>
+    public async Task<IReadOnlyList<TaskApplicationDto>> MyApplicationsAsync(CancellationToken cancellationToken = default) =>
+        (await assignments.ListForVolunteerAsync(user.UserId, cancellationToken))
+        .Where(row => row.Type == AssignmentType.Application)
+        .Select(TaskApplicationDto.From).ToList();
 
     public static void EnsureNoDuplicate(IReadOnlyList<TaskAssignment> existing, Guid volunteerId)
     {
@@ -146,4 +196,5 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
                 throw new DomainRuleException("TASK_SKILL_MISMATCH", "The volunteer does not meet all required skills and minimum levels.");
         }
     }
+
 }

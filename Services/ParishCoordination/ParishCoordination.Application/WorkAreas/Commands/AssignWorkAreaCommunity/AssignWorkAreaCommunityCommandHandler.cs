@@ -38,7 +38,7 @@ public sealed class AssignWorkAreaCommunityCommandHandler(
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
         EnsureCanAssignCommunity();
 
-        if (season.Status is SeasonStatus.Archived)
+        if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
             return AssignWorkAreaCommunityResult.SeasonInvalidState();
         }

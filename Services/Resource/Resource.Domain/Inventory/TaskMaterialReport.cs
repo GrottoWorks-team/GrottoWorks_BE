@@ -56,13 +56,18 @@ public sealed class TaskMaterialReport
     public IReadOnlyList<TaskMaterialReportItem> Items => _items;
 
     /// <param name="allocated">Allocation items of the task (BR-45) with their allocated quantity.</param>
+    /// <param name="allowEmpty">
+    /// 03/12/2026: a DISMANTLE task with nothing allocated still has to confirm “no recovered materials”; the
+    /// TaskExecution approval requires a material report even when the report has zero lines.
+    /// </param>
     public static TaskMaterialReport Submit(
         Guid taskId,
         Guid volunteerUserId,
         IReadOnlyDictionary<Guid, decimal> allocated,
         IReadOnlyCollection<ReportedLineInput> lines,
         string? note,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool allowEmpty = false)
     {
         var report = new TaskMaterialReport
         {
@@ -70,7 +75,7 @@ public sealed class TaskMaterialReport
             TaskId = taskId,
             Status = MaterialReportStatus.Submitted
         };
-        report.Fill(volunteerUserId, allocated, lines, note, now);
+        report.Fill(volunteerUserId, allocated, lines, note, now, allowEmpty);
         return report;
     }
 
@@ -91,7 +96,8 @@ public sealed class TaskMaterialReport
         IReadOnlyDictionary<Guid, decimal> allocated,
         IReadOnlyCollection<ReportedLineInput> lines,
         string? note,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool allowEmpty = false)
     {
         if (Status != MaterialReportStatus.RevisionRequired)
         {
@@ -99,7 +105,7 @@ public sealed class TaskMaterialReport
         }
 
         Status = MaterialReportStatus.Submitted;
-        Fill(volunteerUserId, allocated, lines, note, now);
+        Fill(volunteerUserId, allocated, lines, note, now, allowEmpty);
     }
 
     /// <summary>The officer enters verified values for every item (BR-47, BR-48).</summary>
@@ -145,9 +151,9 @@ public sealed class TaskMaterialReport
         }
     }
 
-    private void Fill(Guid volunteerUserId, IReadOnlyDictionary<Guid, decimal> allocated, IReadOnlyCollection<ReportedLineInput> lines, string? note, DateTimeOffset now)
+    private void Fill(Guid volunteerUserId, IReadOnlyDictionary<Guid, decimal> allocated, IReadOnlyCollection<ReportedLineInput> lines, string? note, DateTimeOffset now, bool allowEmpty = false)
     {
-        if (allocated.Count == 0)
+        if (allocated.Count == 0 && !allowEmpty)
         {
             throw new DomainRuleException("TASK_HAS_NO_ALLOCATION", "Nothing was allocated to this task, so there is nothing to report.");
         }
@@ -158,7 +164,7 @@ public sealed class TaskMaterialReport
         {
             throw DomainRuleException.Validation(
                 "MATERIAL_REPORT_ITEMS_MISMATCH",
-                "Report every material allocated to the task exactly once, and nothing else (BR-45).");
+                "Report every material allocated to the task (for a dismantle task: every material allocated to the work area's tasks) exactly once, and nothing else (BR-45).");
         }
 
         var cleaned = string.IsNullOrWhiteSpace(note) ? null : note.Trim();

@@ -106,11 +106,8 @@ Mẫu request: `Resource.Api.http`.
 | `GET /api/v1/borrowed-items/overdue` | `listOverdueBorrowedItems` | MO — `date`, `withinDays` (mặc định 2) | F-RES-18 |
 | `POST /api/v1/borrowed-items/{id}/issue` · `PUT …/assignment` · `POST …/return` · `POST …/incidents` | `issueBorrowedItem` · `assignBorrowedItem` · `returnBorrowedItem` · `recordBorrowedItemIncident` | MO | F-RES-18 |
 | `PATCH /api/v1/donations/{id}` | `adjustDonation` | MO của work area/season — sửa một receipt, lý do bắt buộc, đối soát kho | F-RES-14 |
-| `POST /api/v1/purchase-requests/{id}/purchases` | `recordPurchase` | MO của khu — buyer = user PARISH có assignment ACCEPTED của task PURCHASE (BR-30 đổi); kho chưa tăng (BR-26) | F-RES-09 |
-| `POST /api/v1/purchases/{id}/receipts` | `attachPurchaseReceipt` | MO/người ghi nhận hoặc buyer — `FileReference[]` (≤ 5); NEEDS_INFO → SUBMITTED | F-RES-09 |
-| `POST /api/v1/purchases/{id}/confirm-delivery` | `confirmPurchaseDelivery` | MO của khu — usable → `PURCHASE_DELIVERY` vào **kho tổng**, tự tạo phiếu phân xuống `IN_TRANSIT` cho khu | F-RES-10 |
-| `POST /api/v1/purchases/{id}/request-info` | `requestPurchaseInfo` | MO của work area — lý do bắt buộc | F-RES-10 |
-| `POST /api/v1/purchases/{id}/approve-cost-overrun` | `approveCostOverrun` | **PARISH** (BR-32 đổi 26/11/2026) | F-RES-11 |
+| ~~`POST /api/v1/purchase-requests/{id}/purchases`~~ | ~~`recordPurchase`~~ | **Gỡ 06/12/2026** — yêu cầu bổ sung không gắn tiền; Ban phụ trách mua qua `POST /api/v1/parish-inventory/purchases` | F-RES-09 |
+| ~~`POST /api/v1/purchases/{id}/receipts`~~ · `~~/confirm-delivery`~~ · `~~/request-info`~~ · `~~/approve-cost-overrun`~~ | — | **Gỡ 06/12/2026** (cùng lý do trên); handler/domain còn trong code nhưng không còn route | F-RES-09/10/11 |
 | `PUT /internal/work-area-scopes/{id}` | — | Service (`X-Internal-Api-Key`) — feed tạm | F-RES-01 |
 | `PUT /internal/season-scopes/{id}` | — | Service (`X-Internal-Api-Key`) — feed tạm | F-RES-01 |
 | `PUT /internal/task-scopes/{id}` | — | Service (`X-Internal-Api-Key`) — feed tạm `task_projection` (work area, type, status, assignee ACCEPTED) | F-RES-01 |
@@ -163,13 +160,10 @@ giờ chạm được tồn kho tổng — kể cả qua lỗi truy vấn.
 - Event: `purchase.request.submitted` (kèm `leaderUserId` để báo Leader), `purchase.request.decided` (`decision` =
   `APPROVED|REJECTED`, `decidedByUserId`, `note`) — Task (F-TSK-17) chỉ cho tạo task PURCHASE khi APPROVED.
   Payload: `Resource.Contracts/Events/PurchaseRequest*.cs`, cần Lâm review (plan §4.2 "giữa S4 chốt với Lâm").
-- Mua và nhận hàng (F-RES-09/10/11): request APPROVED → **BUYER_ASSIGNED** khi `task_projection` có task PURCHASE của
-  request với assignee (thay cho event `task.purchase-task.assigned`) → **PURCHASED** khi **MO của khu** ghi purchase
-  (buyer = user PARISH của assignee, hoặc user PARISH đã duyệt request khi assignee không phải PARISH; kho chưa tăng —
-  BR-26) → MO xác nhận giao: `usable + unusable ≤ purchased`, chỉ usable → `PURCHASE_DELIVERY` **vào kho tổng**
-  (`reference = PURCHASE_ITEM`, post 1 lần) + tự tạo phiếu phân xuống `IN_TRANSIT` cho khu (origin `PURCHASE`); đủ mọi
-  dòng → **COMPLETED**, thiếu → **PARTIALLY_RECEIVED** (vẫn giữ chỗ phần chưa giao trong chặn vượt shortage). Event
-  `purchase.delivery.confirmed` để Task tự đóng task PURCHASE (BR-65).
+- ~~Mua và nhận hàng (F-RES-09/10/11)~~: **đã gỡ 06/12/2026.** Yêu cầu bổ sung chỉ là yêu cầu — không gắn tiền.
+  Ban phụ trách mua trực tiếp cho kho tổng (`POST /api/v1/parish-inventory/purchases`) rồi phát hành phiếu phân
+  xuống khu (`SUPPLEMENT`, gắn `purchaseRequestId`); người khác tự mua thì đi luồng hoàn tiền `self-purchases`.
+  Domain/handler `Purchase` vẫn còn để đọc dữ liệu cũ nhưng **không còn route**.
 - BR-32: `costOverrun` = chi phí purchase > dự toán còn lại (tổng `estimatedCost` − chi phí các purchase đã CONFIRMED);
   khi đó cần **PARISH** `approveCostOverrun` trước khi MO xác nhận (đổi 26/11/2026). Request không có dự toán → không chặn.
 - Hóa đơn: `receipt_file_ids` (≤ 5) lưu tạm id file — chờ F-NTF-01 kiểm tra quyền sở hữu/trạng thái file (BR-69).
@@ -310,7 +304,7 @@ Event (bảng "Event" ở trên) ghi vào `integration_event_outbox`, `OutboxDis
 - `recordPurchase` cần `Idempotency-Key` (F-PLT-07); file hóa đơn chờ F-NTF-01.
 - `recordDirectDonation` cần `Idempotency-Key` (Contract 4.1) nhưng `IdempotencyFilter` (F-PLT-07, Lâm) chưa có → client
   retry có thể ghi trùng donation. Bằng chứng ảnh (`evidenceFileIds`) chờ F-NTF-01.
-- Gateway: `/purchase-requests/{id}/purchase-tasks` thuộc Task (F-TSK-17) — khi Lâm thêm cần route riêng `Order: -1`.
+- Gateway: `/purchase-requests/{id}/purchase-tasks` đã **bỏ** 02/12/2026 (leader khu không còn tạo nhiệm vụ đi mua).
 - Chưa có integration test tự động (Testcontainers); đã smoke E2E trên PostgreSQL 16 + gateway.
 - **Kho tổng (26/11/2026)**: Reporting đã consume `parish.material.stock.changed` → `rm_parish_material_line` + dòng
   "Kho tổng giáo xứ" trong báo cáo vật tư; NotificationAudit đã map `parish.distribution.issued/received` và báo ban

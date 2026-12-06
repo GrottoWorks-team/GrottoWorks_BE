@@ -35,6 +35,12 @@ public interface IFileObjectStorage
         string objectKey,
         TimeSpan lifetime,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 03/12/2026: đọc thẳng object để phục vụ qua API gateway (`GET /files/{id}/content`) — không phụ thuộc CORS
+    /// của bucket (R2 cần cấu hình CORS riêng, trình duyệt/WebView sẽ chặn tải .glb nếu thiếu).
+    /// </summary>
+    Task<ObjectReadResult> OpenReadAsync(string objectKey, CancellationToken cancellationToken);
     Task DeleteAsync(string objectKey, CancellationToken cancellationToken);
 }
 
@@ -48,6 +54,28 @@ public sealed record StoredObjectInspection(
     string? ContentType,
     string Sha256,
     string DetectedContentType);
+
+/// <summary>Nội dung object đọc qua gateway (stream + metadata để đặt header).</summary>
+public sealed record ObjectReadResult(Stream Content, string? ContentType, long? LengthBytes);
+
+/// <summary>
+/// 03/12/2026: quy tắc đọc file dùng chung cho `download-url` và `content`:
+/// chủ sở hữu, ảnh sơ đồ của giáo xứ, và mẫu 3D trong catalog (dùng chung toàn hệ thống).
+/// </summary>
+internal static class FileReadAccess
+{
+    public static bool CanRead(FileObject file, ICurrentUser currentUser)
+    {
+        if (!currentUser.IsAuthenticated) return false;
+        if (file.UploadedByUserId == currentUser.UserId) return true;
+        if (file.Status is not (FileObjectStatus.Uploaded or FileObjectStatus.Attached)) return false;
+        if (file.Purpose == FilePurpose.DesignAsset) return true;
+        if (file.Purpose == FilePurpose.MapImage && file.ReferenceType == "PARISH")
+            return currentUser.Role == GrottoWorksRoles.Admin ||
+                (currentUser.ParishId.HasValue && file.ReferenceId == currentUser.ParishId);
+        return false;
+    }
+}
 
 public sealed class FileStorageUnavailableException(string message, Exception? innerException = null)
     : Exception(message, innerException);
@@ -155,13 +183,7 @@ public sealed class GetFileDownloadHandler(
     public async Task<FileDownloadDto> HandleAsync(Guid fileId, CancellationToken cancellationToken)
     {
         var file = await repository.GetAsync(fileId, cancellationToken);
-        var isSharedMapImage = file is not null
-            && file.Purpose == FilePurpose.MapImage
-            && file.Status is (FileObjectStatus.Uploaded or FileObjectStatus.Attached)
-            && file.ReferenceType == "PARISH"
-            && (currentUser.Role == GrottoWorksRoles.Admin
-                || (currentUser.ParishId.HasValue && file.ReferenceId == currentUser.ParishId));
-        if (file is null || (!isSharedMapImage && file.UploadedByUserId != currentUser.UserId))
+        if (file is null || !FileReadAccess.CanRead(file, currentUser))
         {
             throw new DomainException("FILE_NOT_FOUND", "The file does not exist.", 404);
         }

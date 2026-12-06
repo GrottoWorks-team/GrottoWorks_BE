@@ -71,6 +71,23 @@ public sealed class BorrowedItemTests
     }
 
     [Fact]
+    public async Task Accepting_an_offer_can_link_the_catalog_material_it_covers()
+    {
+        // P2-3: gắn vật tư để phần đã mượn trừ vào thiếu hụt của khu (không mua trùng).
+        var material = Guid.NewGuid();
+        var offer = await Offer().HandleAsync(new OfferItemForLoanCommand(Input()));
+
+        var accepted = await Commands().AcceptAsync(
+            new AcceptLoanOfferCommand(offer.Id, null, _area.WorkAreaId, null, material));
+
+        accepted.MaterialId.Should().Be(material);
+        // Chào không gắn vật tư vẫn hợp lệ (đồ ngoài danh mục).
+        var other = await Offer().HandleAsync(new OfferItemForLoanCommand(Input(owner: "Bà Maria")));
+        (await Commands().AcceptAsync(new AcceptLoanOfferCommand(other.Id, null, _area.WorkAreaId, null)))
+            .MaterialId.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Lender_name_and_a_future_return_date_are_required()
     {
         (await Fails(() => Offer().HandleAsync(new OfferItemForLoanCommand(Input(owner: " "))))).Code.Should().Be("LOAN_OWNER_NAME_REQUIRED");

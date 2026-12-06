@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Resource.Application.Inventory;
 using Resource.Domain;
+using Resource.Domain.Contributions;
 using Resource.Domain.Inventory;
 using Resource.Domain.Scope;
 using Resource.Infrastructure.Data;
@@ -51,6 +52,27 @@ public sealed class InventoryStore(ResourceDbContext dbContext) : IInventoryStor
         return await query
             .GroupBy(transaction => new { transaction.WorkAreaId, transaction.MaterialId })
             .Select(group => new QuantityByMaterial(group.Key.WorkAreaId, group.Key.MaterialId, group.Sum(transaction => transaction.Quantity)))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>05/12/2026: unused stock already returned to the parish warehouse — see IInventoryStore.</summary>
+    public async Task<IReadOnlyList<QuantityByMaterial>> GetParishReturnTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds,
+        Guid? materialId,
+        CancellationToken cancellationToken = default)
+    {
+        var query = dbContext.MaterialTransactions.AsNoTracking()
+            .Where(transaction => workAreaIds.Contains(transaction.WorkAreaId) &&
+                                  transaction.ReferenceType == TransactionReferenceType.ParishReturnItem);
+        if (materialId is { } material)
+        {
+            query = query.Where(transaction => transaction.MaterialId == material);
+        }
+
+        return await query
+            .GroupBy(transaction => new { transaction.WorkAreaId, transaction.MaterialId })
+            .Select(group => new QuantityByMaterial(group.Key.WorkAreaId, group.Key.MaterialId,
+                group.Sum(transaction => -transaction.Quantity)))
             .ToListAsync(cancellationToken);
     }
 
@@ -117,8 +139,32 @@ public sealed class InventoryStore(ResourceDbContext dbContext) : IInventoryStor
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<MaterialTransaction>> ListTransactionsAsync(TransactionQuery query, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// P2-3: quantity lent to each work area per material — accepted/issued/in-use loans the officer matched to a
+    /// catalog material. Not stock (never in the ledger) but it covers the requirement.
+    /// </summary>
+    public async Task<IReadOnlyList<QuantityByMaterial>> GetBorrowedTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds,
+        Guid? materialId,
+        CancellationToken cancellationToken = default)
     {
+        var query = dbContext.Set<BorrowedItem>().AsNoTracking()
+            .Where(item => item.MaterialId != null && item.WorkAreaId != null &&
+                (item.Status == BorrowedItemStatus.Accepted || item.Status == BorrowedItemStatus.Issued ||
+                 item.Status == BorrowedItemStatus.InUse))
+            .Where(item => workAreaIds.Contains(item.WorkAreaId!.Value));
+        if (materialId is { } material)
+        {
+            query = query.Where(item => item.MaterialId == material);
+        }
+
+        return await query
+            .GroupBy(item => new { WorkAreaId = item.WorkAreaId!.Value, MaterialId = item.MaterialId!.Value })
+            .Select(group => new QuantityByMaterial(group.Key.WorkAreaId, group.Key.MaterialId, group.Sum(item => item.Quantity)))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MaterialTransaction>> ListTransactionsAsync(TransactionQuery query, CancellationToken cancellationToken = default)    {
         var transactions = dbContext.MaterialTransactions.AsNoTracking()
             .Where(transaction => transaction.MaterialId == query.MaterialId && query.WorkAreaIds.Contains(transaction.WorkAreaId));
 

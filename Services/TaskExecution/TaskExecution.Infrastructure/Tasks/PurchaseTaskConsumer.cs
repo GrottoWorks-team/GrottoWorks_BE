@@ -79,13 +79,15 @@ public sealed class PurchaseTaskEventHandler(TaskExecutionDbContext db,IScopeEve
                 return;
             }
             var delivery=message.Payload.Deserialize<PurchaseDeliveryConfirmed>(Json) ?? throw new FormatException("Missing purchase delivery.");
-            if(delivery.TaskId==Guid.Empty || delivery.PurchaseRequestId==Guid.Empty || delivery.BuyerUserId==Guid.Empty || delivery.PurchaseId==Guid.Empty ||
+            if(delivery.PurchaseRequestId==Guid.Empty || delivery.BuyerUserId==Guid.Empty || delivery.PurchaseId==Guid.Empty ||
                 delivery.RequestStatus is not ("PARTIALLY_RECEIVED" or "COMPLETED") || delivery.Items is null || delivery.Items.Count==0 ||
                 delivery.Items.Any(row=>row.MaterialId==Guid.Empty || row.ReceivedUsableQuantity<0 || row.ReceivedUnusableQuantity<0 ||
                     row.ReceivedUsableQuantity+row.ReceivedUnusableQuantity>row.PurchasedQuantity)) throw new FormatException("Invalid purchase delivery.");
-            await transactions.InTaskTransactionAsync(delivery.TaskId,async ()=>
+            // 02/12/2026: the leader no longer creates PURCHASE tasks, so most deliveries carry no task — nothing to complete.
+            if(delivery.TaskId is not { } purchaseTaskId || purchaseTaskId==Guid.Empty) return;
+            await transactions.InTaskTransactionAsync(purchaseTaskId,async ()=>
             {
-                var task=await db.Tasks.SingleOrDefaultAsync(row=>row.Id==delivery.TaskId,ct)
+                var task=await db.Tasks.SingleOrDefaultAsync(row=>row.Id==purchaseTaskId,ct)
                     ?? throw new InvalidOperationException("Purchase task is missing; retry/reconcile before acknowledgement.");
                 var area=await db.WorkAreaScopes.SingleAsync(row=>row.WorkAreaId==task.WorkAreaId,ct);
                 if(task.Type!=TaskType.Purchase || task.PurchaseRequestId!=delivery.PurchaseRequestId || task.WorkAreaId!=delivery.WorkAreaId ||

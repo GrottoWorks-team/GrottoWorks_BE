@@ -25,6 +25,8 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
         builder.Property(task => task.Type).HasColumnName("task_type")
             .HasConversion(EnumText.Converter<TaskType>()).HasMaxLength(30).IsRequired();
         builder.Property(task => task.PurchaseRequestId).HasColumnName("purchase_request_id");
+        // P2-10: báo cáo vật tư đã được nộp cho việc thu dọn (task-service nghe material-report.submitted).
+        builder.Property(task => task.MaterialReportReceived).HasColumnName("material_report_received").HasDefaultValue(false).IsRequired();
         builder.Property(task => task.TeamLeaderAssignmentId).HasColumnName("team_leader_assignment_id");
         builder.HasOne<TaskAssignment>().WithMany()
             .HasForeignKey(task => new { task.Id, task.TeamLeaderAssignmentId })
@@ -36,6 +38,7 @@ public sealed class WorkTaskConfiguration : IEntityTypeConfiguration<WorkTask>
         builder.Property(task => task.Name).HasColumnName("task_name").HasMaxLength(160).IsRequired();
         builder.Property(task => task.Description).HasColumnName("task_description").HasMaxLength(2000);
         builder.Property(task => task.CompletionCriteria).HasColumnName("completion_criteria").HasMaxLength(4000);
+        builder.Property(task => task.WorkInstructions).HasColumnName("work_instructions").HasMaxLength(4000);
         builder.Property(task => task.Priority).HasColumnName("task_priority")
             .HasConversion(EnumText.Converter<TaskPriority>()).HasMaxLength(30).IsRequired();
         builder.Property(task => task.EstimatedMinutes).HasColumnName("estimated_minutes").IsRequired();

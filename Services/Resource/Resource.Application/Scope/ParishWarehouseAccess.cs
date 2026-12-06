@@ -46,6 +46,33 @@ public sealed class ParishWarehouseAccess(IWorkAreaScopeStore scopes, ICurrentUs
             throw new DomainRuleException("SEASON_READ_ONLY", "The season is archived; its data is read-only.");
         }
 
+        // 05/12/2026: COMPLETED cũng là đã chốt — không tạo mới tồn đầu kỳ/điều chỉnh/phiếu mua/phân bổ.
+        if (season.Status == SeasonStatus.Completed)
+        {
+            throw new DomainRuleException(
+                "SEASON_CLOSED",
+                "The season is completed; the parish warehouse is read-only.",
+                DomainErrorKind.Conflict);
+        }
+
+        return (season, parishId);
+    }
+
+    /// <summary>
+    /// 05/12/2026: for the end-of-season flows that finish a season (parish returns, stocktakes) — only an ARCHIVED
+    /// season is read-only, a COMPLETED one still accepts the closeout.
+    /// </summary>
+    public async Task<(SeasonScope Season, Guid ParishId)> RequireCloseoutSeasonAsync(
+        Guid seasonId,
+        CancellationToken cancellationToken = default)
+    {
+        var parishId = RequireWriteParish();
+        var season = await ReadSeasonAsync(seasonId, parishId, cancellationToken);
+        if (season.Status == SeasonStatus.Archived)
+        {
+            throw new DomainRuleException("SEASON_READ_ONLY", "The season is archived; its data is read-only.");
+        }
+
         return (season, parishId);
     }
 

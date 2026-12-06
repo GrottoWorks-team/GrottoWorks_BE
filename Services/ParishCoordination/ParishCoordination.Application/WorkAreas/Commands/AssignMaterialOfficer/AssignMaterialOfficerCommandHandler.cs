@@ -38,7 +38,7 @@ public sealed class AssignMaterialOfficerCommandHandler(
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
         EnsureCanAssignMaterialOfficer();
 
-        if (season.Status is SeasonStatus.Archived)
+        if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
             return AssignMaterialOfficerResult.SeasonInvalidState();
         }

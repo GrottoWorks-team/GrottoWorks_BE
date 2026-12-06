@@ -85,10 +85,12 @@ public sealed class TaskStartService(ITaskRepository tasks, IAssignmentStore ass
             var accepted = await CountAcceptedAsync(taskId, ct);
             var now = clock.GetUtcNow();
             var warnings = GetWarnings(task, accepted, task.Materials.Count == 0 ? [] : shortages, now);
+            var previousStatus = task.Status;
             task.Start(user.UserId, now);
             events.Record(TaskEventTypes.StatusChanged, task, area, new
             {
-                taskId, workAreaId = area.WorkAreaId, previousStatus = "NOT_STARTED", status = "IN_PROGRESS",
+                taskId, workAreaId = area.WorkAreaId,
+                previousStatus = previousStatus == TaskState.Open ? "OPEN" : "NOT_STARTED", status = "IN_PROGRESS",
                 startedByUserId = user.UserId, startedAt = now
             });
             await assignments.SaveAsync(ct);
@@ -181,11 +183,18 @@ public sealed class TaskStartService(ITaskRepository tasks, IAssignmentStore ass
         var blockers = new List<TaskStartReason>();
         if (task.Type == TaskType.Purchase)
             blockers.Add(new("TASK_TYPE_INVALID", "Purchase tasks start through check-in approval."));
-        if (task.Status != TaskState.NotStarted)
-            blockers.Add(new(task.Status == TaskState.Open ? "TASK_NOT_PUBLISHED" : "TASK_INVALID_STATE",
-                "Only a NOT_STARTED task can be started. Mark an OPEN task ready first."));
-        if (season.Status != SeasonScopeStatus.Active)
-            blockers.Add(new("TASK_START_SEASON_NOT_ACTIVE", "The owning season must be ACTIVE."));
+        if (task.Status is not (TaskState.Open or TaskState.NotStarted))
+            blockers.Add(new("TASK_INVALID_STATE",
+                "Only an open or ready task can be started."));
+        // 03/12/2026: việc thu dọn chạy sau khi mùa đã sẵn sàng — cho bắt đầu cả khi mùa READY.
+        var seasonAllowsStart = task.Type == TaskType.Dismantle
+            ? season.Status is SeasonScopeStatus.Active or SeasonScopeStatus.Ready
+            : season.Status == SeasonScopeStatus.Active;
+        if (!seasonAllowsStart)
+            blockers.Add(new("TASK_START_SEASON_NOT_ACTIVE",
+                task.Type == TaskType.Dismantle
+                    ? "The owning season must be ACTIVE or READY."
+                    : "The owning season must be ACTIVE."));
         return blockers;
     }
 

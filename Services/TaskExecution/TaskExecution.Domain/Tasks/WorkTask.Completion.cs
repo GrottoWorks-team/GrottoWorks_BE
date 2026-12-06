@@ -6,7 +6,8 @@ public sealed partial class WorkTask
     {
         if (Version != 1 || Status != TaskStatus.Open || type == TaskType.Work ||
             (type == TaskType.Purchase && (!purchaseRequestId.HasValue || purchaseRequestId == Guid.Empty)) ||
-            (type == TaskType.Corrective && purchaseRequestId.HasValue))
+            (type == TaskType.Corrective && purchaseRequestId.HasValue) ||
+            (type == TaskType.Dismantle && purchaseRequestId.HasValue))
             throw DomainRuleException.Validation("TASK_TYPE_INVALID", "Special type and purchase link must be valid at creation.");
         Type=type; PurchaseRequestId=purchaseRequestId;
     }
@@ -32,11 +33,28 @@ public sealed partial class WorkTask
         if (submission) Status = TaskStatus.Submitted;
         UpdatedAt=now.ToUniversalTime(); Version++;
     }
+    /// <summary>Idempotent: Resource's <c>material-report.submitted</c> may be redelivered.</summary>
+    public void MarkMaterialReportReceived()
+    {
+        MaterialReportReceived = true;
+    }
+
+    /// <summary>03/12/2026: the officer sent the report back for revision — a dismantle task must file a fresh one.</summary>
+    public void UnmarkMaterialReportReceived()
+    {
+        MaterialReportReceived = false;
+    }
+
     public void ReviewCompletion(bool approve, int? version, DateTimeOffset now)
     {
         EnsureVersion(version);
         if (Type == TaskType.Purchase || Status != TaskStatus.Submitted)
             throw new DomainRuleException("TASK_INVALID_STATE", "Only submitted work or corrective tasks can be reviewed.");
+        // P2-10 (01/12/2026): a dismantling task removes structures and returns tools/materials — closing it without a
+        // material report is how material quietly disappears, so the report must be filed first.
+        if (approve && Type == TaskType.Dismantle && !MaterialReportReceived)
+            throw new DomainRuleException("TASK_MATERIAL_REPORT_REQUIRED",
+                "Thu dọn phải có báo cáo vật tư (kể cả vật tư thu hồi) trước khi nghiệm thu hoàn thành.");
         Status=approve ? TaskStatus.Completed : TaskStatus.RevisionRequired;
         UpdatedAt=now.ToUniversalTime(); Version++;
     }

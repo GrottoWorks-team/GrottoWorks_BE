@@ -49,7 +49,7 @@ public sealed class MaterialReportTests
     private FakeCurrentUser Officer(Guid? id = null) => new(id ?? _officer, GrottoWorksRoles.MaterialOfficer, Parish);
 
     private MaterialReportContext Context(FakeCurrentUser user) =>
-        new(_tasks, new FakeAllocationStore(_inventory), _catalog, new WorkAreaAccess(_scopes, user));
+        new(_tasks, new FakeAllocationStore(_inventory), _reports, _catalog, new WorkAreaAccess(_scopes, user));
 
     private SubmitMaterialReportCommandHandler Submit(FakeCurrentUser? user = null)
     {
@@ -67,7 +67,7 @@ public sealed class MaterialReportTests
     private RequestReportRevisionCommandHandler Revise(FakeCurrentUser? user = null)
     {
         var current = user ?? Officer();
-        return new(Context(current), _reports, new WorkAreaAccess(_scopes, current));
+        return new(Context(current), _reports, new WorkAreaAccess(_scopes, current), _events, current, new FakeUnitOfWork());
     }
 
     private Guid ItemOf(Material material) => _allocation.Items.Single(item => item.MaterialId == material.MaterialId).MaterialAllocationItemId;
@@ -116,6 +116,100 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
+    public async Task Dismantle_task_files_its_report_while_in_review()
+    {
+        // 03/12/2026: TaskExecution chỉ cho nghiệm thu DISMANTLE khi đã có báo cáo vật tư, nên báo cáo phải nộp
+        // được lúc task còn SUBMITTED (trước approve), không đợi tới COMPLETED.
+        // 06/12/2026: báo cáo thu dọn phải gồm TẤT CẢ vật tư đã phân cho công trình (mọi nhiệm vụ của khu),
+        // không chỉ phiếu cấp cho chính việc thu dọn.
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+        var allocation = MaterialAllocation.Create(_area.WorkAreaId, dismantle.TaskId,
+            [new AllocationLineInput(_cable.MaterialId, 12)], DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow);
+        _inventory.Allocations.Add(allocation);
+        var item = allocation.Items.Single(i => i.MaterialId == _cable.MaterialId).MaterialAllocationItemId;
+
+        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [
+                new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null),
+                new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null),
+                new ReportedLineInput(item, 12, 0, 0, null)
+            ], "Thu hồi dây điện"));
+
+        dto.TaskId.Should().Be(dismantle.TaskId);
+        dto.Items.Should().HaveCount(3); // 2 dòng của việc thường trong khu + 1 dòng của việc thu dọn
+        _events.Events.Single().Payload.Should().BeOfType<MaterialReportSubmitted>().Which.TaskId.Should().Be(dismantle.TaskId);
+    }
+
+    [Fact]
+    public async Task Dismantle_report_lists_every_task_allocation_of_the_work_area()
+    {
+        // 06/12/2026: trưởng nhóm nhiệm vụ báo cáo THU DỌN phải thấy ĐỦ vật tư đã cấp cho các nhiệm vụ của công trình,
+        // kể cả dòng đã được báo cáo ở nhiệm vụ khác (khi tháo dỡ phải đối chiếu lại toàn bộ).
+        await Submit().HandleAsync(Report());
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+
+        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null), new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null)],
+            "Thu dọn cuối mùa"));
+
+        dto.TaskId.Should().Be(dismantle.TaskId);
+        dto.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Verifying_a_dismantle_report_never_returns_the_same_material_twice()
+    {
+        // 06/12/2026: dòng đã về kho qua báo cáo của nhiệm vụ khác thì nghiệm thu báo cáo thu dọn KHÔNG cộng tồn nữa.
+        var first = await Submit().HandleAsync(Report());
+        await Verify().HandleAsync(Verified(first));
+        var returnsAfterFirst = _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn);
+
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+        var allocation = MaterialAllocation.Create(_area.WorkAreaId, dismantle.TaskId,
+            [new AllocationLineInput(_bulb.MaterialId, 4)], DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow);
+        _inventory.Allocations.Add(allocation);
+        var fresh = allocation.Items.Single(item => item.MaterialId == _bulb.MaterialId).MaterialAllocationItemId;
+
+        var report = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [
+                new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null),
+                new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null),
+                new ReportedLineInput(fresh, 4, 0, 0, null)
+            ], "Thu dọn"));
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
+            report.Items.Select(item => new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, 0, 0)).ToList()));
+
+        // Chỉ dòng mới của việc thu dọn sinh bút toán TASK_RETURN; 2 dòng đã trả trước đó thì không.
+        _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn).Should().Be(returnsAfterFirst + 1);
+    }
+
+    [Fact]
+    public async Task Report_form_still_lists_the_lines_of_a_task_whose_report_was_sent_back()
+    {
+        // 06/12/2026: form nộp lại phải thấy đủ dòng của chính việc mình (chỉ loại dòng của BÁO CÁO KHÁC).
+        var submitted = await Submit().HandleAsync(Report());
+        await Revise().HandleAsync(new RequestReportRevisionCommand(submitted.Id, submitted.Version, "Số dư sai"));
+
+        var user = Volunteer();
+        var lines = await new ListTaskAllocationLinesQueryHandler(Context(user), user).HandleAsync(_task.TaskId);
+
+        lines.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Dismantle_task_with_nothing_allocated_files_an_empty_report()
+    {
+        _inventory.Allocations.Clear();
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+
+        var dto = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId, [], "Không có vật tư thu hồi"));
+
+        dto.TaskId.Should().Be(dismantle.TaskId);
+        dto.Items.Should().BeEmpty();
+        _events.Events.Single().Payload.Should().BeOfType<MaterialReportSubmitted>().Which.TaskId.Should().Be(dismantle.TaskId);
+    }
+
+    [Fact]
     public async Task Officer_recovers_materials_of_a_cancelled_task_through_the_report()
     {
         // V-04: the materials of a cancelled task were stuck as allocated; the verified remainder now returns to stock.
@@ -145,6 +239,49 @@ public sealed class MaterialReportTests
         // A completed task stays the assignees' report (BR-44): the officer only verifies it.
         var completed = _tasks.Seed(_area.WorkAreaId, ProjectedTaskStatus.Completed, _volunteer);
         (await Fails(() => Submit(Officer()).HandleAsync(Report() with { TaskId = completed.TaskId }))).Code.Should().Be("MATERIAL_REPORT_NOT_ASSIGNEE");
+    }
+
+    [Fact]
+    public async Task The_task_leader_reports_the_surplus_and_the_officer_returns_it_to_the_area_store()
+    {
+        // 02/12/2026: leader CỦA VIỆC (người lập task) giữ vật tư dư nên được báo cáo; MO nghiệm thu → hàng dư về kho khu.
+        var taskLeader = Guid.NewGuid();
+        _tasks.Creator = taskLeader;
+        var completed = _tasks.Seed(_area.WorkAreaId, ProjectedTaskStatus.Completed, _volunteer);
+        _inventory.Allocations.Clear();
+        var allocation = MaterialAllocation.Create(_area.WorkAreaId, completed.TaskId,
+            [new AllocationLineInput(_cable.MaterialId, 30), new AllocationLineInput(_bulb.MaterialId, 10)], DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow);
+        _inventory.Allocations.Add(allocation);
+        Guid ItemId(Guid materialId) => allocation.Items.Single(item => item.MaterialId == materialId).MaterialAllocationItemId;
+        var leader = new FakeCurrentUser(taskLeader, GrottoWorksRoles.Leader, Parish);
+        var reportCommand = new SubmitMaterialReportCommand(completed.TaskId,
+            [
+                new ReportedLineInput(ItemId(_cable.MaterialId), 12, 0, 1, null),
+                new ReportedLineInput(ItemId(_bulb.MaterialId), 4, 1, 0, null)
+            ], "Còn dư sau khi tháo");
+
+        var report = await Submit(leader).HandleAsync(reportCommand);
+
+        report.ReportedBy.Should().Be(taskLeader);
+        report.Status.Should().Be(MaterialReportStatus.Submitted);
+        // Chưa nghiệm thu thì kho khu chưa đổi.
+        (await new InventoryReader(_inventory, _catalog).ReadAsync([_area], _cable.MaterialId)).Single()
+            .Unallocated.Should().Be(70);
+
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
+            [new VerifiedLineInput(report.Items.Single(i => i.MaterialId == _cable.MaterialId).Id, 12, 0, 1),
+             new VerifiedLineInput(report.Items.Single(i => i.MaterialId == _bulb.MaterialId).Id, 4, 1, 0)]));
+
+        // 12 m dây + 4 bóng dư trở lại tồn của khu (TASK_RETURN), không cần chuyển về kho tổng.
+        _inventory.Ledger.Where(t => t.Type == TransactionType.TaskReturn).Sum(t => t.Quantity).Should().Be(16);
+        (await new InventoryReader(_inventory, _catalog).ReadAsync([_area], _cable.MaterialId)).Single()
+            .Unallocated.Should().Be(82);
+
+        // Trưởng khu (không phải leader của việc) và leader của việc khác đều không được báo cáo việc này.
+        var areaLeader = new FakeCurrentUser(_area.LeaderUserId!.Value, GrottoWorksRoles.Leader, Parish);
+        (await Fails(() => Submit(areaLeader).HandleAsync(reportCommand))).Code.Should().Be("MATERIAL_REPORT_NOT_ASSIGNEE");
+        var otherTaskLeader = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Leader, Parish);
+        (await Fails(() => Submit(otherTaskLeader).HandleAsync(reportCommand))).Code.Should().Be("MATERIAL_REPORT_NOT_ASSIGNEE");
     }
 
     [Fact]
@@ -233,6 +370,21 @@ public sealed class MaterialReportTests
         resubmitted.Id.Should().Be(submitted.Id);
         resubmitted.Status.Should().Be(MaterialReportStatus.Submitted);
         resubmitted.Items.Single(i => i.MaterialId == _cable.MaterialId).ReportedRemainingQuantity.Should().Be(9);
+    }
+
+    [Fact]
+    public async Task Revision_request_publishes_the_event_that_resets_the_task_flag()
+    {
+        // 03/12/2026: báo cáo bị trả lại → TaskExecution phải hạ cờ để việc thu dọn không duyệt bằng báo cáo cũ.
+        var submitted = await Submit().HandleAsync(Report());
+        var revised = await Revise().HandleAsync(new RequestReportRevisionCommand(submitted.Id, null, "Đếm lại số dây còn"));
+
+        revised.Status.Should().Be(MaterialReportStatus.RevisionRequired);
+        var published = _events.Events.Last().Payload.Should().BeOfType<MaterialReportRevisionRequested>().Which;
+        published.TaskId.Should().Be(_task.TaskId);
+        published.TaskMaterialReportId.Should().Be(submitted.Id);
+        published.RequestedBy.Should().Be(_officer);
+        _events.Events.Last().EventType.Should().Be(MaterialReportRevisionRequested.EventType);
     }
 
     [Fact]

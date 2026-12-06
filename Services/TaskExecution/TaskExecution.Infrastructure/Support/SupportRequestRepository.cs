@@ -7,10 +7,74 @@ using Npgsql;
 
 namespace TaskExecution.Infrastructure.Support;
 
-public sealed partial class SupportRequestRepository(TaskExecutionDbContext db) : ISupportRequestRepository
+public sealed partial class SupportRequestRepository(TaskExecutionDbContext db) : ISupportRequestRepository, ISupportTaskLink
 {
+    /// <summary>
+    /// 02/12/2026: TNV khác cộng đoàn chỉ được đăng ký nhiệm vụ khi khu đã phát hành yêu cầu hỗ trợ nhân lực
+    /// cho chính nhiệm vụ đó (vị trí có `taskId` trùng). Dùng cho luật `TASK_APPLICATION_OUTSIDE_AREA`.
+    /// </summary>
+    public Task<bool> HasOpenStaffingPositionAsync(Guid taskId, CancellationToken cancellationToken) =>
+        db.SupportRequests.AsNoTracking()
+            .Where(request => request.SupportType == SupportType.Staffing &&
+                (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled))
+            .SelectMany(request => request.Positions)
+            .AnyAsync(position => position.TaskId == taskId, cancellationToken);
+
+    /// <summary>
+    /// 03/12/2026: khu đang xin hỗ trợ nhân lực đã phát hành (có vị trí gắn nhiệm vụ) — TNV cộng đoàn khác được đọc
+    /// danh sách nhiệm vụ của khu đó, khớp luật `TASK_APPLICATION_OUTSIDE_AREA` ở bước nộp đơn.
+    /// </summary>
+    public Task<bool> HasOpenStaffingForAreaAsync(Guid workAreaId, CancellationToken cancellationToken) =>
+        db.SupportRequests.AsNoTracking()
+            .Where(request => request.WorkAreaId == workAreaId &&
+                request.SupportType == SupportType.Staffing &&
+                (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled))
+            .SelectMany(request => request.Positions)
+            .AnyAsync(position => position.TaskId != null, cancellationToken);
+
+    public async Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId,
+        CancellationToken cancellationToken)
+    {
+        var areaIds = db.WorkAreaScopes.AsNoTracking()
+            .Where(area => area.LeaderUserId == leaderUserId)
+            .Select(area => area.WorkAreaId);
+        return await (
+                from item in db.Set<SupportResponseMaterial>().AsNoTracking()
+                join request in db.SupportRequests.AsNoTracking() on item.RequestId equals request.Id
+                where areaIds.Contains(item.SourceWorkAreaId) &&
+                      item.Status == SupportMaterialStatus.Pending &&
+                      item.SourceApprovedBy == null &&
+                      (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled)
+                orderby item.Id
+                select new SupportSourceOffer(item.RequestId, item.Id, item.SourceWorkAreaId, request.WorkAreaId,
+                    item.MaterialId, item.OfferedQuantity, item.Note, item.Version, request.CreatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<Guid?> FindRequestIdByMemberAsync(Guid memberId,CancellationToken cancellationToken)=>
         db.Set<SupportResponseMember>().Where(member=>member.Id==memberId).Select(member=>(Guid?)member.RequestId).SingleOrDefaultAsync(cancellationToken);
+
+    /// <summary>03/12/2026: yêu cầu vật tư đang mở của khu/mùa, theo thứ tự tạo (chia quyên góp lần lượt).</summary>
+    public async Task<IReadOnlyList<SupportRequest>> GetOpenMaterialRequestsAsync(Guid workAreaId, Guid seasonId,
+        CancellationToken cancellationToken) =>
+        await db.SupportRequests
+            .Include(request => request.Materials)
+            .Where(request => request.WorkAreaId == workAreaId && request.SeasonId == seasonId &&
+                (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled) &&
+                (request.SupportType == SupportType.Material || request.SupportType == SupportType.MaterialDonation))
+            .OrderBy(request => request.CreatedAt).ThenBy(request => request.Id)
+            .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<SupportRequest>> GetOpenStaffingRequestsForTaskAsync(Guid taskId,
+        CancellationToken cancellationToken) =>
+        await db.SupportRequests
+            .Include(request => request.Positions)
+            .Include(request => request.Responses).ThenInclude(response => response.Members)
+            .Where(request => request.SupportType == SupportType.Staffing &&
+                (request.Status == SupportRequestStatus.Published || request.Status == SupportRequestStatus.PartiallyFulfilled) &&
+                request.Positions.Any(position => position.TaskId == taskId))
+            .OrderBy(request => request.CreatedAt).ThenBy(request => request.Id)
+            .ToListAsync(cancellationToken);
     public async Task<T> InRequestTransactionAsync<T>(Guid requestId,Func<Task<T>> operation,CancellationToken cancellationToken)
     {
         if (db.Database.CurrentTransaction is not null)

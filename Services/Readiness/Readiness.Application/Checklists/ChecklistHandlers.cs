@@ -120,15 +120,30 @@ public sealed class ChecklistLoader(IReadinessCheckStore store, WorkAreaAccess a
         return (checklist, scope);
     }
 
+    /// <summary>02/12/2026: the parish board decides readiness (results, confirm, reopen), season writable.</summary>
+    public async Task<(ReadinessChecklist Checklist, WorkAreaScope Scope)> ForParishAsync(Guid checkId, long? version,
+        CancellationToken cancellationToken, bool planningOnly = false)
+    {
+        var (checklist, _) = await ForReadAsync(checkId, cancellationToken);
+        var scope = planningOnly
+            ? await access.ForParishPlanningAsync(checklist.WorkAreaId, cancellationToken)
+            : await access.ForParishWriteAsync(checklist.WorkAreaId, cancellationToken);
+        checklist.EnsureVersion(version);
+        return (checklist, scope);
+    }
+
     public static DomainRuleException NotFound() => DomainRuleException.NotFound("READINESS_CHECK_NOT_FOUND", "The readiness check does not exist.");
 }
 
-/// <summary>F-RDY-02 <c>createReadinessCheck</c> (LEADER of the work area): one checklist per work area, leader-defined items (D-04).</summary>
+/// <summary>
+/// F-RDY-02 <c>createReadinessCheck</c> (02/12/2026: PARISH of the parish, season PLANNING): one checklist per work area,
+/// created together with the work area — the parish defines the items, the leader later uploads the evidence.
+/// </summary>
 public sealed class CreateReadinessCheckCommandHandler(WorkAreaAccess access, IReadinessCheckStore store)
 {
     public async Task<ReadinessCheckDto> HandleAsync(CreateReadinessCheckCommand command, CancellationToken cancellationToken = default)
     {
-        var scope = await access.ForLeaderWriteAsync(command.WorkAreaId, cancellationToken);
+        var scope = await access.ForParishPlanningAsync(command.WorkAreaId, cancellationToken);
         var checklist = ReadinessChecklist.Create(scope.WorkAreaId, command.Name, command.Items);
         if (await store.ExistsForWorkAreaAsync(scope.WorkAreaId, cancellationToken))
         {
@@ -141,12 +156,15 @@ public sealed class CreateReadinessCheckCommandHandler(WorkAreaAccess access, IR
     }
 }
 
-/// <summary>F-RDY-02 <c>replaceReadinessItems</c> (LEADER) and <c>getReadinessCheck</c> (PARISH, LEADER, MO of the parish).</summary>
+/// <summary>
+/// F-RDY-02 <c>replaceReadinessItems</c> (PARISH while the season is PLANNING) and <c>getReadinessCheck</c>
+/// (PARISH, LEADER, MO of the parish).
+/// </summary>
 public sealed class ChecklistDefinitionHandler(ChecklistLoader loader, IReadinessCheckStore store)
 {
     public async Task<ReadinessCheckDto> ReplaceItemsAsync(ReplaceItemsCommand command, CancellationToken cancellationToken = default)
     {
-        var (checklist, scope) = await loader.ForLeaderAsync(command.CheckId, command.Version, cancellationToken);
+        var (checklist, scope) = await loader.ForParishAsync(command.CheckId, command.Version, cancellationToken, planningOnly: true);
         checklist.ReplaceItems(command.Items);
         await store.SaveChangesAsync(cancellationToken);
         return ReadinessCheckDto.From(checklist, scope);
@@ -160,8 +178,8 @@ public sealed class ChecklistDefinitionHandler(ChecklistLoader loader, IReadines
 }
 
 /// <summary>
-/// F-RDY-03/04/05 inspection commands of the leader of the work area: first result, corrective task link (BR-66), recheck.
-/// A failed result publishes <c>readiness.item.failed</c>.
+/// F-RDY-03/04/05 inspection commands of the parish board (02/12/2026 — the leader only uploads evidence and submits):
+/// first result, corrective task link (BR-66), recheck. A failed result publishes <c>readiness.item.failed</c>.
 /// </summary>
 public sealed class InspectionCommandHandler(
     ChecklistLoader loader,
@@ -182,7 +200,11 @@ public sealed class InspectionCommandHandler(
     /// <summary>Creates a corrective task through the durable caller, or links an existing task of this work area.</summary>
     public async Task<ReadinessItemDto> LinkCorrectiveTaskAsync(LinkCorrectiveTaskCommand command, CancellationToken cancellationToken = default)
     {
-        var (checklist, scope) = await loader.ForLeaderAsync(command.CheckId, command.Version, cancellationToken);
+        // 03/12/2026: the failed item is remediated by the work-area leader (BR-66); the parish board keeps the right
+        // to link too (they record Failed and may prepare the correction while defining the checklist).
+        var (checklist, scope) = currentUser.Role == GrottoWorksRoles.Leader
+            ? await loader.ForLeaderAsync(command.CheckId, command.Version, cancellationToken)
+            : await loader.ForParishAsync(command.CheckId, command.Version, cancellationToken);
         var target = checklist.Item(command.ItemId);
         if (command.TaskId is null)
         {
@@ -213,7 +235,7 @@ public sealed class InspectionCommandHandler(
 
     private async Task<ReadinessItemDto> InspectAsync(ItemResultCommand command, bool recheck, CancellationToken cancellationToken)
     {
-        var (checklist, scope) = await loader.ForLeaderAsync(command.CheckId, command.Version, cancellationToken);
+        var (checklist, scope) = await loader.ForParishAsync(command.CheckId, command.Version, cancellationToken);
         var target = checklist.Item(command.ItemId);
         await using var reservation = await files.ReserveAsync(command.EvidenceFileIds, FilePurposes.ReadinessEvidence, currentUser.UserId, target.ReadinessItemId, cancellationToken);
         var now = DateTimeOffset.UtcNow;
@@ -278,9 +300,25 @@ public sealed class AttachEvidenceCommandHandler(
 }
 
 /// <summary>
-/// F-RDY-05 <c>confirmAreaReadiness</c> (LEADER, work area in READINESS_REVIEW, BR-52 → 409 while a mandatory item is not
-/// PASSED) and
-/// <c>reopenReadinessCheck</c> (PARISH of the parish or LEADER of the work area, reason required — BR-53).
+/// 02/12/2026 <c>submitReadinessForReview</c>: the LEADER of the work area uploads evidence for each item and submits the
+/// checklist; the parish board then records PASSED/FAILED and confirms. Every mandatory item needs evidence first
+/// (<c>READINESS_EVIDENCE_MISSING</c>).
+/// </summary>
+public sealed class SubmitChecklistForReviewCommandHandler(ChecklistLoader loader, IReadinessCheckStore store)
+{
+    public async Task<ReadinessCheckDto> HandleAsync(CheckCommand command, CancellationToken cancellationToken = default)
+    {
+        var (checklist, scope) = await loader.ForLeaderAsync(command.CheckId, command.Version, cancellationToken);
+        checklist.SubmitForReview();
+        await store.SaveChangesAsync(cancellationToken);
+        return ReadinessCheckDto.From(checklist, scope);
+    }
+}
+
+/// <summary>
+/// F-RDY-05 <c>confirmAreaReadiness</c> (PARISH, work area in READINESS_REVIEW, BR-52 → 409 while a mandatory item is not
+/// PASSED) and <c>reopenReadinessCheck</c> (PARISH of the parish, reason required — BR-53). Since 02/12/2026 the parish
+/// board is the only decider; the leader only uploads evidence and submits.
 /// </summary>
 public sealed class ReadinessDecisionHandler(
     ChecklistLoader loader,
@@ -294,7 +332,7 @@ public sealed class ReadinessDecisionHandler(
 
     private async Task<ReadinessCheckDto> ConfirmInTransactionAsync(CheckCommand command, CancellationToken cancellationToken)
     {
-        var (checklist, scope) = await loader.ForLeaderAsync(command.CheckId, command.Version, cancellationToken);
+        var (checklist, scope) = await loader.ForParishAsync(command.CheckId, command.Version, cancellationToken);
         // BA 9.2 / BR-73: a work area reaches READY from READINESS_REVIEW, i.e. once every non-cancelled task is COMPLETED.
         if (scope.Status != WorkAreaStatus.ReadinessReview)
         {
@@ -321,11 +359,7 @@ public sealed class ReadinessDecisionHandler(
 
     private async Task<ReadinessCheckDto> ReopenInTransactionAsync(CheckCommand command, CancellationToken cancellationToken)
     {
-        var (checklist, scope) = currentUser.Role == GrottoWorksRoles.Parish
-            ? await loader.ForReadAsync(command.CheckId, cancellationToken)
-            : await loader.ForLeaderAsync(command.CheckId, null, cancellationToken);
-        WorkAreaAccess.EnsureWritable(scope);
-        checklist.EnsureVersion(command.Version);
+        var (checklist, scope) = await loader.ForParishAsync(command.CheckId, command.Version, cancellationToken);
         checklist.Reopen(command.Reason);
         await store.SaveChangesAsync(cancellationToken);
         await publisher.PublishAsync(

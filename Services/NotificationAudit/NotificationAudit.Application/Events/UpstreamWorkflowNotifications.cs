@@ -76,6 +76,49 @@ public sealed partial class IntegrationEventIngestionHandler
                 title = "Contribution recognized";
                 body = "A recognition entry has been recorded for your contribution.";
                 break;
+            // P2-8 (01/12/2026): three new flows now tell the people involved instead of leaving them to poll a page.
+            case "material.stocktake.reviewed":
+            {
+                var stocktakeVerdict = GetString(payload, "decision");
+                if (stocktakeVerdict is not ("APPROVED" or "REJECTED")) break;
+                recipient = GetGuid(payload, "countedByUserId");
+                reference = GetGuid(payload, "stocktakeId");
+                referenceType = "STOCKTAKE";
+                title = stocktakeVerdict == "APPROVED" ? "Stocktake approved" : "Stocktake rejected";
+                var reason = GetString(payload, "reason");
+                body = stocktakeVerdict == "APPROVED"
+                    ? "The parish approved your stocktake and posted the stock corrections."
+                    : $"The parish rejected your stocktake{(string.IsNullOrWhiteSpace(reason) ? "." : $": {reason}")}";
+                break;
+            }
+            case "material.parish-return.decided":
+            {
+                var returnDecision = GetString(payload, "decision");
+                if (returnDecision is not ("RECEIVED" or "CANCELLED")) break;
+                recipient = GetGuid(payload, "issuedByUserId");
+                reference = GetGuid(payload, "parishReturnId");
+                referenceType = "PARISH_RETURN";
+                title = returnDecision == "RECEIVED" ? "Return received by the parish store" : "Return cancelled";
+                body = returnDecision == "RECEIVED"
+                    ? "The usable quantity of your return sheet entered the parish warehouse."
+                    : "The return sheet was cancelled; the materials stay in your work area.";
+                break;
+            }
+            case "reporting.finance-statement.published":
+            {
+                var statementId = GetGuid(payload, "seasonFinanceStatementId");
+                if (statementId is { } id && ReadRecipientIds(payload) is { Count: > 0 } audience)
+                {
+                    return audience
+                        .Select(userId => new NotificationCandidate(userId, "Season money statement published",
+                            "The parish published the end-of-season money statement, including the fund balance.",
+                            "FINANCE_STATEMENT", id))
+                        .ToList();
+                }
+
+                requiresContext = true;
+                return [];
+            }
         }
 
         if (!recipient.HasValue || !reference.HasValue || referenceType is null || title is null || body is null)

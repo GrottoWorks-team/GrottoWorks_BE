@@ -74,7 +74,9 @@ public sealed class TaskRecruitmentTests
         (await invite.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("TASK_INVALID_STATE");
         UseVolunteer(fixture);
         var apply = () => fixture.Service.ApplyAsync(fixture.Task.Id, null);
-        (await apply.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("TASK_INVALID_STATE");
+        // 02/12/2026: a PURCHASE task never accepts volunteer applications, so the type rule fires before the state rule.
+        (await apply.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be(
+            type == TaskType.Purchase ? "TASK_APPLICATION_TYPE_UNSUPPORTED" : "TASK_INVALID_STATE");
 
         fixture.Store.Items.Should().BeEmpty();
     }

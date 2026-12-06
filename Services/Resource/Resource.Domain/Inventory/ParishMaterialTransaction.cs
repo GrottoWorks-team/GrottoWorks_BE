@@ -38,6 +38,7 @@ public sealed class ParishMaterialTransaction
         TransactionType.OpeningStock or
         TransactionType.PurchaseDelivery or
         TransactionType.DonationReceipt or
+        TransactionType.AdjustmentSurplus or
         TransactionType.DistributionReturn;
 
     /// <summary>Only movements a parish warehouse can produce (no allocation, task return or support transfer).</summary>
@@ -48,6 +49,7 @@ public sealed class ParishMaterialTransaction
         TransactionType.AdjustmentDamaged or
         TransactionType.AdjustmentLost or
         TransactionType.AdjustmentDisposed or
+        TransactionType.AdjustmentSurplus or
         TransactionType.DistributionOut or
         TransactionType.DistributionReturn;
 

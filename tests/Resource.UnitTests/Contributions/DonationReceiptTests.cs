@@ -56,7 +56,7 @@ public sealed class DonationReceiptTests
 
     private Donation PledgeMaterial(decimal cable = 20, decimal bulb = 10)
     {
-        var donation = Donation.PledgeMaterial(_donor.DonorId, _area.SeasonId, _area.WorkAreaId,
+        var donation = Donation.PledgeMaterial(_donor.DonorId, _area.SeasonId, _area.WorkAreaId, Guid.NewGuid(),
             [new PledgedMaterialInput(_cable.MaterialId, cable, null), new PledgedMaterialInput(_bulb.MaterialId, bulb, null)], null, _volunteer, DateTimeOffset.UtcNow);
         _store.Add(donation);
         return donation;

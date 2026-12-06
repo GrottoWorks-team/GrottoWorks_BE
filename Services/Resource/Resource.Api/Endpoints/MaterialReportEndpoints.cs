@@ -17,7 +17,7 @@ public static class MaterialReportEndpoints
         app.MapPost("/api/v1/tasks/{taskId:guid}/material-reports", SubmitAsync)
             .WithName("submitTaskMaterialReport")
             .WithTags("Materials")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Volunteer, GrottoWorksRoles.MaterialOfficer))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Volunteer, GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Leader))
             .Accepts<TaskMaterialReportRequest>("application/json")
             .Produces<ApiResponse<TaskMaterialReportDto>>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -30,6 +30,16 @@ public static class MaterialReportEndpoints
             .WithTags("Materials")
             .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Volunteer))
             .Produces<ApiResponse<IReadOnlyList<TaskMaterialReportDto>>>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // 05/12/2026: the team leader of a task is a VOLUNTEER and cannot read the whole work area's allocations;
+        // this returns only the lines of that task so the app can build the material-report form.
+        app.MapGet("/api/v1/tasks/{taskId:guid}/material-allocations", ListAllocationLinesAsync)
+            .WithName("listTaskAllocationLines")
+            .WithTags("Materials")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Volunteer, GrottoWorksRoles.Leader,
+                GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Parish))
+            .Produces<ApiResponse<IReadOnlyList<TaskAllocationLineDto>>>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         app.MapPost("/api/v1/task-material-reports/{reportId:guid}/verify", VerifyAsync)
@@ -72,6 +82,16 @@ public static class MaterialReportEndpoints
                 request.Note),
             cancellationToken);
         return Results.Json(ApiResults.Ok(report, httpContext), statusCode: StatusCodes.Status201Created);
+    }
+
+    private static async Task<IResult> ListAllocationLinesAsync(
+        Guid taskId,
+        HttpContext httpContext,
+        ListTaskAllocationLinesQueryHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var lines = await handler.HandleAsync(taskId, cancellationToken);
+        return Results.Ok(ApiResults.Ok(lines, httpContext));
     }
 
     private static async Task<IResult> ListAsync(

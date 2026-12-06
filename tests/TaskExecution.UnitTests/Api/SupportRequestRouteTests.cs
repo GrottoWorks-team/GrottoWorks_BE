@@ -23,7 +23,7 @@ public sealed class SupportRequestRouteTests
         var publish=routes.Single(e=>e.Metadata.GetMetadata<EndpointNameMetadata>()?.EndpointName=="publishSupportRequest");
         publish.RoutePattern.RawText.Should().Be("/api/v1/support-requests/{requestId:guid}/publish");
         publish.Metadata.GetOrderedMetadata<AuthorizationPolicy>().SelectMany(p=>p.Requirements)
-            .OfType<RolesAuthorizationRequirement>().SelectMany(r=>r.AllowedRoles).Should().Equal("LEADER");
+            .OfType<RolesAuthorizationRequirement>().SelectMany(r=>r.AllowedRoles).Should().Equal("LEADER","MO");
         publish.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(p=>p.StatusCode)
             .Should().Contain(new[] {200,400,401,403,404,409,412,422,503});
         var create=routes.Single(e=>e.Metadata.GetMetadata<EndpointNameMetadata>()?.EndpointName=="createSupportRequest");

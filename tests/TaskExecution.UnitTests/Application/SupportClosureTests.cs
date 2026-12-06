@@ -80,6 +80,9 @@ public sealed class SupportClosureTests
         var request=SupportRequest.Create(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),SupportType.Material,null,null,[],[new(null,Guid.NewGuid(),5,null)],DateTimeOffset.UtcNow);
         request.Publish(1,DateTimeOffset.UtcNow);
         request.OfferResponse(Guid.NewGuid(),null,[],[new(request.Materials.Single().Id,Guid.NewGuid(),5)],null,DateTimeOffset.UtcNow);
+        // 02/12/2026: leader khu nguồn phải duyệt cho chuyển tồn kho trước khi duyệt số lượng.
+        var offer=request.Responses.Single().Materials.Single();
+        request.ApproveMaterialSource(offer.Id,Guid.NewGuid(),offer.Version,DateTimeOffset.UtcNow);
         return request;
     }
 }

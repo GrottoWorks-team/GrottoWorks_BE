@@ -12,6 +12,9 @@ public sealed class NotificationAuditDbContext(DbContextOptions<NotificationAudi
     public DbSet<FileObject> FileObjects => Set<FileObject>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
+
+    /// <summary>P2-6: push destinations of the users' phones.</summary>
+    public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
     public DbSet<NotificationRule> NotificationRules => Set<NotificationRule>();
     public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
     public DbSet<NotificationEventInbox> NotificationEventInbox => Set<NotificationEventInbox>();

@@ -20,6 +20,20 @@ public enum ParishDistributionOrigin
     Purchase
 }
 
+/// <summary>
+/// Which phase of the season the hand-down belongs to (26/11/2026). <see cref="Initial"/> is the first issue of a work
+/// area, capped by its material estimate; every later issue must be a <see cref="Supplement"/> backed by an approved
+/// request of the same work area so nothing leaves the warehouse without a paper trail.
+/// </summary>
+public enum ParishDistributionKind
+{
+    /// <summary>Phân ban đầu — based on the work-area material estimate (no request).</summary>
+    Initial,
+
+    /// <summary>Phân bổ sung — backed by an approved purchase/material request of the same work area.</summary>
+    Supplement
+}
+
 public sealed record DistributionLineInput(Guid MaterialId, decimal Quantity);
 
 public sealed record DistributionReceiptLineInput(Guid ItemId, decimal UsableQuantity, decimal UnusableQuantity);
@@ -53,6 +67,11 @@ public sealed class ParishDistribution
 
     public ParishDistributionOrigin Origin { get; private set; }
 
+    public ParishDistributionKind Kind { get; private set; }
+
+    /// <summary>The approved request this supplement answers; <c>null</c> for an initial hand-down.</summary>
+    public Guid? PurchaseRequestId { get; private set; }
+
     public Guid IssuedByUserId { get; private set; }
 
     public DateTimeOffset IssuedAt { get; private set; }
@@ -76,6 +95,8 @@ public sealed class ParishDistribution
         Guid targetWorkAreaId,
         IReadOnlyCollection<DistributionLineInput> lines,
         ParishDistributionOrigin origin,
+        ParishDistributionKind kind,
+        Guid? purchaseRequestId,
         string? note,
         Guid issuedByUserId,
         DateTimeOffset now)
@@ -83,6 +104,20 @@ public sealed class ParishDistribution
         if (parishId == Guid.Empty || seasonId == Guid.Empty || targetWorkAreaId == Guid.Empty)
         {
             throw DomainRuleException.Validation("PARISH_DISTRIBUTION_INVALID", "Parish, season and target work area are required.");
+        }
+
+        if (kind == ParishDistributionKind.Supplement && (purchaseRequestId is null || purchaseRequestId == Guid.Empty))
+        {
+            throw DomainRuleException.Validation(
+                "PARISH_DISTRIBUTION_REQUEST_REQUIRED",
+                "A supplement distribution must name the approved request it answers.");
+        }
+
+        if (kind == ParishDistributionKind.Initial && purchaseRequestId is not null)
+        {
+            throw DomainRuleException.Validation(
+                "PARISH_DISTRIBUTION_REQUEST_NOT_ALLOWED",
+                "An initial distribution follows the material estimate and cannot be linked to a request.");
         }
 
         if (lines.Count == 0)
@@ -114,6 +149,8 @@ public sealed class ParishDistribution
             TargetWorkAreaId = targetWorkAreaId,
             Status = ParishDistributionStatus.InTransit,
             Origin = origin,
+            Kind = kind,
+            PurchaseRequestId = purchaseRequestId,
             IssuedByUserId = issuedByUserId,
             IssuedAt = now.ToUniversalTime(),
             Note = cleaned

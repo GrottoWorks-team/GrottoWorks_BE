@@ -11,6 +11,33 @@ namespace NotificationAudit.UnitTests;
 public sealed class NotificationAudienceClientTests
 {
     [Fact]
+    public async Task Material_donation_request_notifies_every_volunteer_and_parish_user()
+    {
+        var parish = Guid.NewGuid(); var season = Guid.NewGuid(); var destination = Guid.NewGuid();
+        var volunteer = Guid.NewGuid(); var committee = Guid.NewGuid();
+        var audience = new Handler(request => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { data = new[] {
+            new { workAreaId = destination, parishId = parish, seasonId = season, materialOfficerUserId = Guid.NewGuid() } }})});
+        var identity = new Handler(request =>
+        {
+            var path = request.RequestUri!.PathAndQuery;
+            if (path.StartsWith("/internal/volunteers", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new {
+                    data = new[] { new { userId = volunteer, status = "ACTIVE", role = "VOLUNTEER", parishId = parish, skills = Array.Empty<object>() } },
+                    page = new { totalPages = 1 } }) };
+            if (path.StartsWith("/internal/parish-users", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new {
+                    data = new[] { new { userId = committee, status = "ACTIVE", role = "PARISH", parishId = parish, skills = Array.Empty<object>() } },
+                    page = new { totalPages = 1 } }) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        var recipients = await Create(audience, identity).ResolveAsync(Donation(parish, season, destination), default);
+
+        Assert.NotNull(recipients);
+        Assert.Equal(new[] { volunteer, committee }.Order(), recipients);
+    }
+
+    [Fact]
     public async Task Material_audience_comes_from_complete_authoritative_list_not_partial_projection()
     {
         var parish = Guid.NewGuid(); var season = Guid.NewGuid(); var destination = Guid.NewGuid();
@@ -51,10 +78,13 @@ public sealed class NotificationAudienceClientTests
         Assert.Null(await resolver.ResolveAsync(Message(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), default));
     }
 
-    private static NotificationAudienceResolver Create(HttpMessageHandler handler)
+    private static NotificationAudienceResolver Create(HttpMessageHandler handler) => Create(handler, handler);
+
+    private static NotificationAudienceResolver Create(HttpMessageHandler planningHandler, HttpMessageHandler identityHandler)
     {
-        var planning = new HttpClient(handler) { BaseAddress = new Uri("http://parish.local/") };
-        return new NotificationAudienceResolver(new HttpClient(), new Factory(planning),
+        var planning = new HttpClient(planningHandler) { BaseAddress = new Uri("http://parish.local/") };
+        var identity = new HttpClient(identityHandler) { BaseAddress = new Uri("http://identity.local/") };
+        return new NotificationAudienceResolver(identity, new Factory(planning),
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?> {
                 ["InternalApi:ApiKey"] = new string('k',32) }).Build());
     }
@@ -62,6 +92,10 @@ public sealed class NotificationAudienceClientTests
         new(Guid.NewGuid(), "support.request.published", DateTimeOffset.UtcNow, "correlation", Guid.NewGuid(),
             parish, season, "support-request", Guid.NewGuid(), JsonSerializer.SerializeToElement(new {
                 supportType = "MATERIAL", workAreaId = destination }));
+    private static IncomingIntegrationEvent Donation(Guid parish, Guid season, Guid destination) =>
+        new(Guid.NewGuid(), "support.request.published", DateTimeOffset.UtcNow, "correlation", Guid.NewGuid(),
+            parish, season, "support-request", Guid.NewGuid(), JsonSerializer.SerializeToElement(new {
+                supportType = "MATERIAL_DONATION", workAreaId = destination }));
     private sealed class Factory(HttpClient client) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => client;

@@ -11,6 +11,11 @@ public sealed class SelfPurchaseStore(ResourceDbContext dbContext) : ISelfPurcha
 {
     public void Add(SelfPurchaseReceipt receipt) => dbContext.SelfPurchaseReceipts.Add(receipt);
 
+    public Task<SelfPurchaseReceipt?> GetAsync(Guid selfPurchaseReceiptId, CancellationToken cancellationToken = default) =>
+        dbContext.SelfPurchaseReceipts
+            .Include(receipt => receipt.Items)
+            .FirstOrDefaultAsync(receipt => receipt.SelfPurchaseReceiptId == selfPurchaseReceiptId, cancellationToken);
+
     public async Task<IReadOnlyList<SelfPurchaseReceipt>> ListAsync(
         Guid parishId, Guid? workAreaId, Guid? seasonId, int limit, CancellationToken cancellationToken = default)
     {
@@ -34,15 +39,23 @@ public sealed class SelfPurchaseStore(ResourceDbContext dbContext) : ISelfPurcha
             .ToListAsync(cancellationToken);
     }
 
-    public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            return dbContext.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (exception.IsUniqueViolation(MaterialTransactionConfiguration.ReferenceIndex))
         {
             throw new DomainRuleException("SELF_PURCHASE_ALREADY_POSTED", "This receipt line was already posted to stock.");
         }
     }
+
+    public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>
+        dbContext.SelfPurchaseReceipts
+            // 05/12/2026: chỉ phiếu PARISH ĐÃ DUYỆT mới là chi phí đã xác thực; phiếu chờ duyệt/bị từ chối
+            // là "tiền chưa xác thực" nên không được cộng vào quyết toán.
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId &&
+                              receipt.Status == SelfPurchaseStatus.Approved)
+            .SumAsync(receipt => receipt.TotalCost, cancellationToken);
 }

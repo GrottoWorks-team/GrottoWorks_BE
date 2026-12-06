@@ -16,7 +16,21 @@ public sealed class CloseSupportRequest
 }
 public static class SupportClosureEndpoints
 {
-    public static void MapSupportClosureEndpoints(this IEndpointRouteBuilder app) =>
+    public static void MapSupportClosureEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/api/v1/support-requests/{requestId:guid}/fulfill", async (Guid requestId, CloseSupportRequest request,
+            [FromHeader(Name="If-Match")] string? ifMatch, FulfillSupportRequestHandler handler, HttpContext http, CancellationToken ct) =>
+        {
+            var result = await handler.HandleAsync(requestId,
+                TaskVersionPrecondition.Resolve(request.Version, ifMatch, "SUPPORT_REQUEST_VERSION_MISMATCH"), ct);
+            http.Response.Headers.ETag = $"\"{result.Version}\"";
+            return Results.Ok(ApiResults.Ok(result, http));
+        }).WithName("fulfillSupportRequest").WithTags("Support")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer))
+            .Produces<ApiResponse<SupportRequestDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
+            .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409).Produces<ProblemDetails>(412)
+            .Produces<ProblemDetails>(422).Produces<ProblemDetails>(503);
+
         app.MapPost("/api/v1/support-requests/{requestId:guid}/close", async (Guid requestId, CloseSupportRequest request,
             [FromHeader(Name="If-Match")] string? ifMatch, CloseSupportRequestHandler handler, HttpContext http, CancellationToken ct) =>
         {
@@ -28,4 +42,5 @@ public static class SupportClosureEndpoints
             .Produces<ApiResponse<SupportRequestDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
             .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409).Produces<ProblemDetails>(412)
             .Produces<ProblemDetails>(422).Produces<ProblemDetails>(503);
+    }
 }

@@ -33,6 +33,13 @@ public interface ISeasonRepository
 
     void Add(Season season);
 
+    /// <summary>Stages <c>planning.season.cloned</c> so Resource/Readiness copy the work-area data (02/12/2026).</summary>
+    Task StageSeasonClonedAsync(
+        Season season,
+        Guid sourceSeasonId,
+        IReadOnlyList<(Guid SourceWorkAreaId, Guid TargetWorkAreaId)> areas,
+        CancellationToken cancellationToken = default);
+
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 
     Task<(IReadOnlyList<Season> Items, long TotalItems)> GetPagedAsync(

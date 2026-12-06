@@ -17,6 +17,26 @@ public sealed class TaskMaterialReportStore(ResourceDbContext dbContext) : ITask
         dbContext.TaskMaterialReports.Include(report => report.Items)
             .FirstOrDefaultAsync(report => report.TaskId == taskId, cancellationToken);
 
+    public async Task<IReadOnlyCollection<Guid>> ListReportedAllocationItemIdsAsync(IReadOnlyCollection<Guid> allocationItemIds,
+        Guid? excludeReportId, CancellationToken cancellationToken = default)
+    {
+        if (allocationItemIds.Count == 0)
+        {
+            return [];
+        }
+
+        // 06/12/2026: dòng cấp phát đã nằm trong một báo cáo khác thì không đưa vào báo cáo thu dọn nữa
+        // (nếu không MO nghiệm thu cả hai sẽ nhập kho 2 lần).
+        var reported = await dbContext.TaskMaterialReports.AsNoTracking()
+            .Where(report => excludeReportId == null || report.TaskMaterialReportId != excludeReportId)
+            .SelectMany(report => report.Items)
+            .Where(item => allocationItemIds.Contains(item.MaterialAllocationItemId))
+            .Select(item => item.MaterialAllocationItemId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return reported;
+    }
+
     public void Add(TaskMaterialReport report) => dbContext.TaskMaterialReports.Add(report);
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)

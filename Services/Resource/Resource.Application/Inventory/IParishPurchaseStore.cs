@@ -13,5 +13,8 @@ public interface IParishPurchaseStore
         int limit,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Sum of every receipt total of the parish season (used by the Reporting finance statement).</summary>
+    Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default);
+
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }

@@ -122,6 +122,22 @@ public sealed class PurchaseTests
     }
 
     [Fact]
+    public async Task Purchase_without_a_purchase_task_is_recorded_by_the_officer_as_buyer()
+    {
+        // 02/12/2026: leader khu không còn tạo nhiệm vụ đi mua; MO ghi nhận lần mua không gắn nhiệm vụ.
+        _tasks.Tasks.Clear();
+        _identity.Users[_officer] = new Resource.Application.Users.IdentityUser(
+            _officer, "Thư ký Ban", "ACTIVE", GrottoWorksRoles.MaterialOfficer, Parish);
+
+        var dto = await Record().HandleAsync(Bought(10));
+
+        dto.TaskId.Should().BeNull();
+        dto.BuyerUserId.Should().Be(_officer);
+        dto.RecordedBy.Should().Be(_officer);
+        _request.Status.Should().Be(PurchaseRequestStatus.Purchased);
+    }
+
+    [Fact]
     public async Task Only_the_material_officer_of_the_area_records_and_the_buyer_must_be_parish()
     {
         (await Fails(() => Record(Guid.NewGuid()).HandleAsync(Bought(1)))).Code.Should().Be("WORK_AREA_SCOPE_DENIED");

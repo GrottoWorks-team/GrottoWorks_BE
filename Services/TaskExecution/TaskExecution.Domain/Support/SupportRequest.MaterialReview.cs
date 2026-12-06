@@ -6,8 +6,16 @@ public sealed partial class SupportRequest
         .SingleOrDefault(item => item.Id == itemId)
         ?? throw DomainRuleException.NotFound("SUPPORT_MATERIAL_NOT_FOUND", "The material offer does not exist.");
 
-    public SupportResponseMaterial BeginMaterialApproval(Guid itemId, decimal quantity, Guid actor, int? version, string correlation, DateTimeOffset now)
+    /// <summary>02/12/2026: leader khu nguồn duyệt cho chuyển tồn kho trước khi khu đích duyệt số lượng.</summary>
+    public SupportResponseMaterial ApproveMaterialSource(Guid itemId, Guid actor, int? version, DateTimeOffset now)
     {
+        EnsureMaterialReviewAllowed();
+        var item = GetMaterialOffer(itemId); item.EnsureVersion(version);
+        if (item.ApproveSource(actor, now)) MaterialChanged(item, now);
+        return item;
+    }
+
+    public SupportResponseMaterial BeginMaterialApproval(Guid itemId, decimal quantity, Guid actor, int? version, string correlation, DateTimeOffset now)    {
         EnsureMaterialReviewAllowed();
         var item = GetMaterialOffer(itemId); item.EnsureVersion(version);
         var wasPending = item.ApprovalPending;
@@ -41,6 +49,19 @@ public sealed partial class SupportRequest
         var item = GetMaterialOffer(itemId);
         if (!item.Receive(usable, unusable, officer, confirmedAt)) return false;
         MaterialChanged(item, now); return true;
+    }
+
+    /// <summary>
+    /// 03/12/2026: quyên góp đã về trực tiếp cho khu (contribution.receipt.confirmed) — cộng vào nhu cầu vật tư của yêu cầu.
+    /// </summary>
+    public bool ReceiveExternalMaterial(Guid materialId, decimal quantity, Guid actor, DateTimeOffset now)
+    {
+        if (quantity <= 0 || actor == Guid.Empty) return false;
+        var demand = materials.FirstOrDefault(row => row.MaterialId == materialId);
+        if (demand is null || !demand.AddExternalReceipt(quantity)) return false;
+        if (Status is not (SupportRequestStatus.Closed or SupportRequestStatus.Cancelled)) RefreshStaffingFulfillment();
+        UpdatedAt = now.ToUniversalTime(); Version++;
+        return true;
     }
 
     private void MaterialChanged(SupportResponseMaterial item, DateTimeOffset now)

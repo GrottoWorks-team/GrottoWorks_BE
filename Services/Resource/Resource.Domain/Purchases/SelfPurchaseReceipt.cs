@@ -4,6 +4,22 @@ namespace Resource.Domain.Purchases;
 public sealed record SelfPurchaseLineInput(Guid MaterialId, decimal Quantity, decimal UnitPrice);
 
 /// <summary>
+/// <c>self_purchase_receipt.receipt_status</c> (02/12/2026): a receipt is money someone already spent, so it waits for the
+/// parish committee before it becomes an expense of the season fund.
+/// </summary>
+public enum SelfPurchaseStatus
+{
+    /// <summary>MO đã nhập phiếu, chờ ban hành giáo duyệt chi.</summary>
+    PendingApproval,
+
+    /// <summary>PARISH đã duyệt — bút toán Chi được ghi ở sổ quỹ (Reporting).</summary>
+    Approved,
+
+    /// <summary>PARISH từ chối — không hoàn tiền, lý do bắt buộc.</summary>
+    Rejected
+}
+
+/// <summary>
 /// <c>self_purchase_receipt</c> + <c>self_purchase_item</c> (26/11/2026): materials that someone bought on their own,
 /// outside the purchase-request/purchase-task flow (e.g. a parishioner handed over goods with an invoice). The material
 /// officer of the work area records it, the invoice photo is mandatory, and the usable quantity enters the work-area
@@ -17,12 +33,19 @@ public sealed class SelfPurchaseReceipt
     public const int MaxBuyerNameLength = 150;
     public const int MaxSupplierLength = 150;
     public const int MaxNoteLength = 500;
+    public const int MaxDecisionNoteLength = 300;
 
     /// <summary>Recorded by the material officer for goods someone else bought (normal top-up path).</summary>
     public const string SourceMaterialOfficer = "MO_SELF_PURCHASE";
 
     /// <summary>Recorded by a volunteer during a task when materials ran out (emergency, below the limit).</summary>
     public const string SourceVolunteerEmergency = "VOLUNTEER_EMERGENCY";
+
+    /// <summary>
+    /// 02/12/2026: trưởng nhóm nhiệm vụ tự bỏ tiền mua vật tư thiếu trong lúc làm việc, mang hoá đơn về cho MO nhập phiếu
+    /// hoàn tiền (dưới 500.000đ). PARISH duyệt chi thì sổ quỹ mới ghi bút toán Chi.
+    /// </summary>
+    public const string SourceTaskLeaderReimbursement = "TASK_LEADER_REIMBURSEMENT";
 
     /// <summary>Emergency purchases during a task must stay under 500,000 VND; larger shortages go through the parish.</summary>
     public const decimal EmergencyPurchaseLimit = 500_000m;
@@ -65,6 +88,18 @@ public sealed class SelfPurchaseReceipt
 
     public DateTimeOffset CreatedAt { get; private set; }
 
+    /// <summary>Chờ duyệt chi (mặc định), đã duyệt hay bị từ chối.</summary>
+    public SelfPurchaseStatus Status { get; private set; }
+
+    /// <summary>Người đã bỏ tiền túi (trưởng nhóm nhiệm vụ / TNV) — người được hoàn tiền.</summary>
+    public Guid? PayeeUserId { get; private set; }
+
+    public Guid? ApprovedByUserId { get; private set; }
+
+    public DateTimeOffset? DecidedAt { get; private set; }
+
+    public string? DecisionNote { get; private set; }
+
     public IReadOnlyList<SelfPurchaseItem> Items => _items;
 
     public static SelfPurchaseReceipt Record(
@@ -81,7 +116,8 @@ public sealed class SelfPurchaseReceipt
         DateOnly today,
         DateTimeOffset now,
         Guid? taskId = null,
-        string source = SourceMaterialOfficer)
+        string source = SourceMaterialOfficer,
+        Guid? payeeUserId = null)
     {
         if (purchaseDate > today)
         {
@@ -123,7 +159,7 @@ public sealed class SelfPurchaseReceipt
             throw DomainRuleException.Validation("SELF_PURCHASE_NOTE_TOO_LONG", $"Note must not exceed {MaxNoteLength} characters.");
         }
 
-        if (source is not (SourceMaterialOfficer or SourceVolunteerEmergency))
+        if (source is not (SourceMaterialOfficer or SourceVolunteerEmergency or SourceTaskLeaderReimbursement))
         {
             throw DomainRuleException.Validation("SELF_PURCHASE_SOURCE_INVALID", "Unknown self-purchase source.");
         }
@@ -142,6 +178,8 @@ public sealed class SelfPurchaseReceipt
             PurchaseDate = purchaseDate,
             InvoiceFileIds = invoiceFileIds.Distinct().Take(MaxInvoiceFiles).ToArray(),
             Note = cleanedNote,
+            Status = SelfPurchaseStatus.PendingApproval,
+            PayeeUserId = payeeUserId,
             CreatedAt = now.ToUniversalTime()
         };
 
@@ -151,16 +189,60 @@ public sealed class SelfPurchaseReceipt
         }
 
         receipt.TotalCost = receipt._items.Sum(item => item.TotalPrice);
-        if (string.Equals(receipt.Source, SourceVolunteerEmergency, StringComparison.Ordinal) &&
-            receipt.TotalCost >= EmergencyPurchaseLimit)
+        var taskFlow = source is SourceVolunteerEmergency or SourceTaskLeaderReimbursement;
+        if (taskFlow && receipt.TotalCost >= EmergencyPurchaseLimit)
         {
             throw DomainRuleException.Validation(
                 "EMERGENCY_PURCHASE_LIMIT",
-                $"An emergency purchase during a task must stay under {EmergencyPurchaseLimit:N0} VND; larger shortages go through the parish supply request.");
+                $"Money spent inside a task must stay under {EmergencyPurchaseLimit:N0} VND; larger shortages go through the parish supply request.");
         }
 
         return receipt;
     }
+
+    /// <summary>PARISH duyệt chi (02/12/2026): cùng một người duyệt lại là no-op, người khác duyệt lại → 409.</summary>
+    public bool Approve(Guid approvedByUserId, string? note, DateTimeOffset now)
+    {
+        if (Status == SelfPurchaseStatus.Approved)
+        {
+            if (ApprovedByUserId == approvedByUserId)
+            {
+                return false;
+            }
+
+            throw new DomainRuleException("SELF_PURCHASE_ALREADY_APPROVED", "Another parish user already approved this receipt.");
+        }
+
+        if (Status != SelfPurchaseStatus.PendingApproval)
+        {
+            throw new DomainRuleException("SELF_PURCHASE_INVALID_STATE", "Only a receipt waiting for approval can be approved.");
+        }
+
+        var cleaned = CleanDecision(note);
+        Status = SelfPurchaseStatus.Approved;
+        ApprovedByUserId = approvedByUserId;
+        DecidedAt = now.ToUniversalTime();
+        DecisionNote = cleaned;
+        return true;
+    }
+
+    /// <summary>PARISH từ chối chi — lý do bắt buộc (BR-31 pattern).</summary>
+    public void Reject(Guid rejectedByUserId, string? reason, DateTimeOffset now)
+    {
+        if (Status != SelfPurchaseStatus.PendingApproval)
+        {
+            throw new DomainRuleException("SELF_PURCHASE_INVALID_STATE", "Only a receipt waiting for approval can be rejected.");
+        }
+
+        var cleaned = CleanDecision(reason)
+            ?? throw DomainRuleException.Validation("SELF_PURCHASE_REJECT_REASON_REQUIRED", "A reason is required to reject a reimbursement.");
+        Status = SelfPurchaseStatus.Rejected;
+        ApprovedByUserId = rejectedByUserId;
+        DecidedAt = now.ToUniversalTime();
+        DecisionNote = cleaned;
+    }
+
+    private static string? CleanDecision(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
 /// <summary><c>self_purchase_item</c>: quantity and unit price of one material of a self-purchase receipt.</summary>

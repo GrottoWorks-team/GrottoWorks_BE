@@ -30,6 +30,7 @@ public sealed record BorrowedItemDto(
     Guid SeasonId,
     Guid? WorkAreaId,
     Guid? TaskId,
+    Guid? MaterialId,
     Guid OfferedBy,
     Guid? AcceptedBy,
     string OwnerName,
@@ -50,7 +51,7 @@ public sealed record BorrowedItemDto(
     long Version)
 {
     public static BorrowedItemDto From(BorrowedItem item, DateOnly today) =>
-        new(item.BorrowedItemId, item.SeasonId, item.WorkAreaId, item.TaskId, item.OfferedByUserId, item.AcceptedByUserId, item.OwnerName,
+        new(item.BorrowedItemId, item.SeasonId, item.WorkAreaId, item.TaskId, item.MaterialId, item.OfferedByUserId, item.AcceptedByUserId, item.OwnerName,
             item.OwnerPhone, item.OwnerAddress, item.OwnerNote, item.ItemName, item.Quantity, item.Description, item.InitialCondition,
             item.ExpectedReturnDate, item.Status, item.IsOverdue(today), item.RejectionReason, item.AcceptedAt, item.CreatedAt,
             item.Transactions.OrderBy(t => t.BorrowDate).ThenBy(t => t.ReturnDate is null ? 0 : 1).Select(BorrowTransactionDto.From).ToList(),
@@ -69,7 +70,7 @@ public sealed record BorrowedItemFilter(int Page, int Size, Guid? SeasonId, Guid
 
 public sealed record OfferItemForLoanCommand(LoanOfferInput Offer);
 
-public sealed record AcceptLoanOfferCommand(Guid ItemId, long? Version, Guid? WorkAreaId, DateOnly? ExpectedReturnDate);
+public sealed record AcceptLoanOfferCommand(Guid ItemId, long? Version, Guid? WorkAreaId, DateOnly? ExpectedReturnDate, Guid? MaterialId = null);
 
 public sealed record BorrowedItemCommand(Guid ItemId, long? Version);
 
@@ -162,7 +163,7 @@ public sealed class OfferItemForLoanCommandHandler(
             throw DomainRuleException.Validation("LOAN_SEASON_MISMATCH", "The work area does not belong to this season.");
         }
 
-        WorkAreaAccess.EnsureWritable(areas[0]);
+        WorkAreaAccess.EnsureSeasonOpen(areas[0]);
         var now = DateTimeOffset.UtcNow;
         var today = ParishClock.Today(now);
         var item = BorrowedItem.Offer(offer, currentUser.UserId, today, now);
@@ -257,7 +258,7 @@ public sealed class BorrowedItemCommandHandler(
         var item = await access.ForOfficerAsync(command.ItemId, command.WorkAreaId, cancellationToken);
         item.EnsureVersion(command.Version);
         var now = DateTimeOffset.UtcNow;
-        item.Accept(currentUser.UserId, command.WorkAreaId, command.ExpectedReturnDate, ParishClock.Today(now), now);
+        item.Accept(currentUser.UserId, command.WorkAreaId, command.ExpectedReturnDate, ParishClock.Today(now), now, command.MaterialId);
         return await SaveAsync(item, cancellationToken);
     }
 

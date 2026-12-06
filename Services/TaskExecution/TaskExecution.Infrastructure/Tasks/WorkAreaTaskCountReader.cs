@@ -3,6 +3,7 @@ using TaskExecution.Application.Tasks;
 using TaskExecution.Domain.Tasks;
 using TaskExecution.Infrastructure.Data;
 using DomainTaskStatus = TaskExecution.Domain.Tasks.TaskStatus;
+using DomainTaskType = TaskExecution.Domain.Tasks.TaskType;
 
 namespace TaskExecution.Infrastructure.Tasks;
 
@@ -16,7 +17,8 @@ public sealed class WorkAreaTaskCountReader(TaskExecutionDbContext dbContext)
     {
         return await dbContext.Tasks
             .AsNoTracking()
-            .Where(task => workAreaIds.Contains(task.WorkAreaId))
+            // End-of-season clean-up is not part of the work needed to finish the area (F-TSK-24).
+            .Where(task => workAreaIds.Contains(task.WorkAreaId) && task.Type != DomainTaskType.Dismantle)
             .GroupBy(task => task.WorkAreaId)
             .Select(group => new WorkAreaTaskCountValues(
                 group.Key,

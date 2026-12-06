@@ -39,6 +39,8 @@ public static class ReportEndpoints
         Map(reports, "/contributions", "getContributionReport", ReportType.Contributions);
         Map(reports, "/attendance", "getAttendanceReport", ReportType.Attendance);
         Map(reports, "/readiness", "getReadinessReport", ReportType.Readiness);
+        // P2-9 (01/12/2026): quyết toán chi thu + sổ quỹ in/xuất được.
+        Map(reports, "/finance", "getFinanceReport", ReportType.Finance);
     }
 
     /// <summary><c>ReportQuery</c> from the query string: seasonId (required), workAreaId, communityId, from, to.</summary>

@@ -23,19 +23,22 @@ public sealed class SupportResponse
     public IReadOnlyCollection<SupportResponseMaterial> Materials=>materials;
 
     internal static SupportResponse Create(Guid requestId,Guid actor,Guid? communityId,IReadOnlyList<SupportMemberInput> inputs,
-        IReadOnlyList<SupportMaterialOfferInput> offers,IReadOnlyDictionary<Guid,SupportMaterial> demands,string? note,DateTimeOffset now)
+        IReadOnlyList<SupportMaterialOfferInput> offers,IReadOnlyDictionary<Guid,SupportMaterial> demands,string? note,DateTimeOffset now,
+        bool directAssignment=false)
     {
         if(actor==Guid.Empty || communityId==Guid.Empty || (inputs.Count==0 && offers.Count==0))
             throw DomainRuleException.Validation("SUPPORT_RESPONSE_INVALID","An actor and at least one participant or material offer are required.");
         if(inputs.Any(member=>member.PositionId==Guid.Empty || member.VolunteerId==Guid.Empty) ||
             inputs.Select(member=>member.VolunteerId).Distinct().Count()!=inputs.Count)
             throw DomainRuleException.Validation("SUPPORT_MEMBER_INVALID","Participants must have valid identities and may appear only once.");
-        if(inputs.Count>0 && communityId is null && (inputs.Count!=1 || inputs[0].VolunteerId!=actor))
+        // 06/12/2026: trưởng khu phân công trực tiếp (duyệt đơn / gán việc) thì ghi nhận thay cho TNV — không phải TNV tự ứng cử.
+        if(!directAssignment && inputs.Count>0 && communityId is null && (inputs.Count!=1 || inputs[0].VolunteerId!=actor))
             throw DomainRuleException.Forbidden("SUPPORT_RESPONSE_ACCESS_DENIED","Individual volunteers may only offer themselves.");
         if(note?.Length>2000) throw DomainRuleException.Validation("SUPPORT_NOTE_INVALID","Note must not exceed 2000 characters.");
         var response=new SupportResponse
         {
-            Id=Guid.NewGuid(),RequestId=requestId,SubmittedBy=actor,VolunteerId=communityId is null && inputs.Count>0 ? actor : null,
+            Id=Guid.NewGuid(),RequestId=requestId,SubmittedBy=actor,
+            VolunteerId=!directAssignment && communityId is null && inputs.Count>0 ? actor : null,
             RespondingCommunityId=communityId,ResponseQuantity=inputs.Count,Note=string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
             CreatedAt=now.ToUniversalTime()
         };
@@ -195,10 +198,11 @@ public sealed partial class SupportRequest
         var staffingSatisfied=positions.Count>0 && positions.All(position=>accepted.Count(row=>row.PositionId==position.Id)>=position.RequiredVolunteerCount);
         var receipts=responses.SelectMany(row=>row.Materials).Where(row=>row.Status==SupportMaterialStatus.Transferred).ToList();
         var materialSatisfied=materials.Count>0 && materials.All(demand=>receipts.Where(row=>row.RequestMaterialId==demand.Id)
-            .Sum(row=>row.ReceivedUsableQuantity ?? 0)>=demand.RequiredQuantity);
-        var fulfilled=(SupportType==SupportType.Material || staffingSatisfied) && (SupportType==SupportType.Staffing || materialSatisfied);
+            .Sum(row=>row.ReceivedUsableQuantity ?? 0)+demand.ExternalReceivedQuantity>=demand.RequiredQuantity);
+        var fulfilled = SupportType == SupportType.Staffing ? staffingSatisfied : materialSatisfied;
         Status=fulfilled ? SupportRequestStatus.Fulfilled
-            : accepted.Count>0 || receipts.Any(row=>row.ReceivedUsableQuantity>0) ? SupportRequestStatus.PartiallyFulfilled : SupportRequestStatus.Published;
+            : accepted.Count>0 || receipts.Any(row=>row.ReceivedUsableQuantity>0) || materials.Any(demand=>demand.ExternalReceivedQuantity>0)
+                ? SupportRequestStatus.PartiallyFulfilled : SupportRequestStatus.Published;
     }
 
     public void RespondToNomination(Guid assignmentId,bool accept,string? reason,DateTimeOffset now)
@@ -226,7 +230,7 @@ public sealed partial class SupportRequest
 
     public void ValidateMaterialOffers(IReadOnlyList<SupportMaterialOfferInput> offers)
     {
-        if(offers.Count>0 && SupportType==SupportType.Staffing)
+        if(offers.Count>0 && SupportType!=SupportType.Material)
             throw DomainRuleException.Validation("SUPPORT_TYPE_MISMATCH","This request does not accept material offers.");
         if(offers.Any(offer=>!materials.Any(demand=>demand.Id==offer.RequestMaterialId)))
             throw DomainRuleException.Validation("SUPPORT_MATERIAL_MEMBERSHIP_INVALID","A material demand belongs to another request.");
@@ -238,10 +242,13 @@ public sealed partial class SupportRequest
     }
 
     public SupportResponse OfferResponse(Guid actor,Guid? communityId,IReadOnlyList<SupportMemberInput> inputs,
-        IReadOnlyList<SupportMaterialOfferInput> offers,string? note,DateTimeOffset now)
+        IReadOnlyList<SupportMaterialOfferInput> offers,string? note,DateTimeOffset now,bool directAssignment=false)
     {
         EnsureAcceptsResponses();
-        if(inputs.Count>0 && SupportType==SupportType.Material)
+        if(SupportType==SupportType.MaterialDonation)
+            throw new DomainRuleException("SUPPORT_TYPE_MISMATCH",
+                "A material donation request is fulfilled through pledges, not support responses.");
+        if(inputs.Count>0 && SupportType!=SupportType.Staffing)
             throw DomainRuleException.Validation("SUPPORT_TYPE_MISMATCH","This request does not recruit volunteers.");
         if(inputs.Any(member=>!positions.Any(position=>position.Id==member.PositionId)))
             throw DomainRuleException.Validation("SUPPORT_POSITION_MEMBERSHIP_INVALID","Each position must belong to this support request.");
@@ -251,7 +258,7 @@ public sealed partial class SupportRequest
         if(inputs.Any(member=>active.Contains(member.VolunteerId)))
             throw new DomainRuleException("SUPPORT_MEMBER_DUPLICATE","A volunteer already has an active position in this request.");
         ValidateMaterialOffers(offers);
-        var response=SupportResponse.Create(Id,actor,communityId,inputs,offers,materials.ToDictionary(demand=>demand.Id),note,now);
+        var response=SupportResponse.Create(Id,actor,communityId,inputs,offers,materials.ToDictionary(demand=>demand.Id),note,now,directAssignment);
         responses.Add(response);
         UpdatedAt=now.ToUniversalTime();Version++;
         return response;

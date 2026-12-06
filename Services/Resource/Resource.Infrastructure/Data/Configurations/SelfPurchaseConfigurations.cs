@@ -28,6 +28,15 @@ public sealed class SelfPurchaseReceiptConfiguration : IEntityTypeConfiguration<
         builder.Property(receipt => receipt.InvoiceFileIds).HasColumnName("invoice_file_ids").HasColumnType("uuid[]").IsRequired();
         builder.Property(receipt => receipt.Note).HasColumnName("note").HasMaxLength(SelfPurchaseReceipt.MaxNoteLength);
         builder.Property(receipt => receipt.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").IsRequired();
+        // 02/12/2026: phiếu chờ PARISH duyệt chi; migration điền APPROVED cho dữ liệu cũ (không dùng DB default ở model
+        // vì PendingApproval là CLR default — DB default sẽ đè mất trạng thái chờ duyệt khi insert).
+        builder.Property(receipt => receipt.Status).HasColumnName("receipt_status")
+            .HasConversion(EnumText.Converter<SelfPurchaseStatus>()).HasMaxLength(20).IsRequired();
+        builder.Property(receipt => receipt.PayeeUserId).HasColumnName("payee_user_id");
+        builder.Property(receipt => receipt.ApprovedByUserId).HasColumnName("approved_by_user_id");
+        builder.Property(receipt => receipt.DecidedAt).HasColumnName("decided_at").HasColumnType("timestamp with time zone");
+        builder.Property(receipt => receipt.DecisionNote).HasColumnName("decision_note").HasMaxLength(SelfPurchaseReceipt.MaxDecisionNoteLength);
+        builder.HasIndex(receipt => new { receipt.ParishId, receipt.Status }, "ix_self_purchase_approval_queue");
 
         builder.HasIndex(receipt => new { receipt.WorkAreaId, receipt.PurchaseDate }, "ix_self_purchase_work_area_date");
         builder.HasIndex(receipt => new { receipt.SeasonId, receipt.PurchaseDate }, "ix_self_purchase_season_date");

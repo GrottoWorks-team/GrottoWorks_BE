@@ -103,17 +103,54 @@ public sealed class Season
         }
 
         Status = SeasonStatus.Completed;
+        Phase = SeasonPhase.Execution;
         UpdatedAt = updatedAtUtc;
         Version++;
     }
 
-    public bool ReconcileReadiness(IReadOnlyCollection<WorkAreaStatus> areaStatuses, DateTimeOffset now)
+    /// <summary>
+    /// P1-2 (01/12/2026): the parish states that the end-of-season steps are done (stocktake approved, returns received,
+    /// borrowed items back, money statement published). Only a settled COMPLETED season can be archived, because
+    /// ARCHIVED makes every service read-only.
+    /// </summary>
+    public void Settle(Guid settledByUserId, DateTimeOffset updatedAtUtc)
+    {
+        if (Status is not SeasonStatus.Completed)
+        {
+            throw new InvalidOperationException("Only a season in COMPLETED status can be settled.");
+        }
+
+        SettledAt = updatedAtUtc.ToUniversalTime();
+        SettledByUserId = settledByUserId;
+        UpdatedAt = updatedAtUtc;
+        Version++;
+    }
+
+    public bool ReconcileReadiness(IReadOnlyCollection<WorkAreaStatus> areaStatuses, DateTimeOffset now, bool cleanupOpen = false)
     {
         if (Status is not (SeasonStatus.Active or SeasonStatus.Ready)) return false;
         var target = areaStatuses.Count > 0 && areaStatuses.All(status => status == WorkAreaStatus.Ready)
             ? SeasonStatus.Ready : SeasonStatus.Active;
-        if (Status == target) return false;
+        // 03/12/2026 (F-TSK-24): dọn dẹp cuối mùa là một pha riêng, không đẩy mùa về ACTIVE.
+        var phase = cleanupOpen && target == SeasonStatus.Ready ? SeasonPhase.Cleanup : SeasonPhase.Execution;
+        if (Status == target && Phase == phase) return false;
         Status = target;
+        Phase = phase;
+        UpdatedAt = now;
+        Version++;
+        return true;
+    }
+
+    /// <summary>
+    /// 03/12/2026: a DISMANTLE task opens/closes without touching any work-area status, so the lifecycle
+    /// processor refreshes the phase on its own. Only a READY season can be in the CLEANUP phase.
+    /// </summary>
+    public bool ReconcileCleanupPhase(bool cleanupOpen, DateTimeOffset now)
+    {
+        if (Status is not (SeasonStatus.Active or SeasonStatus.Ready)) return false;
+        var phase = cleanupOpen && Status == SeasonStatus.Ready ? SeasonPhase.Cleanup : SeasonPhase.Execution;
+        if (Phase == phase) return false;
+        Phase = phase;
         UpdatedAt = now;
         Version++;
         return true;
@@ -133,6 +170,12 @@ public sealed class Season
         {
             throw new InvalidOperationException(
                 "Only a season in COMPLETED status can be archived.");
+        }
+
+        if (SettledAt is null)
+        {
+            throw new InvalidOperationException(
+                "A completed season must be settled before it can be archived.");
         }
 
         Status = SeasonStatus.Archived;
@@ -156,6 +199,9 @@ public sealed class Season
 
     public SeasonStatus Status { get; private set; }
 
+    /// <summary>03/12/2026: CLEANUP while the parish is dismantling a READY season; status stays READY.</summary>
+    public SeasonPhase Phase { get; private set; } = SeasonPhase.Execution;
+
     public string? Description { get; private set; }
 
     public decimal? EstimatedBudget { get; private set; }
@@ -163,6 +209,11 @@ public sealed class Season
     public DateTimeOffset CreatedAt { get; private set; }
 
     public DateTimeOffset? UpdatedAt { get; private set; }
+
+    /// <summary>When the parish confirmed the end-of-season settlement (P1-2, 01/12/2026).</summary>
+    public DateTimeOffset? SettledAt { get; private set; }
+
+    public Guid? SettledByUserId { get; private set; }
 
     public int Version { get; private set; } = 1;
 }

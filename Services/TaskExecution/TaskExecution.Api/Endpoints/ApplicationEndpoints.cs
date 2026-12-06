@@ -35,6 +35,22 @@ public static class ApplicationEndpoints
             .RequireAuthorization(p => p.RequireRole(GrottoWorksRoles.Leader))
             .Produces<PagedResponse<TaskApplicationDto>>().Produces<ProblemDetails>(400)
             .Produces<ProblemDetails>(401).Produces<ProblemDetails>(403).Produces<ProblemDetails>(404);
+
+        // P2-7 (01/12/2026): TNV tự huỷ đơn đăng ký đang chờ (bận đột xuất) — trước đây chỉ trưởng khu từ chối được.
+        group.MapPost("/task-applications/{applicationId:guid}/cancel", CancelAsync).WithName("cancelTaskApplication")
+            .RequireAuthorization(p => p.RequireRole(GrottoWorksRoles.Volunteer))
+            .Produces<ApiResponse<TaskApplicationDto>>().Produces<ProblemDetails>(400).Produces<ProblemDetails>(401)
+            .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409)
+            .Produces<ProblemDetails>(412);
+    }
+
+    private static async Task<IResult> CancelAsync(Guid applicationId, VersionedCommandRequest request,
+        [FromHeader(Name = "If-Match")] string? ifMatch, AssignmentService service, HttpContext context, CancellationToken cancellationToken)
+    {
+        var version = TaskVersionPrecondition.Resolve(request.Version, ifMatch, "TASK_ASSIGNMENT_VERSION_MISMATCH");
+        var result = await service.CancelApplicationAsync(applicationId, version, cancellationToken);
+        context.Response.Headers.ETag = $"\"{result.Version}\"";
+        return Results.Ok(ApiResults.Ok(result, context));
     }
 
     private static async Task<IResult> ApplyAsync(Guid taskId, TaskApplicationRequest request, AssignmentService service,

@@ -4,7 +4,10 @@ public enum TaskType
 {
     Work,
     Purchase,
-    Corrective
+    Corrective,
+
+    /// <summary>End-of-season clean-up / dismantling (F-TSK-24): after the event, does not count towards season completion.</summary>
+    Dismantle
 }
 
 public enum TaskPriority

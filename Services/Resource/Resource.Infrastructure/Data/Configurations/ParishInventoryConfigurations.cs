@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Resource.Domain.Catalog;
 using Resource.Domain.Inventory;
+using Resource.Domain.Purchases;
 
 namespace Resource.Infrastructure.Data.Configurations;
 
@@ -18,7 +19,7 @@ public sealed class ParishMaterialTransactionConfiguration : IEntityTypeConfigur
             table.HasCheckConstraint("parish_material_transaction_quantity_non_zero", "\"transaction_quantity\" <> 0");
             table.HasCheckConstraint(
                 "parish_material_transaction_quantity_sign",
-                "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','DISTRIBUTION_RETURN') AND \"transaction_quantity\" > 0) OR " +
+                "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','DISTRIBUTION_RETURN','ADJUSTMENT_SURPLUS') AND \"transaction_quantity\" > 0) OR " +
                 "(\"transaction_type\" IN ('DISTRIBUTION_OUT','ADJUSTMENT_DAMAGED','ADJUSTMENT_LOST','ADJUSTMENT_DISPOSED') AND \"transaction_quantity\" < 0)");
         });
 
@@ -68,6 +69,9 @@ public sealed class ParishDistributionConfiguration : IEntityTypeConfiguration<P
             .HasConversion(EnumText.Converter<ParishDistributionStatus>()).HasMaxLength(20).IsRequired();
         builder.Property(distribution => distribution.Origin).HasColumnName("distribution_origin")
             .HasConversion(EnumText.Converter<ParishDistributionOrigin>()).HasMaxLength(20).IsRequired();
+        builder.Property(distribution => distribution.Kind).HasColumnName("distribution_kind")
+            .HasConversion(EnumText.Converter<ParishDistributionKind>()).HasMaxLength(20).IsRequired();
+        builder.Property(distribution => distribution.PurchaseRequestId).HasColumnName("purchase_request_id");
         builder.Property(distribution => distribution.IssuedByUserId).HasColumnName("issued_by_user_id").IsRequired();
         builder.Property(distribution => distribution.IssuedAt).HasColumnName("issued_at")
             .HasColumnType("timestamp with time zone").IsRequired();
@@ -81,6 +85,9 @@ public sealed class ParishDistributionConfiguration : IEntityTypeConfiguration<P
         builder.HasIndex(distribution => new { distribution.ParishId, distribution.SeasonId, distribution.TargetWorkAreaId, distribution.Status },
             "ix_parish_distribution_scope");
         builder.HasIndex(distribution => distribution.TargetWorkAreaId, "ix_parish_distribution_target");
+        builder.HasIndex(distribution => distribution.PurchaseRequestId, "ix_parish_distribution_request");
+        builder.HasOne<PurchaseRequest>().WithMany().HasForeignKey(distribution => distribution.PurchaseRequestId)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasMany(distribution => distribution.Items).WithOne()
             .HasForeignKey(item => item.ParishDistributionId).OnDelete(DeleteBehavior.Cascade);
         builder.Navigation(distribution => distribution.Items).HasField("_items").UsePropertyAccessMode(PropertyAccessMode.Field);

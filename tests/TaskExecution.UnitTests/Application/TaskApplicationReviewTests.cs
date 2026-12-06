@@ -20,8 +20,7 @@ public sealed class TaskApplicationReviewTests
     }
 
     [Fact]
-    public async Task Approval_cannot_claim_a_slot_already_reserved_by_a_direct_assignment()
-    {
+    public async Task Approval_cannot_claim_a_slot_already_reserved_by_a_direct_assignment()    {
         var f = new AssignmentTestFixture();
         await f.Service.AssignAsync(f.Command());
         var row = TaskAssignment.Apply(f.Task.Id, Guid.NewGuid(), null, DateTimeOffset.UtcNow);
@@ -45,5 +44,39 @@ public sealed class TaskApplicationReviewTests
         row.ReservesCapacity.Should().BeFalse();
         var act = () => f.Service.ApproveApplicationAsync(row.Id,1);
         await act.Should().ThrowAsync<DomainRuleException>().Where(e=>e.Code=="TASK_ASSIGNMENT_VERSION_MISMATCH");
+    }
+
+    [Fact]
+    public async Task The_applicant_withdraws_their_own_pending_application()
+    {
+        // P2-7: TNV bận đột xuất tự huỷ đơn — suất không còn bị coi là “đã đăng ký”.
+        var f = new AssignmentTestFixture();
+        f.User.Role = "VOLUNTEER";
+        f.Identity.Items[f.User.UserId] = new(f.User.UserId, "Volunteer caller", "ACTIVE", "VOLUNTEER", f.User.ParishId, null, []);
+        var row = TaskAssignment.Apply(f.Task.Id, f.User.UserId, null, DateTimeOffset.UtcNow);
+        f.Store.Add(row);
+
+        var dto = await f.Service.CancelApplicationAsync(row.Id, 1);
+
+        dto.Status.Should().Be("CANCELLED");
+        row.ReservesCapacity.Should().BeFalse();
+        f.Events.Items.Should().Contain(item => item.EventType == TaskExecution.Contracts.Events.TaskEventTypes.AssignmentResponded);
+
+        var again = () => f.Service.CancelApplicationAsync(row.Id, row.Version);
+        await again.Should().ThrowAsync<DomainRuleException>().Where(e => e.Code == "TASK_APPLICATION_INVALID_STATE");
+    }
+
+    [Fact]
+    public async Task Somebody_else_cannot_withdraw_the_application()
+    {
+        var f = new AssignmentTestFixture();
+        var row = TaskAssignment.Apply(f.Task.Id, Guid.NewGuid(), null, DateTimeOffset.UtcNow);
+        f.Identity.Items[row.VolunteerId] = new(row.VolunteerId, "Other", "ACTIVE", "VOLUNTEER", f.User.ParishId, null, []);
+        f.Store.Add(row);
+
+        var act = () => f.Service.CancelApplicationAsync(row.Id, 1);
+
+        await act.Should().ThrowAsync<DomainRuleException>().Where(e => e.Code == "TASK_APPLICATION_ACCESS_DENIED");
+        row.Status.Should().Be(AssignmentStatus.Pending);
     }
 }

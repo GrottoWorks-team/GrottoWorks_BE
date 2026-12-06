@@ -23,6 +23,7 @@ public sealed class AttendanceRouteTests
         app.MapAttendanceEndpoints();
         app.MapAttendanceReviewEndpoints();
         app.MapCheckOutEndpoints();
+        app.MapAttendanceCloseEndpoints();
         app.MapAttendanceQueryEndpoints();
         app.MapAttendanceCorrectionEndpoints();
         app.MapAttendanceCorrectionReviewEndpoints();
@@ -41,11 +42,16 @@ public sealed class AttendanceRouteTests
         endpoints.Should().Contain(e=>e.Metadata.GetMetadata<EndpointNameMetadata>()!.EndpointName=="listAttendanceCorrections");
         hours.Metadata.GetOrderedMetadata<AuthorizationPolicy>().SelectMany(p=>p.Requirements)
             .OfType<RolesAuthorizationRequirement>().Single().AllowedRoles.Should().BeEquivalentTo("PARISH","LEADER");
-        foreach(var name in new[] {"listAttendanceRequests","approveAttendanceRequest","rejectAttendanceRequest","approveAttendanceCorrection","rejectAttendanceCorrection"})
+        foreach(var name in new[] {"listAttendanceRequests","approveAttendanceRequest","rejectAttendanceRequest","approveAttendanceCorrection","rejectAttendanceCorrection","closeAttendanceSession"})
         {
             var route=endpoints.Single(e=>e.Metadata.GetMetadata<EndpointNameMetadata>()?.EndpointName==name);
             route.Metadata.GetOrderedMetadata<AuthorizationPolicy>().SelectMany(p=>p.Requirements)
                 .OfType<RolesAuthorizationRequirement>().Should().Contain(r=>r.AllowedRoles.Contains("LEADER"));
         }
+        var close=endpoints.Single(e=>e.Metadata.GetMetadata<EndpointNameMetadata>()?.EndpointName=="closeAttendanceSession");
+        close.Metadata.GetOrderedMetadata<AuthorizationPolicy>().SelectMany(p=>p.Requirements)
+            .OfType<RolesAuthorizationRequirement>().Single().AllowedRoles.Should().BeEquivalentTo("PARISH","LEADER");
+        close.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Select(p=>p.StatusCode)
+            .Should().Contain(new[] {400,401,403,404,409,412,422,503});
     }
 }

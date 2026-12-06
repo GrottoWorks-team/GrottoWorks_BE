@@ -9,8 +9,9 @@ using Resource.Domain.Scope;
 namespace Resource.UnitTests.Requirements;
 
 /// <summary>
-/// F-RES-03: the material estimate of a work area (one line per material, quantity &gt; 0). The material officer owns
-/// it; the parish committee may set it while the season is still PLANNING (26/11/2026) — after activation it is frozen.
+/// F-RES-03: the material estimate of a work area (one line per material, quantity &gt; 0). Since 02/12/2026 only the
+/// parish committee writes it, and only while the season is still PLANNING (the estimate is entered together with the
+/// work area) — activation freezes it and the material officer cannot edit it either.
 /// </summary>
 public sealed class RequirementTests
 {
@@ -25,25 +26,25 @@ public sealed class RequirementTests
 
     public RequirementTests()
     {
-        _area = _scopes.Seed(Parish, _officer);
+        _area = _scopes.Seed(Parish, _officer, null, "Hang đá", SeasonStatus.Planning);
         _cable = _catalog.SeedMaterial(_catalog.SeedCategory(), "CABLE", "Dây điện", "m");
     }
 
     private static FakeCurrentUser User(Guid userId, string role) => new(userId, role, Parish);
 
-    private WorkAreaAccess Access(Guid? userId = null, string role = GrottoWorksRoles.MaterialOfficer) =>
-        new(_scopes, User(userId ?? _officer, role));
+    private WorkAreaAccess Access(Guid? userId = null, string role = GrottoWorksRoles.Parish) =>
+        new(_scopes, User(userId ?? _parishUser, role));
 
     private readonly FakeIntegrationEventPublisher _events = new();
 
     private Resource.Application.Shortages.ShortageTracker Tracker() =>
         new(new Resource.Application.Inventory.InventoryReader(new FakeInventoryStore(_requirements), _catalog), _events);
 
-    private CreateMaterialRequirementCommandHandler Create(Guid? userId = null, string role = GrottoWorksRoles.MaterialOfficer) =>
-        new(Access(userId, role), _requirements, _catalog, Tracker(), User(userId ?? _officer, role), new FakeUnitOfWork());
+    private CreateMaterialRequirementCommandHandler Create(Guid? userId = null, string role = GrottoWorksRoles.Parish) =>
+        new(Access(userId, role), _requirements, _catalog, Tracker(), User(userId ?? _parishUser, role), new FakeUnitOfWork());
 
-    private UpdateMaterialRequirementCommandHandler Update(Guid? userId = null, string role = GrottoWorksRoles.MaterialOfficer) =>
-        new(Access(userId, role), _requirements, _catalog, Tracker(), User(userId ?? _officer, role), new FakeUnitOfWork());
+    private UpdateMaterialRequirementCommandHandler Update(Guid? userId = null, string role = GrottoWorksRoles.Parish) =>
+        new(Access(userId, role), _requirements, _catalog, Tracker(), User(userId ?? _parishUser, role), new FakeUnitOfWork());
 
     private MaterialRequirement SeedEstimate(decimal quantity = 10) =>
         MaterialRequirement.Create(_area.WorkAreaId, _cable.MaterialId, quantity, 0, null, DateTimeOffset.UtcNow);
@@ -52,7 +53,7 @@ public sealed class RequirementTests
         (await act.Should().ThrowAsync<DomainRuleException>()).Which;
 
     [Fact]
-    public async Task Officer_adds_an_estimate_line_for_the_area()
+    public async Task Parish_adds_an_estimate_line_while_the_season_is_planned()
     {
         var dto = await Create().HandleAsync(
             new CreateMaterialRequirementCommand(_area.WorkAreaId, _cable.MaterialId, 50.5m, null, "ước lượng ban đầu"));
@@ -64,28 +65,31 @@ public sealed class RequirementTests
     }
 
     [Fact]
-    public async Task Only_the_officer_of_the_area_or_the_parish_while_planning_can_write()
+    public async Task Officer_and_leader_can_no_longer_write_the_estimate()
     {
-        // another material officer of the same parish
-        (await Fails(() => Create(Guid.NewGuid()).HandleAsync(
+        (await Fails(() => Create(_officer, GrottoWorksRoles.MaterialOfficer).HandleAsync(
             new CreateMaterialRequirementCommand(_area.WorkAreaId, _cable.MaterialId, 5, null, null)))).Code
             .Should().Be("WORK_AREA_SCOPE_DENIED");
 
-        // the parish cannot change the estimate once the season is running (fixture season is ACTIVE)
-        (await Fails(() => Create(_parishUser, GrottoWorksRoles.Parish).HandleAsync(
+        (await Fails(() => Create(Guid.NewGuid(), GrottoWorksRoles.Leader).HandleAsync(
             new CreateMaterialRequirementCommand(_area.WorkAreaId, _cable.MaterialId, 5, null, null)))).Code
+            .Should().Be("WORK_AREA_SCOPE_DENIED");
+
+        var requirement = SeedEstimate(10);
+        _requirements.Add(requirement);
+        (await Fails(() => Update(_officer, GrottoWorksRoles.MaterialOfficer).HandleAsync(
+            new UpdateMaterialRequirementCommand(requirement.MaterialRequirementId, null, 99, null, null, null)))).Code
             .Should().Be("WORK_AREA_SCOPE_DENIED");
     }
 
     [Fact]
-    public async Task Parish_can_set_the_estimate_while_the_season_is_still_being_planned()
+    public async Task The_estimate_is_frozen_once_the_season_is_activated()
     {
-        var planning = _scopes.Seed(Parish, _officer, null, "Hang đá", SeasonStatus.Planning);
+        var running = _scopes.Seed(Parish, _officer);
 
-        var dto = await Create(_parishUser, GrottoWorksRoles.Parish).HandleAsync(
-            new CreateMaterialRequirementCommand(planning.WorkAreaId, _cable.MaterialId, 20, null, null));
-
-        dto.RequiredQuantity.Should().Be(20);
+        (await Fails(() => Create().HandleAsync(
+            new CreateMaterialRequirementCommand(running.WorkAreaId, _cable.MaterialId, 20, null, null)))).Code
+            .Should().Be("WORK_AREA_SCOPE_DENIED");
     }
 
     [Fact]

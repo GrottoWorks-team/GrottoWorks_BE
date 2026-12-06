@@ -9,6 +9,34 @@ namespace TaskExecution.UnitTests.Application;
 
 public sealed class DirectAssignmentTests
 {
+    /// <summary>
+    /// 03/12/2026: trưởng khu không được lách luật "chỉ làm việc của cộng đoàn mình" bằng nút phân công tay —
+    /// TNV khác cộng đoàn bị chặn khi nhiệm vụ KHÔNG có yêu cầu hỗ trợ nhân lực đang mở.
+    /// </summary>
+    [Fact]
+    public async Task Direct_assignment_blocks_a_volunteer_of_another_community()
+    {
+        var f = new AssignmentTestFixture(areaCommunityId: Guid.NewGuid(), volunteerCommunityId: Guid.NewGuid());
+
+        var act = () => f.Service.AssignAsync(f.Command());
+
+        (await act.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("TASK_ASSIGNEE_OUTSIDE_AREA");
+        f.Store.Items.Should().BeEmpty();
+    }
+
+    /// <summary>Yêu cầu hỗ trợ nhân lực đang mở cho chính nhiệm vụ đó thì vẫn phân công được TNV khu khác.</summary>
+    [Fact]
+    public async Task Direct_assignment_allows_other_community_when_staffing_support_is_open()
+    {
+        var f = new AssignmentTestFixture(areaCommunityId: Guid.NewGuid(), volunteerCommunityId: Guid.NewGuid());
+        f.SupportLink.HasOpen = true;
+
+        var result = await f.Service.AssignAsync(f.Command());
+
+        result.Status.Should().Be(AssignmentStatus.Pending);
+        f.Store.Items.Should().HaveCount(1);
+    }
+
     [Fact]
     public async Task Two_volunteers_competing_for_last_slot_only_reserve_one()
     {
@@ -91,5 +119,50 @@ public sealed class DirectAssignmentTests
         var row = TaskAssignment.Assign(Guid.NewGuid(),Guid.NewGuid(),leader,null,true,false,"  Required extra volunteer  ",DateTimeOffset.UtcNow);
         row.OverrideReason.Should().Be("Required extra volunteer");
         row.AssignedBy.Should().Be(leader);
+    }
+
+    [Fact]
+    public void A_no_show_stops_reserving_the_slot()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var row = TaskAssignment.Assign(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, false, false, null, now);
+        row.Accept(null, now);
+        row.ReservesCapacity.Should().BeTrue();
+
+        row.MarkNoShow("  Không đến, không liên lạc được  ", row.Version, now);
+
+        row.Status.Should().Be(AssignmentStatus.NoShow);
+        row.ReservesCapacity.Should().BeFalse();
+        row.ResponseReason.Should().Be("Không đến, không liên lạc được");
+        AssignmentService.EnsureCapacity([row], 1, false);
+    }
+
+    [Fact]
+    public void A_pending_application_or_missing_reason_cannot_be_marked_no_show()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var pending = TaskAssignment.Assign(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, false, false, null, now);
+        var missingReason = () => pending.MarkNoShow(" ", null, now);
+        missingReason.Should().Throw<DomainRuleException>().Which.Code.Should().Be("TASK_ASSIGNMENT_INVALID_STATE");
+
+        pending.Accept(null, now);
+        var blank = () => pending.MarkNoShow("  ", null, now);
+        blank.Should().Throw<DomainRuleException>().Which.Code.Should().Be("ASSIGNMENT_REASON_REQUIRED");
+    }
+
+    [Fact]
+    public async Task The_leader_marks_a_no_show_and_the_slot_is_free_again()
+    {
+        var f = new AssignmentTestFixture();
+        var created = await f.Service.AssignAsync(f.Command());
+        var row = f.Store.Items.Single();
+        row.Accept(created.Version, DateTimeOffset.UtcNow);
+
+        var result = await f.Service.MarkNoShowAsync(row.Id, "Không đến đúng giờ", row.Version);
+
+        result.Status.Should().Be(AssignmentStatus.NoShow);
+        row.ReservesCapacity.Should().BeFalse();
+        f.Events.Items.Select(item => item.EventType).Should().Contain(TaskEventTypes.AssignmentNoShow);
+        AssignmentService.EnsureCapacity([row], 1, false);
     }
 }

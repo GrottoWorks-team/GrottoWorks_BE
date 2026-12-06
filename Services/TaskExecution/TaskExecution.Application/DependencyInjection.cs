@@ -16,6 +16,7 @@ public static class DependencyInjection
         services.AddScoped<TaskExecution.Application.Assignments.TaskTeamLeaderService>();
         services.AddScoped<TaskExecution.Application.Events.TaskEventRecorder>();
         services.AddScoped<GetTasksQueryHandler>();
+        services.AddScoped<VolunteerTaskAreaGuard>();
         services.AddScoped<GetVolunteerMatchesHandler>();
         services.AddScoped<ReplaceTaskMaterialsHandler>();
         services.AddScoped<GetWorkAreaTaskCountsQueryHandler>();
@@ -32,11 +33,17 @@ public static class DependencyInjection
         services.AddScoped<TaskExecution.Application.Support.ListSupportResponsesHandler>();
         services.AddScoped<TaskExecution.Application.Support.ReviewSupportMemberHandler>();
         services.AddScoped<TaskExecution.Application.Support.ReviewSupportMaterialHandler>();
+        services.AddScoped<TaskExecution.Application.Support.ApproveSupportMaterialSourceHandler>();
+        services.AddScoped<TaskExecution.Application.Support.ReconcileSupportMaterialReceiptHandler>();
+        services.AddScoped<TaskExecution.Application.Support.ListPendingSourceOffersHandler>();
         services.AddScoped<TaskExecution.Application.Support.SupportMaterialApprovalProcessor>();
         services.AddScoped<TaskExecution.Application.Support.SupportMaterialReviewEvents>();
         services.AddScoped<TaskExecution.Application.Support.SupportTransferSynchronization>();
         services.AddScoped<TaskExecution.Application.Support.SupportTransferReceiptIngestion>();
+        services.AddScoped<TaskExecution.Application.Support.SupportDonationReceiptIngestion>();
+        services.AddScoped<TaskExecution.Application.Support.SupportDirectAssignmentLink>();
         services.AddScoped<TaskExecution.Application.Support.CloseSupportRequestHandler>();
+        services.AddScoped<TaskExecution.Application.Support.FulfillSupportRequestHandler>();
         services.AddScoped<TaskExecution.Application.Support.GetSupportSummaryHandler>();
         services.AddScoped<GetTaskQueryHandler>();
         services.AddScoped<CreateTaskCommandHandler>();

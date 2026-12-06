@@ -408,6 +408,15 @@ public sealed class DecidePurchaseRequestCommandHandler(
 
         request.EnsureVersion(command.Version);
 
+        // P2-12 (01/12/2026): the same person must not raise a request and then approve it — the committee's
+        // internal control (four eyes) would otherwise be bypassable by asking yourself.
+        if (request.RequestedByUserId == currentUser.UserId)
+        {
+            throw new DomainRuleException(
+                "PURCHASE_SELF_APPROVAL_DENIED",
+                "You raised this purchase request, so another committee member must decide it.");
+        }
+
         var now = DateTimeOffset.UtcNow;
         if (approve)
         {

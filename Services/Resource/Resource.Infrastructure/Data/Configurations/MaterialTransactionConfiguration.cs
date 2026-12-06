@@ -19,7 +19,7 @@ public sealed class MaterialTransactionConfiguration : IEntityTypeConfiguration<
             // Inflows positive, outflows negative — enforced in the database too.
             table.HasCheckConstraint(
                 "material_transaction_quantity_sign",
-                "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','TASK_RETURN','TRANSFER_IN') AND \"transaction_quantity\" > 0) OR " +
+                "(\"transaction_type\" IN ('OPENING_STOCK','PURCHASE_DELIVERY','DONATION_RECEIPT','TASK_RETURN','TRANSFER_IN','ADJUSTMENT_SURPLUS') AND \"transaction_quantity\" > 0) OR " +
                 "(\"transaction_type\" IN ('TRANSFER_OUT','ADJUSTMENT_DAMAGED','ADJUSTMENT_LOST','ADJUSTMENT_DISPOSED') AND \"transaction_quantity\" < 0)");
         });
 

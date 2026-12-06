@@ -1,6 +1,7 @@
 using FluentAssertions;
 using TaskExecution.Domain;
 using TaskExecution.Domain.Assignments;
+using TaskExecution.Domain.Tasks;
 
 namespace TaskExecution.UnitTests.Application;
 
@@ -44,5 +45,69 @@ public sealed class TaskApplicationTests
         act.Should().Throw<DomainRuleException>();
         act = () => TaskAssignment.Apply(Guid.NewGuid(), Guid.NewGuid(), new string('a',2001), DateTimeOffset.UtcNow);
         act.Should().Throw<DomainRuleException>();
+    }
+
+    [Fact]
+    public async Task Volunteer_of_another_community_needs_a_published_manpower_support_request()
+    {
+        var f = new AssignmentTestFixture(Guid.NewGuid(), Guid.NewGuid());
+        f.User.UserId = f.VolunteerId;
+        f.User.Role = "VOLUNTEER";
+
+        var act = () => f.Service.ApplyAsync(f.Task.Id, null);
+        await act.Should().ThrowAsync<DomainRuleException>()
+            .Where(e => e.Code == "TASK_APPLICATION_OUTSIDE_AREA");
+        f.Store.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Volunteer_of_another_community_may_apply_when_the_task_is_linked_to_a_manpower_request()
+    {
+        var f = new AssignmentTestFixture(Guid.NewGuid(), Guid.NewGuid());
+        f.SupportLink.HasOpen = true;
+        f.User.UserId = f.VolunteerId;
+        f.User.Role = "VOLUNTEER";
+
+        var dto = await f.Service.ApplyAsync(f.Task.Id, null);
+
+        dto.Status.Should().Be("PENDING");
+    }
+
+    [Fact]
+    public async Task Same_community_volunteer_does_not_need_a_support_request()
+    {
+        var community = Guid.NewGuid();
+        var f = new AssignmentTestFixture(community, community);
+        f.User.UserId = f.VolunteerId;
+        f.User.Role = "VOLUNTEER";
+
+        var dto = await f.Service.ApplyAsync(f.Task.Id, null);
+
+        dto.Status.Should().Be("PENDING");
+    }
+
+    [Fact]
+    public async Task Volunteer_without_a_community_keeps_the_parish_wide_behaviour()
+    {
+        var f = new AssignmentTestFixture(Guid.NewGuid(), null);
+        f.User.UserId = f.VolunteerId;
+        f.User.Role = "VOLUNTEER";
+
+        var dto = await f.Service.ApplyAsync(f.Task.Id, null);
+
+        dto.Status.Should().Be("PENDING");
+    }
+
+    [Fact]
+    public async Task Purchase_task_rejects_volunteer_applications()
+    {
+        var f = new AssignmentTestFixture();
+        f.Task.SetSpecialType(TaskType.Purchase, Guid.NewGuid());
+        f.User.UserId = f.VolunteerId;
+        f.User.Role = "VOLUNTEER";
+
+        var act = () => f.Service.ApplyAsync(f.Task.Id, null);
+        await act.Should().ThrowAsync<DomainRuleException>()
+            .Where(e => e.Code == "TASK_APPLICATION_TYPE_UNSUPPORTED");
     }
 }

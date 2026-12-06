@@ -15,6 +15,7 @@ public sealed record TaskDto(
     string Name,
     string? Description,
     string? CompletionCriteria,
+    string? WorkInstructions,
     TaskType TaskType,
     Guid? PurchaseRequestId,
     TaskPriority Priority,
@@ -27,6 +28,8 @@ public sealed record TaskDto(
     int Version,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
+    /// <summary>03/12/2026: leader tạo việc — chỉ người này được nộp báo cáo vật tư của việc.</summary>
+    Guid CreatedByUserId,
     Guid? StartedByUserId,
     DateTimeOffset? StartedAt,
     IReadOnlyList<TaskSkillDto> Skills,
@@ -39,6 +42,7 @@ public sealed record TaskDto(
             task.Name,
             task.Description,
             task.CompletionCriteria,
+            task.WorkInstructions,
             task.Type,
             task.PurchaseRequestId,
             task.Priority,
@@ -51,6 +55,7 @@ public sealed record TaskDto(
             task.Version,
             task.CreatedAt,
             task.UpdatedAt,
+            task.CreatedByUserId,
             task.StartedByUserId,
             task.StartedAt,
             task.Skills

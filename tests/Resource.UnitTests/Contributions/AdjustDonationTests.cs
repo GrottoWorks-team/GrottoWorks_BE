@@ -111,7 +111,7 @@ public sealed class AdjustDonationTests
             DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow));
 
         (await Fails(() => Adjust().HandleAsync(Correct(donation, 20, 4)))).Code.Should().Be("MATERIAL_INSUFFICIENT_AVAILABLE");
-        Available().Should().Be(18);
+        Available().Should().Be(1);
     }
 
     [Fact]

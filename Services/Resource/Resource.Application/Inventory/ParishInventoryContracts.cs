@@ -49,6 +49,8 @@ public sealed record ParishDistributionDto(
     string TargetWorkAreaName,
     ParishDistributionStatus Status,
     ParishDistributionOrigin Origin,
+    ParishDistributionKind Kind,
+    Guid? PurchaseRequestId,
     Guid IssuedBy,
     DateTimeOffset IssuedAt,
     Guid? ReceivedConfirmedBy,
@@ -106,6 +108,29 @@ public interface IParishDistributionStore
     Task<PagedResult<ParishDistribution>> SearchAsync(ParishDistributionSearch search, CancellationToken cancellationToken = default);
 
     void Add(ParishDistribution distribution);
+
+    /// <summary>True when a non-cancelled distribution of this kind already exists for the work area in the season.</summary>
+    Task<bool> ExistsAsync(
+        Guid targetWorkAreaId,
+        Guid seasonId,
+        ParishDistributionKind kind,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Issued quantity per material of the season's non-cancelled distributions, optionally scoped to one kind or one
+    /// request — used to cap an initial issue by the estimate and a supplement by the request balance.
+    /// </summary>
+    Task<IReadOnlyList<ParishQuantityByMaterial>> GetIssuedQuantitiesAsync(
+        Guid targetWorkAreaId,
+        Guid seasonId,
+        ParishDistributionKind? kind,
+        Guid? purchaseRequestId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Usable quantity the work area confirmed per material for every distribution of one request.</summary>
+    Task<IReadOnlyList<ParishQuantityByMaterial>> GetReceivedUsableQuantitiesAsync(
+        Guid purchaseRequestId,
+        CancellationToken cancellationToken = default);
 
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }

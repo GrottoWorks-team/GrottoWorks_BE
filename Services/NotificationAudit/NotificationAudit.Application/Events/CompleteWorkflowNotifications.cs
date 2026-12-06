@@ -16,9 +16,11 @@ public sealed partial class IntegrationEventIngestionHandler
         if(requiresContext)return [];
         var season=message.EventType.StartsWith("planning.season.",StringComparison.Ordinal);
         var support=message.EventType=="support.request.published";
+        // 02/12/2026: MATERIAL_DONATION là lời kêu gọi vật tư toàn giáo xứ → thông điệp khác với yêu cầu nhân lực/vật tư khu.
+        var donation=support && GetString(payload,"supportType")=="MATERIAL_DONATION";
         var type=season ? "SEASON" : support ? "SUPPORT_REQUEST" : "TASK";
         var reference=GetGuid(payload,season ? "seasonId" : support ? "supportRequestId" : "taskId") ?? message.AggregateId;
-        var title=message.EventType switch
+        var title=donation ? "Materials needed — parish appeal" : message.EventType switch
         {
             "planning.season.activated"=>"Season activated",
             "planning.season.completed"=>"Season completed",
@@ -28,7 +30,9 @@ public sealed partial class IntegrationEventIngestionHandler
             "task.completion.reviewed"=>GetString(payload,"status")=="COMPLETED" ? "Task completion approved" : "Task revision requested",
             _=>GetString(payload,"status")=="COMPLETED" ? "Task completed" : "Task revision requested"
         };
-        return ids!.Select(id=>new NotificationCandidate(id,title,season ? "The season lifecycle has changed. Open the season for details."
+        return ids!.Select(id=>new NotificationCandidate(id,title,donation
+            ? "A work area is appealing for material donations. Open the request to see the list and pledge what you can."
+            : season ? "The season lifecycle has changed. Open the season for details."
             : support ? "A published request matches your skills or material-officer responsibility. Review it before offering support."
             : "A task review update is available. Open the task to view the decision and its history.",type,reference)).ToArray();
     }

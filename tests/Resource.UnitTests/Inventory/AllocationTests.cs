@@ -60,8 +60,9 @@ public sealed class AllocationTests
         (await act.Should().ThrowAsync<DomainRuleException>()).Which;
 
     [Fact]
-    public async Task Allocation_reduces_unallocated_but_not_confirmed_available_nor_shortage()
+    public async Task Allocation_moves_stock_out_of_the_store_without_changing_shortage()
     {
+        // 06/12/2026: vật tư đã cấp cho nhiệm vụ đã rời kho của khu → tồn thực (confirmedAvailable) và khả dụng cùng giảm.
         _requirements.Add(MaterialRequirement.Create(_area.WorkAreaId, _cable.MaterialId, 120, 0, null, DateTimeOffset.UtcNow));
         var task = _tasks.Seed(_area.WorkAreaId);
 
@@ -73,7 +74,7 @@ public sealed class AllocationTests
         dto.Items.Single().AllocatedQuantity.Should().Be(30);
         dto.Items.Single().Unit.Should().Be("m");
         var row = (await Reader().ReadAsync([_area], _cable.MaterialId)).Single();
-        row.ConfirmedAvailable.Should().Be(100);
+        row.ConfirmedAvailable.Should().Be(70);
         row.Allocated.Should().Be(30);
         row.Unallocated.Should().Be(70);
         row.Shortage.Should().Be(20);

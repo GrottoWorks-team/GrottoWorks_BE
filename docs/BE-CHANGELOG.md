@@ -12,18 +12,22 @@
   - `Resource.Domain/Inventory/TaskMaterialReport.cs` (thông điệp lỗi)
   - `tests/Resource.UnitTests/Inventory/MaterialReportTests.cs`, `Inventory/InventoryCalculatorTests.cs`, `Fakes.cs`
 
-### 1. Fix — tồn kho bị cộng đôi khi nghiệm thu báo cáo vật tư dư
+### 1. Fix — tồn kho bị cộng đôi khi nghiệm thu báo cáo vật tư dư / không giảm khi vật tư đã dùng
 
-- **Bug**: vật tư MO cấp cho nhiệm vụ (`material_allocation`) **không hề bị trừ khỏi sổ kho**; khi trưởng nhóm báo cáo vật tư dư và MO nghiệm thu,
-  `TASK_RETURN` được ghi dương vào `material_transaction` ⇒ `confirmedAvailable` (= `SUM(ledger)`) **tăng thêm lần nữa**.
-  Thực tế seed: khu `58fd94b7…` mặt hàng `5d9ae122…` — nhận 40, cấp cho nhiệm vụ 20, trả về 20 → sổ 60, tồn thật 40 nhưng UI hiện **60**.
+- **Bug**: `material_allocation` (MO cấp vật tư cho nhiệm vụ) **không hề ghi ra sổ kho**, còn `TASK_RETURN` lại ghi **dương**
+  vào `material_transaction`. Vì `confirmedAvailable = SUM(ledger)` nên:
+  - nghiệm thu báo cáo dư → tồn kho **tăng thêm lần nữa** (phần đã cấp chưa từng bị trừ);
+  - vật tư **đã dùng** (báo cáo thiếu so với số cấp, vd dây điện đã cắt dùng) → tồn kho **không giảm**.
+  Thực tế seed khu `58fd94b7…`, `VAT-007`: nhận 40, cấp 20, báo cáo trả 20 → sổ 60 (tồn thật 40).
 - **Fix** (`InventoryCalculator.Calculate`):
-  - `confirmedAvailable = max(0, ledgerTotal − taskReturned)` — `TASK_RETURN` không còn được tính là nhập thêm.
-  - `outstandingAllocated = max(0, activeAllocated − taskReturned)`; `unallocated = confirmedAvailable − outstandingAllocated`
-    → **giá trị không đổi** so với trước (`ledgerTotal − activeAllocated`), nên `StockGuard`/cấp phát hành xử y như cũ.
-  - `Shortage` giữ nguyên công thức (đã trừ `taskReturned` từ trước) ⇒ số thiếu không đổi.
-- **Ảnh hưởng**: `confirmedAvailable` trong `GET /inventory`, shortages, stock blockers, dashboard "tồn kho" giờ đúng (nhỏ hơn hoặc bằng trước).
-  `unallocated`/`shortage` **không đổi** ⇒ không ảnh hưởng nghiệp vụ cấp phát/mua.
+  - `confirmedAvailable = unallocated = max(0, ledgerTotal − activeAllocated)` — tồn thực trong kho của khu
+    (BR-51: khoản đã cấp không release, hàng trả về đã nằm trong sổ).
+    *Ví dụ đúng*: nhận 40, cấp 20, báo cáo còn dư 8 (dùng 12) → sổ 48, tồn **28** (= 40 − 12) ✔
+  - `receivedForRequirement = max(0, ledgerTotal − taskReturned)` — vật tư **thực nhận** cho nhu cầu của mùa
+    (hàng trả về không tính là nhận thêm lần nữa) ⇒ **Shortage không đổi** so với trước.
+  - `Unallocated` giữ nguyên giá trị (`ledgerTotal − activeAllocated`) ⇒ `StockGuard`/cấp phát/trả kho/kiểm kê hành xử y như cũ.
+- **Ảnh hưởng**: `confirmedAvailable` trong `GET /inventory`, shortages, stock blockers, dashboard "tồn kho" giờ là tồn thực
+  (giảm khi cấp cho nhiệm vụ và khi vật tư bị dùng). `unallocated`/`shortage` **không đổi**.
 - Contract: không đổi DTO/route (chỉ đổi giá trị). Migration: không.
 
 ### 2. Change — phạm vi báo cáo vật tư của việc THU DỌN

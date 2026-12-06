@@ -13,8 +13,9 @@ public sealed class InventoryCalculatorTests
     [InlineData(100,       100,    0,          100,      100,        0)]    // exactly covered
     [InlineData(100,       130,    0,          130,      130,        0)]    // surplus: shortage never negative (BR-25)
     [InlineData(0,         25,     0,          25,       25,         0)]    // stock without requirement
-    [InlineData(50,        30,     20,         30,       10,         20)]   // allocation reduces unallocated, not available
-    [InlineData(50,        30,     30,         30,       0,          20)]   // fully allocated
+    // 06/12/2026: khoản đã cấp cho nhiệm vụ đã rời kho → tồn thực = ledger − allocated.
+    [InlineData(50,        30,     20,         10,       10,         20)]   // allocation leaves the store
+    [InlineData(50,        30,     30,         0,        0,          20)]   // fully allocated
     [InlineData(10,        -5,     0,          0,        0,          10)]   // defensive clamp of a broken ledger
     public void Calculates_available_unallocated_and_shortage(
         decimal required, decimal ledger, decimal allocated,
@@ -31,9 +32,9 @@ public sealed class InventoryCalculatorTests
 
     [Theory]
     //          required  ledger  allocated returned | available unallocated shortage
-    // 06/12/2026: TASK_RETURN không phải nhập thêm — tồn kho = ledger − phần đã trả về nhiệm vụ.
-    [InlineData(120,       110,    30,       10,        100,      80,         20)]  // 100 received, 30 allocated, 10 returned
-    [InlineData(100,       107,    30,       7,         100,      77,         0)]   // requirement already covered before the task
+    // 06/12/2026: TASK_RETURN không phải nhập thêm — tồn kho = ledger − phần đã cấp; phần đã dùng thì mất khỏi kho.
+    [InlineData(120,       110,    30,       10,        80,       80,         20)]  // 100 received, 30 allocated, 10 returned
+    [InlineData(100,       107,    30,       7,         77,       77,         0)]   // requirement already covered before the task
     public void Task_returns_free_stock_but_never_cover_the_requirement_twice(
         decimal required, decimal ledger, decimal allocated, decimal returned,
         decimal expectedAvailable, decimal expectedUnallocated, decimal expectedShortage)

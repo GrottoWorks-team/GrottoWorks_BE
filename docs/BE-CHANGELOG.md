@@ -1,5 +1,94 @@
 # BE Changelog
 
+## 2026-12-07 (rev 67) — File content mất object trả 404 thay vì 503
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: NotificationAudit
+- Files:
+  - `NotificationAudit.Application/Files/FileUpload.cs` (thêm `FileObjectMissingException`, map 404 ở `CompleteUploadHandler`)
+  - `NotificationAudit.Application/Files/FileContent.cs` (map 404 cho `GET /files/{id}/content`)
+  - `NotificationAudit.Infrastructure/Files/S3FileObjectStorage.cs` (nhận diện `NoSuchKey`/404)
+  - `tests/NotificationAudit.UnitTests/FileContentTests.cs`, `tests/NotificationAudit.UnitTests/FileFinalizationTests.cs`
+
+### 1. Bug
+
+`GET /api/v1/files/{id}/content` trả **503 `FILE_STORAGE_UNAVAILABLE`** cho cả trường hợp *object key không còn
+trong bucket* (S3 `NoSuchKey`/404). `OpenReadAsync`/`InspectAsync`/`CopyToPrivateAsync` bắt `catch (Exception)`
+chung rồi ném `FileStorageUnavailableException`, handler map thẳng sang 503. Hệ quả thực tế: seed `--reset`
+giữ metadata asset (`file_object` + `design_asset`) nhưng bucket bị dời/xoá → toàn bộ 36 model 3D và ảnh bản đồ
+giáo xứ trả 503, FE tưởng storage sập và retry vô ích.
+
+### 2. Fix
+
+- Thêm `FileObjectMissingException` (Application layer) tách khỏi `FileStorageUnavailableException`.
+- `S3FileObjectStorage`: bắt `AmazonS3Exception` với `ErrorCode = NoSuchKey` hoặc `StatusCode = 404`
+  (**trừ** `NoSuchBucket`) → `FileObjectMissingException`; `NoSuchBucket`/`AccessDenied`/timeout vẫn 503.
+- Handler map missing object → `FILE_NOT_FOUND` **404**:
+  - `GetFileContentHandler` (content stream, lỗi user gặp),
+  - `CompleteUploadHandler` (object pending biến mất khi finalize).
+
+### 3. Contract
+
+- **Additive/behavioral**: cùng route, lỗi dữ liệu chuyển 503 → 404 `FILE_NOT_FOUND`; không đổi schema,
+  không migration. FE/app đang coi 503 là "thử lại" sẽ retry đúng hơn khi gặp 404.
+
+### 4. Tests
+
+- `A_file_whose_object_vanished_returns_not_found_not_storage_unavailable` — storage fake ném
+  `FileObjectMissingException` → `DomainException` code `FILE_NOT_FOUND`, status 404.
+- `NotificationAudit.UnitTests`: 175/175 pass.
+
+### 5. Việc cần làm thêm
+
+- Dữ liệu demo: 37 `file_object` (1 `MapImage` + 36 `DesignAsset`) trỏ key không còn trong R2 đã được xoá,
+  `design_asset` nạp lại qua `seed-parish-map.mjs --force` + `seed-test-model.mjs` + `seed-asset-catalog.mjs`;
+  bucket R2 hiện khớp 100% với DB (0 missing). Nên bổ sung cảnh báo trong `seed.mjs --reset` khi giữ asset mà
+  bucket đã đổi.
+
+## 2026-12-07 (rev 66) — Sửa kẹt xác nhận sẵn sàng sau khi reopen
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Readiness
+- Files:
+  - `Readiness.Application/Checklists/ChecklistHandlers.cs`
+  - `Readiness.Application/Scope/TaskProjectionHandlers.cs`
+  - `Readiness.Infrastructure/Scope/TaskProjectionStore.cs`
+  - `tests/Readiness.UnitTests/ChecklistHandlerTests.cs`, `tests/Readiness.UnitTests/Fakes.cs`
+  - `Services/Readiness/README.md`
+
+### 1. Bug
+
+`POST /api/v1/readiness-checks/{id}/confirm` trả `409 WORK_AREA_NOT_IN_READINESS_REVIEW` vĩnh viễn khi:
+
+1. Khu đã READY và Parish **reopen** checklist (BR-53) → khu sang `NEEDS_CORRECTION` (`readiness.area.reopened`).
+2. Leader **nộp lại** checklist (`/submit`) mà không lập corrective task → checklist `IN_REVIEW`, mọi item `PASSED`,
+   nhưng ParishCoordination giữ `Reopened = true` nên khu không bao giờ về `READINESS_REVIEW`.
+3. Guard cũ chỉ so `work_area_status` của projection → confirm luôn 409, không có đường thoát (deadlock).
+
+### 2. Fix
+
+`confirmAreaReadiness` xét đúng điều kiện BR-73 thay vì chỉ nhãn trạng thái:
+
+- Cho phép khi khu ở `READINESS_REVIEW`, **hoặc**
+- Khu ở `NEEDS_CORRECTION` **và** `task_projection` không còn task nào chưa COMPLETED/CANCELLED.
+
+Corrective task còn mở (hoặc task WORK/PURCHASE chưa xong) vẫn 409 như cũ. Task `DISMANTLE` đang `IN_PROGRESS`
+**không** chặn: tháo dỡ cuối mùa không phải điều kiện hoàn thành khu (BR-73, F-TSK-24) — ParishCoordination cũng
+bỏ qua `DISMANTLE` khi reconcile. Thêm `ITaskProjectionStore.ListByWorkAreaAsync` để đọc task của khu.
+
+### 3. Tests
+
+- `Reopened_area_can_be_confirmed_once_every_task_is_completed` — khu `NEEDS_CORRECTION`, mọi task COMPLETED/CANCELLED
+  → confirm thành công, phát `readiness.area.ready`.
+- `Reopened_area_can_be_confirmed_while_cleanup_is_still_running` — DISMANTLE `IN_PROGRESS` không chặn confirm.
+- `Reopened_area_stays_blocked_while_corrective_work_is_open` — còn corrective `IN_PROGRESS` → vẫn 409.
+- `Readiness.UnitTests`: 60/60 pass; build solution sạch.
+
+### 4. Kiểm chứng trên stack local
+
+`reopen` (khu → `NEEDS_CORRECTION`, có task "thu dọn" `IN_PROGRESS`) → `POST /confirm` trả **200**,
+`readiness.area.ready` phát đi, `work_area` + `work_area_scope` về `READY`.
+
 ## 2026-12-07 (rev 65) — Chốt mùa yêu cầu đã CÔNG BỐ quyết toán chi thu
 
 - Branch: `feat/backend-workflow-improvements`

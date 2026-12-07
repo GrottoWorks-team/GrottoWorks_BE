@@ -33,6 +33,11 @@ public sealed class GetFileContentHandler(
         {
             return (await storage.OpenReadAsync(file.ObjectKey, cancellationToken), file.OriginalFileName);
         }
+        catch (FileObjectMissingException)
+        {
+            // 07/12/2026: metadata còn nhưng object đã mất → 404, không phải storage sập (503).
+            throw new DomainException("FILE_NOT_FOUND", "The file content does not exist in storage.", 404);
+        }
         catch (FileStorageUnavailableException)
         {
             throw new DomainException("FILE_STORAGE_UNAVAILABLE", "File storage is temporarily unavailable.", 503);

@@ -28,6 +28,10 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
             if (response.ContentLength > maximumBytes) throw new UploadedObjectTooLargeException();
             return await InspectStreamAsync(response.ResponseStream, response.Headers.ContentType, maximumBytes, cancellationToken);
         }
+        catch (AmazonS3Exception exception) when (IsMissingObject(exception))
+        {
+            throw new FileObjectMissingException("The uploaded object no longer exists in storage.", exception);
+        }
         catch (Exception exception) when (exception is not (OperationCanceledException or UploadedObjectTooLargeException))
         {
             throw new FileStorageUnavailableException("Could not inspect the uploaded object.", exception);
@@ -65,6 +69,10 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
                 DestinationBucket = options.Bucket,
                 DestinationKey = completedObjectKey
             }, cancellationToken);
+        }
+        catch (AmazonS3Exception exception) when (IsMissingObject(exception))
+        {
+            throw new FileObjectMissingException("The pending upload no longer exists in storage.", exception);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -136,6 +144,10 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
                 NormalizeContentType(response.Headers.ContentType),
                 response.ContentLength > 0 ? response.ContentLength : null);
         }
+        catch (AmazonS3Exception exception) when (IsMissingObject(exception))
+        {
+            throw new FileObjectMissingException("The file content no longer exists in storage.", exception);
+        }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             throw new FileStorageUnavailableException("Could not read the object from storage.", exception);
@@ -154,6 +166,15 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
             throw new FileStorageUnavailableException("Could not delete the object.", exception);
         }
     }
+
+    /// <summary>
+    /// 07/12/2026: object key không tồn tại → lỗi dữ liệu (404). `NoSuchBucket`/`AccessDenied` vẫn là lỗi
+    /// hạ tầng/cấu hình (503) nên không được gộp vào đây.
+    /// </summary>
+    private static bool IsMissingObject(AmazonS3Exception exception) =>
+        string.Equals(exception.ErrorCode, "NoSuchKey", StringComparison.OrdinalIgnoreCase) ||
+        (exception.StatusCode == HttpStatusCode.NotFound &&
+         !string.Equals(exception.ErrorCode, "NoSuchBucket", StringComparison.OrdinalIgnoreCase));
 
     private DateTimeOffset ExpiresAt(TimeSpan lifetime)
     {

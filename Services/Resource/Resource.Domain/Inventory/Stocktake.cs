@@ -219,10 +219,31 @@ public sealed class Stocktake
     public void Submit(DateTimeOffset now)
     {
         EnsureDraft("Only a draft stocktake can be submitted.");
+        EnsureCountComplete("submitting");
+        Status = StocktakeStatus.Submitted;
+        SubmittedAt = now.ToUniversalTime();
+    }
 
+    /// <summary>
+    /// 07/12/2026 — kho tổng không còn bước "duyệt" của người thứ hai: ban hành giáo **lưu nháp** trong lúc đếm
+    /// rồi bấm **lưu thật** (finalize) khi số liệu đã đúng. Finalize khoá số và ghi điều chỉnh sổ kho ngay,
+    /// với cùng điều kiện đầy đủ như <see cref="Submit"/>.
+    /// </summary>
+    public void Finalize(Guid finalizedByUserId, DateTimeOffset now)
+    {
+        EnsureDraft("Only a draft stocktake can be finalized.");
+        EnsureCountComplete("finalizing");
+        Status = StocktakeStatus.Approved;
+        ApprovedByUserId = finalizedByUserId;
+        ApprovedAt = now.ToUniversalTime();
+    }
+
+    /// <summary>Mọi dòng phải có số đếm và mọi chênh lệch/hỏng/mất phải có lý do trước khi khoá phiên.</summary>
+    private void EnsureCountComplete(string action)
+    {
         if (_items.Any(item => item.CountedUsable is null))
         {
-            throw DomainRuleException.Validation("STOCKTAKE_COUNT_INCOMPLETE", "Count every material before submitting.");
+            throw DomainRuleException.Validation("STOCKTAKE_COUNT_INCOMPLETE", $"Count every material before {action}.");
         }
 
         var unexplained = _items.FirstOrDefault(item => item.NeedsReason && string.IsNullOrWhiteSpace(item.VarianceReason));
@@ -230,11 +251,8 @@ public sealed class Stocktake
         {
             throw DomainRuleException.Validation(
                 "STOCKTAKE_VARIANCE_REASON_REQUIRED",
-                "Every variance (or damaged/lost quantity) needs a reason before submitting.");
+                $"Every variance (or damaged/lost quantity) needs a reason before {action}.");
         }
-
-        Status = StocktakeStatus.Submitted;
-        SubmittedAt = now.ToUniversalTime();
     }
 
     /// <summary>

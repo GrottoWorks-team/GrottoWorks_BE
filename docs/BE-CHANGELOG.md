@@ -1,5 +1,48 @@
 # BE Changelog
 
+## 2026-12-07 (rev 70) — Kiểm kê kho tổng: lưu nháp rồi lưu thật (bỏ bước duyệt)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files:
+  - `Resource.Domain/Inventory/Stocktake.cs` (`Finalize`, tách `EnsureCountComplete`)
+  - `Resource.Application/Inventory/StocktakeHandlers.cs` (`FinalizeStocktakeCommandHandler`, approve dùng poster)
+  - `Resource.Application/Inventory/StocktakeLedgerPoster.cs` (mới — ghi sổ điều chỉnh dùng chung)
+  - `Resource.Application/DependencyInjection.cs`, `Resource.Api/Endpoints/StocktakeEndpoints.cs`
+  - `tests/Resource.UnitTests/Inventory/StocktakeTests.cs`
+
+### 1. Yêu cầu
+
+Kho tổng không cần quy trình "gửi duyệt → người thứ hai duyệt" nữa. Ban hành giáo **lưu nháp** trong lúc đếm
+(mở lại sửa nhiều lần) rồi bấm **lưu thật** để khoá số và ghi điều chỉnh thừa/thiếu vào sổ kho.
+
+### 2. Thay đổi
+
+- Domain: `Stocktake.Finalize(userId, now)` cho phép `DRAFT → APPROVED` với cùng kiểm tra "đếm đủ dòng + có lý do
+  mọi chênh lệch" (`EnsureCountComplete`), không đòi lý do tự duyệt. `Submit`/`Approve`/`Reject` giữ nguyên cho
+  phiên cũ đã gửi duyệt.
+- Application: phần ghi sổ + phát event (`parish.material.stock.changed`, `stocktake.reviewed`) tách sang
+  `StocktakeLedgerPoster` để `Approve` (legacy) và `Finalize` dùng chung; thêm `FinalizeStocktakeCommandHandler`.
+- API mới: `POST /api/v1/stocktakes/{id}/finalize` (PARISH), body `{ version }`, `If-Match` như các thao tác khác.
+  Trả `StocktakeDto` với `status = APPROVED`, `approvedBy/approvedAt` là người bấm lưu thật.
+
+### 3. Contract
+
+- **Additive**: thêm endpoint finalize; không đổi route cũ, không đổi schema, **không migration**.
+
+### 4. Tests
+
+- `Parish_warehouse_draft_can_be_saved_then_finalized_without_a_second_approver` — PATCH giữ `DRAFT`, finalize →
+  `APPROVED`, sổ kho ghi `ADJUSTMENT_LOST -2`, event `parish.material.stock.changed`.
+- `Finalizing_with_an_unexplained_variance_is_rejected` — thiếu lý do chênh lệch → 422 `STOCKTAKE_VARIANCE_REASON_REQUIRED`, không ghi sổ.
+- `Resource.UnitTests`: **311/311 pass**.
+
+### 5. Verify
+
+- API qua gateway: mở phiên → PATCH `DRAFT` → `POST /finalize` → `APPROVED` (approvedBy = PARISH).
+- Web `/community/stocktake`: dialog đếm chỉ còn **Huỷ · Lưu nháp · Lưu thật** (có confirm), danh sách bỏ nút
+  Duyệt/Từ chối, nhãn trạng thái `APPROVED` đổi thành "Đã lưu thật".
+
 ## 2026-12-07 (rev 69) — Báo cáo vật tư của việc đối chiếu cả dòng MUA TRỰC TIẾP (self-purchase)
 
 - Branch: `feat/backend-workflow-improvements`

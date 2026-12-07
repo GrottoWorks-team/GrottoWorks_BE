@@ -44,6 +44,7 @@ public sealed class StocktakeTests
         AddStocktakeItemCommandHandler Add,
         SubmitStocktakeCommandHandler Submit,
         ApproveStocktakeCommandHandler Approve,
+        FinalizeStocktakeCommandHandler Finalize,
         RejectStocktakeCommandHandler Reject,
         GetStocktakeQueryHandler Get);
 
@@ -56,13 +57,15 @@ public sealed class StocktakeTests
         var context = new StocktakeContext(_stocktakes, parishAccess);
         var reader = new InventoryReader(_inventory, _catalog);
         var shortages = new ShortageTracker(reader, _events);
+        var poster = new StocktakeLedgerPoster(_inventory, _parishInventory, _areaLock, _parishLock, reader, shortages,
+            _catalog, _events, user);
         return new Handlers(
             new OpenStocktakeCommandHandler(access, parishAccess, _inventory, _parishInventory, _stocktakes, _catalog, user, _unitOfWork),
             new UpdateStocktakeCountsCommandHandler(context, _stocktakes, _catalog, _unitOfWork),
             new AddStocktakeItemCommandHandler(context, _stocktakes, _catalog, _unitOfWork),
             new SubmitStocktakeCommandHandler(context, _stocktakes, _catalog, _unitOfWork),
-            new ApproveStocktakeCommandHandler(context, _inventory, _parishInventory, _areaLock, _parishLock, reader, shortages,
-                _catalog, _events, user, _unitOfWork),
+            new ApproveStocktakeCommandHandler(context, poster, _stocktakes, user, _unitOfWork),
+            new FinalizeStocktakeCommandHandler(context, poster, _stocktakes, user, _unitOfWork),
             new RejectStocktakeCommandHandler(context, _stocktakes, _catalog, _events, user, _unitOfWork),
             new GetStocktakeQueryHandler(_scopes, _stocktakes, _catalog, user));
     }
@@ -122,6 +125,46 @@ public sealed class StocktakeTests
         var correction = _parishInventory.Ledger[1];
         correction.Type.Should().Be(TransactionType.AdjustmentSurplus);
         correction.Quantity.Should().Be(2);
+    }
+
+    /// <summary>
+    /// 07/12/2026: kho tổng không còn bước "duyệt" — ban hành giáo lưu nháp nhiều lần, sau đó bấm "lưu thật"
+    /// (finalize) để khoá số và ghi điều chỉnh sổ kho, không cần người duyệt thứ hai.
+    /// </summary>
+    [Fact]
+    public async Task Parish_warehouse_draft_can_be_saved_then_finalized_without_a_second_approver()
+    {
+        SeedParishStock(20);
+        var counter = For(_parishUser);
+        var opened = await counter.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, null, null));
+
+        var saved = await counter.Update.HandleAsync(new UpdateStocktakeCountsCommand(
+            opened.Id, null, [new StocktakeCountInput(opened.Items[0].Id, 18, 1, 1, "1m hỏng, 1m mất")]));
+        saved.Status.Should().Be(StocktakeStatus.Draft);
+        saved.Items[0].Variance.Should().Be(-2);
+
+        var finalized = await counter.Finalize.HandleAsync(new FinalizeStocktakeCommand(opened.Id, null));
+
+        finalized.Status.Should().Be(StocktakeStatus.Approved);
+        finalized.ApprovedBy.Should().Be(_parishUser);
+        var correction = _parishInventory.Ledger[1];
+        correction.Type.Should().Be(TransactionType.AdjustmentLost);
+        correction.Quantity.Should().Be(-2);
+        _events.Events.Should().ContainSingle(e => e.EventType == "parish.material.stock.changed");
+    }
+
+    [Fact]
+    public async Task Finalizing_with_an_unexplained_variance_is_rejected()
+    {
+        SeedParishStock(5);
+        var counter = For(_parishUser);
+        var opened = await counter.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, null, null));
+        await counter.Update.HandleAsync(new UpdateStocktakeCountsCommand(
+            opened.Id, null, [new StocktakeCountInput(opened.Items[0].Id, 4, 0, 0, null)]));
+
+        (await Fails(() => counter.Finalize.HandleAsync(new FinalizeStocktakeCommand(opened.Id, null)))).Code
+            .Should().Be("STOCKTAKE_VARIANCE_REASON_REQUIRED");
+        _parishInventory.Ledger.Should().HaveCount(1);
     }
 
     [Fact]

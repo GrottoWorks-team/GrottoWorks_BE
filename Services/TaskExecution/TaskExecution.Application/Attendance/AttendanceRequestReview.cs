@@ -14,7 +14,7 @@ public sealed partial class AttendanceService
     {
         await scopes.GetWorkAreaForLeaderReadAsync(areaId,cancellationToken);
         var result=await store.RequestsPageAsync(areaId,status,page,size,descending,cancellationToken);
-        return (result.Items.Select(AttendanceRequestDto.From).ToList(),result.Total);
+        return (result.Items.Select(Map).ToList(),result.Total);
     }
 
     /// <summary>Đơn vào ca của chính TNV — để app hiển thị "chờ duyệt" thay vì "chưa bắt đầu".</summary>
@@ -22,8 +22,11 @@ public sealed partial class AttendanceService
         int page,int size,bool descending,CancellationToken cancellationToken=default)
     {
         var result=await store.MyRequestsPageAsync(user.UserId,status,page,size,descending,cancellationToken);
-        return (result.Items.Select(AttendanceRequestDto.From).ToList(),result.Total);
+        return (result.Items.Select(Map).ToList(),result.Total);
     }
+
+    private static AttendanceRequestDto Map(AttendanceRequestEntry entry) =>
+        AttendanceRequestDto.From(entry.Request,entry.TaskId,entry.TaskName);
 
     public async Task<AttendanceRequestDto> ReviewRequestAsync(Guid requestId,bool approve,string? note,int? version,CancellationToken cancellationToken=default)
     {

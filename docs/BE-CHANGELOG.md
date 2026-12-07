@@ -1,5 +1,50 @@
 # BE Changelog
 
+## 2026-12-07 (rev 68) — Đơn chấm công trả kèm nhiệm vụ + sửa endpoint closeout không khởi động được
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files:
+  - `TaskExecution.Application/Attendance/AttendanceService.cs` (`AttendanceRequestDto` + `AttendanceRequestEntry`)
+  - `TaskExecution.Application/Attendance/IAttendanceStore.cs`
+  - `TaskExecution.Application/Attendance/AttendanceRequestReview.cs`
+  - `TaskExecution.Infrastructure/Attendance/AttendanceRequestQueries.cs`
+  - `TaskExecution.Api/Endpoints/InternalCloseoutEndpoints.cs`
+  - `tests/TaskExecution.UnitTests/Application/AttendanceTestStore.cs`, `tests/TaskExecution.UnitTests/Application/AttendanceReviewTests.cs`
+
+### 1. Bug
+
+1. **Cột "Nhiệm vụ" trên màn Giờ đóng góp (leader) luôn trống (—).**
+   `GET /work-areas/{id}/attendance-requests` trả `AttendanceRequestDto` **không có** `taskId`/`taskName`, dù store đã
+   join `task_assignment → task` để lọc theo khu. FE đọc `row.taskName` nên luôn undefined.
+2. **`GET /internal/seasons/{seasonId}/closeout` làm API không khởi động được.**
+   Handler nhận `TaskExecutionDbContext db` **thiếu `[FromServices]`** → Minimal API suy luận DbContext là body và
+   ném `InvalidOperationException: Body was inferred but the method does not allow inferred body parameters` khi dựng
+   endpoint (phát hiện qua `BrokerScopeRouteTests`, 1 test đỏ). Container đang chạy là image build trước file này.
+
+### 2. Fix
+
+- Store trả `AttendanceRequestEntry(Request, TaskId, TaskName)` cho cả `RequestsPageAsync` (leader) và
+  `MyRequestsPageAsync` (mobile), join `task_assignment → task`. Sắp xếp trên anonymous type rồi map record sau khi
+  materialize (EF không dịch được `OrderBy` trên record dựng bằng constructor).
+- `AttendanceRequestDto` thêm `TaskId`/`TaskName` (additive, default null) — `From(row, taskId, taskName)`.
+- `InternalCloseoutEndpoints`: `[FromServices] TaskExecutionDbContext db`.
+
+### 3. Contract
+
+- **Additive**: `attendance-requests` (leader + my-requests) thêm `taskId`, `taskName`. Không đổi route/schema,
+  không migration.
+
+### 4. Tests
+
+- `Leader_request_list_includes_the_task_of_each_request` — đơn PENDING của leader trả đúng `TaskId`/`TaskName`.
+- `TaskExecution.UnitTests`: **451/451 pass** (trước đó 1 test routes đỏ vì bug `[FromServices]`).
+
+### 5. Verify
+
+- `GET /work-areas/e8229d00…/attendance-requests?status=PENDING` → `taskName="Thi công lớp Nền móng"`.
+- Web leader (ngan.nguyen, mùa 2026) màn Giờ đóng góp hiển thị nhiệm vụ trong dòng đơn check-in.
+
 ## 2026-12-07 (rev 67) — File content mất object trả 404 thay vì 503
 
 - Branch: `feat/backend-workflow-improvements`

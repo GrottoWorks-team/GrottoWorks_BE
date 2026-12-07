@@ -62,6 +62,24 @@ public sealed class AttendanceReviewTests
     }
 
     [Fact]
+    public async Task Leader_request_list_includes_the_task_of_each_request()
+    {
+        var (fixture, assignmentId) = await CheckInRequestTests.ReadyVolunteerAsync();
+        var store = new AttendanceTestStore(fixture);
+        var request = AttendanceRequest.CheckIn(assignmentId, fixture.VolunteerId, null, DateTimeOffset.UtcNow);
+        store.Add(request);
+        fixture.User.UserId = fixture.Area.LeaderUserId!.Value;
+        fixture.User.Role = "LEADER";
+
+        var (items, total) = await fixture.Attendance(store).RequestsAsync(
+            fixture.Area.WorkAreaId, AttendanceRequestStatus.Pending, 1, 20, true);
+
+        total.Should().Be(1);
+        items.Single().TaskId.Should().Be(fixture.Task.Id);
+        items.Single().TaskName.Should().Be(fixture.Task.Name);
+    }
+
+    [Fact]
     public async Task Rejection_requires_a_note_and_never_creates_hours()
     {
         var (f,id)=await CheckInRequestTests.ReadyVolunteerAsync();var store=new AttendanceTestStore(f);

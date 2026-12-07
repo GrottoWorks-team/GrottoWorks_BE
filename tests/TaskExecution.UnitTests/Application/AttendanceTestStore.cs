@@ -14,17 +14,24 @@ internal sealed partial class AttendanceTestStore(AssignmentTestFixture fixture)
     public async Task<T> ForVolunteerAsync<T>(Guid id,Func<Task<T>> action,CancellationToken ct)
     { await gate.WaitAsync(ct); try { return await action(); } finally { gate.Release(); } }
     public Task<AttendanceRequest?> RequestAsync(Guid id,CancellationToken ct)=>Task.FromResult(Requests.SingleOrDefault(r=>r.Id==id));
-    public Task<(IReadOnlyList<AttendanceRequest> Items,long Total)> RequestsPageAsync(Guid area,AttendanceRequestStatus status,int page,int size,bool descending,CancellationToken ct)
+    public Task<(IReadOnlyList<AttendanceRequestEntry> Items,long Total)> RequestsPageAsync(Guid area,AttendanceRequestStatus status,int page,int size,bool descending,CancellationToken ct)
     {
-        var query=Requests.Where(r=>r.Status==status).OrderBy(r=>r.RequestedAt).ThenBy(r=>r.Id).ToList();
+        var query=Requests.Where(r=>r.Status==status).OrderBy(r=>r.RequestedAt).ThenBy(r=>r.Id).Select(Map).ToList();
         if (descending) query.Reverse();
-        return Task.FromResult<(IReadOnlyList<AttendanceRequest>,long)>((query.Skip((page-1)*size).Take(size).ToList(),query.Count));
+        return Task.FromResult<(IReadOnlyList<AttendanceRequestEntry>,long)>((query.Skip((page-1)*size).Take(size).ToList(),query.Count));
     }
-    public Task<(IReadOnlyList<AttendanceRequest> Items,long Total)> MyRequestsPageAsync(Guid volunteerId,AttendanceRequestStatus status,int page,int size,bool descending,CancellationToken ct)
+    public Task<(IReadOnlyList<AttendanceRequestEntry> Items,long Total)> MyRequestsPageAsync(Guid volunteerId,AttendanceRequestStatus status,int page,int size,bool descending,CancellationToken ct)
     {
-        var query=Requests.Where(r=>r.VolunteerId==volunteerId && r.Status==status).OrderBy(r=>r.RequestedAt).ThenBy(r=>r.Id).ToList();
+        var query=Requests.Where(r=>r.VolunteerId==volunteerId && r.Status==status).OrderBy(r=>r.RequestedAt).ThenBy(r=>r.Id).Select(Map).ToList();
         if (descending) query.Reverse();
-        return Task.FromResult<(IReadOnlyList<AttendanceRequest>,long)>((query.Skip((page-1)*size).Take(size).ToList(),query.Count));
+        return Task.FromResult<(IReadOnlyList<AttendanceRequestEntry>,long)>((query.Skip((page-1)*size).Take(size).ToList(),query.Count));
+    }
+    /// <summary>Map đơn → (đơn, nhiệm vụ của phân công) giống store thật (join assignment → task).</summary>
+    private AttendanceRequestEntry Map(AttendanceRequest request)
+    {
+        var assignment=fixture.Store.Items.FirstOrDefault(a=>a.Id==request.AssignmentId);
+        var taskName=assignment?.TaskId==fixture.Task.Id ? fixture.Task.Name : null;
+        return new AttendanceRequestEntry(request,assignment?.TaskId ?? Guid.Empty,taskName);
     }
     public Task<AttendanceSession?> SessionAsync(Guid id,CancellationToken ct)=>Task.FromResult(Sessions.SingleOrDefault(r=>r.Id==id));
     public Task<AttendanceSession?> OpenSessionAsync(Guid id,CancellationToken ct)=>Task.FromResult(Sessions.SingleOrDefault(r=>r.AssignmentId==id && !r.CheckOutAt.HasValue));

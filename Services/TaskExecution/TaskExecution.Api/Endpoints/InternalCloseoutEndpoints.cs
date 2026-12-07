@@ -1,4 +1,5 @@
 using BuildingBlocks.Web;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TaskExecution.Api.Common;
 using TaskExecution.Domain.Support;
@@ -27,7 +28,9 @@ public static class InternalCloseoutEndpoints
     private static async Task<IResult> GetAsync(
         Guid seasonId,
         HttpContext httpContext,
-        TaskExecutionDbContext db,
+        // 07/12/2026: thiếu [FromServices] → Minimal API suy luận DbContext là body và ném
+        // InvalidOperationException lúc dựng endpoint (API không khởi động được).
+        [FromServices] TaskExecutionDbContext db,
         CancellationToken cancellationToken)
     {
         var areaIds = await db.WorkAreaScopes

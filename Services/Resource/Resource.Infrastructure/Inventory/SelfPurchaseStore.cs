@@ -39,6 +39,32 @@ public sealed class SelfPurchaseStore(ResourceDbContext dbContext) : ISelfPurcha
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<SelfPurchaseReceipt>> ListTaskReceiptsAsync(
+        Guid workAreaId,
+        Guid? taskId,
+        CancellationToken cancellationToken = default)
+    {
+        var query = dbContext.SelfPurchaseReceipts.AsNoTracking()
+            .Include(receipt => receipt.Items)
+            .Where(receipt => receipt.WorkAreaId == workAreaId && receipt.TaskId != null);
+        if (taskId is { } id)
+        {
+            query = query.Where(receipt => receipt.TaskId == id);
+        }
+
+        return await query
+            .OrderBy(receipt => receipt.PurchaseDate)
+            .ThenBy(receipt => receipt.CreatedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<SelfPurchaseItem>> ListItemsByIdsAsync(
+        IReadOnlyCollection<Guid> itemIds,
+        CancellationToken cancellationToken = default) =>
+        await dbContext.Set<SelfPurchaseItem>().AsNoTracking()
+            .Where(item => itemIds.Contains(item.SelfPurchaseItemId))
+            .ToListAsync(cancellationToken);
+
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         try

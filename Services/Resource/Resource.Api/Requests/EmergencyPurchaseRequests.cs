@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Resource.Api.Requests;
 
-/// <summary>One material line of an emergency purchase recorded by a volunteer during a task.</summary>
+/// <summary>One line of a task purchase or reimbursement.</summary>
 public sealed class EmergencyPurchaseLineRequest
 {
     [Required(ErrorMessage = "Material is required.")]
@@ -16,8 +16,7 @@ public sealed class EmergencyPurchaseLineRequest
 }
 
 /// <summary>
-/// <c>RecordEmergencyPurchase</c> (26/11/2026): a volunteer assigned to a running task bought materials themselves
-/// because they ran out. Total must stay under 500,000 VND and an invoice photo is mandatory.
+/// <c>RecordEmergencyPurchase</c>: task purchase details with an invoice; task-scoped total must stay under 500,000 VND.
 /// </summary>
 public sealed class RecordEmergencyPurchaseRequest
 {

@@ -45,8 +45,7 @@ public sealed class SelfPurchaseTests
     }
 
     private RecordEmergencyPurchaseCommandHandler Handler(Guid userId) =>
-        new(new WorkAreaAccess(_scopes, Current(userId)), _tasks, _catalog, _receipts, _inventory,
-            new ShortageTracker(new InventoryReader(_inventory, _catalog), _events), _files, Current(userId), _unitOfWork);
+        new(new WorkAreaAccess(_scopes, Current(userId)), _tasks, _catalog, _receipts, _files, Current(userId), _unitOfWork);
 
     private static FakeCurrentUser Current(Guid userId) => new(userId, GrottoWorksRoles.Volunteer, Parish);
 
@@ -104,7 +103,7 @@ public sealed class SelfPurchaseTests
     }
 
     [Fact]
-    public async Task Stock_enters_the_area_and_the_receipt_is_flagged_volunteer_emergency()
+    public async Task Emergency_purchase_receipt_does_not_enter_work_area_stock()
     {
         var dto = await Handler(_volunteer).HandleAsync(Bought());
 
@@ -116,9 +115,7 @@ public sealed class SelfPurchaseTests
 
         _receipts.Receipts.Should().ContainSingle();
         _receipts.SaveChangesCount.Should().Be(1);
-        _inventory.Ledger.Should().ContainSingle();
-        _inventory.Ledger[0].Type.Should().Be(TransactionType.PurchaseDelivery);
-        _inventory.Ledger[0].Quantity.Should().Be(2);
+        _inventory.Ledger.Should().BeEmpty();
         _files.Calls.Should().ContainSingle().Which.Purpose.Should().Be(FilePurposes.PurchaseReceipt);
         _unitOfWork.Committed.Should().Be(1);
     }
@@ -166,24 +163,35 @@ public sealed class SelfPurchaseTests
     }
 
     [Fact]
-    public async Task Task_leader_can_send_a_reimbursement_but_a_stranger_cannot()
+    public async Task Material_officer_records_task_leader_reimbursement_without_adding_stock()
     {
-        _tasks.Creator = _officer;
+        var leaderId = Guid.NewGuid();
+        _tasks.Creator = leaderId;
         var leaderTask = _tasks.Seed(_area.WorkAreaId, ProjectedTaskStatus.InProgress);
-        var leader = new FakeCurrentUser(_officer, GrottoWorksRoles.Leader, Parish);
+        var materialOfficer = new FakeCurrentUser(_officer, GrottoWorksRoles.MaterialOfficer, Parish);
         var handler = new RecordEmergencyPurchaseCommandHandler(
-            new WorkAreaAccess(_scopes, leader), _tasks, _catalog, _receipts, _inventory,
-            new ShortageTracker(new InventoryReader(_inventory, _catalog), _events), _files, leader, _unitOfWork);
+            new WorkAreaAccess(_scopes, materialOfficer), _tasks, _catalog, _receipts, _files, materialOfficer, _unitOfWork);
 
-        var dto = await handler.HandleLeaderReimbursementAsync(Bought() with { TaskId = leaderTask.TaskId });
+        var dto = await handler.HandleTaskLeaderReimbursementAsync(Bought() with
+        {
+            TaskId = leaderTask.TaskId,
+            BuyerName = "Task leader"
+        });
 
         dto.Source.Should().Be("TASK_LEADER_REIMBURSEMENT");
-        dto.PayeeUserId.Should().Be(_officer);
+        dto.PayeeUserId.Should().Be(leaderId);
+        dto.RecordedBy.Should().Be(_officer);
         dto.Status.Should().Be(SelfPurchaseStatus.PendingApproval);
+        _inventory.Ledger.Should().BeEmpty();
 
-        _tasks.Creator = Guid.NewGuid();
-        var foreignTask = _tasks.Seed(_area.WorkAreaId, ProjectedTaskStatus.InProgress);
-        (await Fails(() => handler.HandleLeaderReimbursementAsync(Bought() with { TaskId = foreignTask.TaskId }))).Code
-            .Should().Be("EMERGENCY_PURCHASE_NOT_ASSIGNEE");
+        var parishApprover = Guid.NewGuid();
+        await Approver(parishApprover).HandleAsync(new DecideSelfPurchaseCommand(dto.Id, true, "Duyệt hoàn ứng"));
+        var expenseEvent = _events.Events.Single(e => e.EventType == "self_purchase.approved").Payload
+            .Should().BeOfType<Resource.Contracts.Events.SelfPurchaseApproved>().Which;
+        expenseEvent.PaidByUserId.Should().Be(leaderId);
+        expenseEvent.ApprovedByUserId.Should().Be(parishApprover);
+
+        (await Fails(() => Handler(_volunteer).HandleTaskLeaderReimbursementAsync(Bought()))).Code
+            .Should().Be("TASK_REIMBURSEMENT_MO_REQUIRED");
     }
 }

@@ -8,16 +8,28 @@ public enum MaterialReportStatus
     RevisionRequired
 }
 
-/// <summary>What the volunteer reports for one allocation item.</summary>
-public sealed record ReportedLineInput(Guid MaterialAllocationItemId, decimal Remaining, decimal Damaged, decimal Lost, string? Note);
+/// <summary>Identifies one material source that must be reconciled after a task.</summary>
+public readonly record struct MaterialReportSourceId(Guid? MaterialAllocationItemId, Guid? SelfPurchaseItemId);
+
+/// <summary>What the task leader reports for one allocated or task-purchased material line.</summary>
+public sealed record ReportedLineInput(
+    Guid? MaterialAllocationItemId,
+    decimal Remaining,
+    decimal Damaged,
+    decimal Lost,
+    string? Note,
+    Guid? SelfPurchaseItemId = null)
+{
+    public MaterialReportSourceId SourceId => new(MaterialAllocationItemId, SelfPurchaseItemId);
+}
 
 /// <summary>What the officer verifies for one report item.</summary>
 public sealed record VerifiedLineInput(Guid ReportItemId, decimal Remaining, decimal Damaged, decimal Lost);
 
 /// <summary>
-/// <c>task_material_report</c> (ERD v3.6.2, F-RES-17): after the leader completed the task (BR-44) the responsible
-/// volunteer reports, per allocation item of the task (BR-45), what remains, what was damaged and what was lost. Only
-/// the officer's verified values change stock (BR-46..48); <c>allocated_quantity</c> is never rewritten (BR-51).
+/// <c>task_material_report</c> (ERD v3.6.2, F-RES-17): after task completion the task leader or assigned volunteer
+/// reports, per allocated or task-purchased item, what remains, what was damaged and what was lost. Only the
+/// officer's verified values change stock; purchased goods do not enter stock when the receipt is recorded.
 /// One report per task; a report sent back for revision is resubmitted in place.
 /// </summary>
 public sealed class TaskMaterialReport
@@ -55,7 +67,7 @@ public sealed class TaskMaterialReport
 
     public IReadOnlyList<TaskMaterialReportItem> Items => _items;
 
-    /// <param name="allocated">Allocation items of the task (BR-45) with their allocated quantity.</param>
+    /// <param name="allocated">Task materials with their allocated or purchased quantity.</param>
     /// <param name="allowEmpty">
     /// 03/12/2026: a DISMANTLE task with nothing allocated still has to confirm “no recovered materials”; the
     /// TaskExecution approval requires a material report even when the report has zero lines.
@@ -63,7 +75,7 @@ public sealed class TaskMaterialReport
     public static TaskMaterialReport Submit(
         Guid taskId,
         Guid volunteerUserId,
-        IReadOnlyDictionary<Guid, decimal> allocated,
+        IReadOnlyDictionary<MaterialReportSourceId, decimal> allocated,
         IReadOnlyCollection<ReportedLineInput> lines,
         string? note,
         DateTimeOffset now,
@@ -93,7 +105,7 @@ public sealed class TaskMaterialReport
     /// <summary>Resubmission after REVISION_REQUIRED: the lines are replaced, the report waits for verification again.</summary>
     public void Resubmit(
         Guid volunteerUserId,
-        IReadOnlyDictionary<Guid, decimal> allocated,
+        IReadOnlyDictionary<MaterialReportSourceId, decimal> allocated,
         IReadOnlyCollection<ReportedLineInput> lines,
         string? note,
         DateTimeOffset now,
@@ -151,7 +163,13 @@ public sealed class TaskMaterialReport
         }
     }
 
-    private void Fill(Guid volunteerUserId, IReadOnlyDictionary<Guid, decimal> allocated, IReadOnlyCollection<ReportedLineInput> lines, string? note, DateTimeOffset now, bool allowEmpty = false)
+    private void Fill(
+        Guid volunteerUserId,
+        IReadOnlyDictionary<MaterialReportSourceId, decimal> allocated,
+        IReadOnlyCollection<ReportedLineInput> lines,
+        string? note,
+        DateTimeOffset now,
+        bool allowEmpty = false)
     {
         if (allocated.Count == 0 && !allowEmpty)
         {
@@ -159,12 +177,15 @@ public sealed class TaskMaterialReport
         }
 
         if (lines.Count != allocated.Count ||
-            lines.Select(line => line.MaterialAllocationItemId).Distinct().Count() != allocated.Count ||
-            lines.Any(line => !allocated.ContainsKey(line.MaterialAllocationItemId)))
+            lines.Any(line =>
+                (line.MaterialAllocationItemId is null) == (line.SelfPurchaseItemId is null) ||
+                line.MaterialAllocationItemId == Guid.Empty || line.SelfPurchaseItemId == Guid.Empty) ||
+            lines.Select(line => line.SourceId).Distinct().Count() != allocated.Count ||
+            lines.Any(line => !allocated.ContainsKey(line.SourceId)))
         {
             throw DomainRuleException.Validation(
                 "MATERIAL_REPORT_ITEMS_MISMATCH",
-                "Report every material allocated to the task (for a dismantle task: every material allocated to the work area's tasks) exactly once, and nothing else (BR-45).");
+                "Report every allocated and task-purchased material exactly once, and nothing else.");
         }
 
         var cleaned = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
@@ -173,7 +194,7 @@ public sealed class TaskMaterialReport
             throw DomainRuleException.Validation("MATERIAL_REPORT_NOTE_TOO_LONG", $"Note must not exceed {MaxNoteLength} characters.");
         }
 
-        var items = lines.Select(line => TaskMaterialReportItem.Create(TaskMaterialReportId, line, allocated[line.MaterialAllocationItemId])).ToList();
+        var items = lines.Select(line => TaskMaterialReportItem.Create(TaskMaterialReportId, line, allocated[line.SourceId])).ToList();
         _items.Clear();
         _items.AddRange(items);
         ReportedBy = volunteerUserId;
@@ -193,9 +214,13 @@ public sealed class TaskMaterialReportItem
 
     public Guid TaskMaterialReportId { get; private set; }
 
-    public Guid MaterialAllocationItemId { get; private set; }
+    public Guid? MaterialAllocationItemId { get; private set; }
 
-    /// <summary>Allocated quantity of the allocation item, kept to validate verified values (not a column).</summary>
+    public Guid? SelfPurchaseItemId { get; private set; }
+
+    public MaterialReportSourceId SourceId => new(MaterialAllocationItemId, SelfPurchaseItemId);
+
+    /// <summary>Allocated or task-purchased quantity, kept to validate verified values (not a column).</summary>
     public decimal AllocatedQuantity { get; private set; }
 
     public decimal ReportedRemaining { get; private set; }
@@ -214,12 +239,21 @@ public sealed class TaskMaterialReportItem
 
     internal static TaskMaterialReportItem Create(Guid reportId, ReportedLineInput line, decimal allocated)
     {
+        if ((line.MaterialAllocationItemId is null) == (line.SelfPurchaseItemId is null) ||
+            line.MaterialAllocationItemId == Guid.Empty || line.SelfPurchaseItemId == Guid.Empty)
+        {
+            throw DomainRuleException.Validation(
+                "MATERIAL_REPORT_SOURCE_INVALID",
+                "Each report line must identify exactly one allocated or task-purchased material.");
+        }
+
         Check(line.Remaining, line.Damaged, line.Lost, allocated, "MATERIAL_REPORT_QUANTITY_INVALID");
         return new TaskMaterialReportItem
         {
             TaskMaterialReportItemId = Guid.NewGuid(),
             TaskMaterialReportId = reportId,
             MaterialAllocationItemId = line.MaterialAllocationItemId,
+            SelfPurchaseItemId = line.SelfPurchaseItemId,
             AllocatedQuantity = allocated,
             ReportedRemaining = line.Remaining,
             ReportedDamaged = line.Damaged,
@@ -228,7 +262,7 @@ public sealed class TaskMaterialReportItem
         };
     }
 
-    /// <summary>The allocation item quantity is needed again after loading from the database.</summary>
+    /// <summary>The source quantity is needed again after loading from the database.</summary>
     public void AttachAllocated(decimal allocated) => AllocatedQuantity = allocated;
 
     internal void SetVerified(decimal remaining, decimal damaged, decimal lost)

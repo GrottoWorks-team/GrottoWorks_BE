@@ -17,6 +17,15 @@ public interface ISelfPurchaseStore
         int limit,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<SelfPurchaseReceipt>> ListTaskReceiptsAsync(
+        Guid workAreaId,
+        Guid? taskId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SelfPurchaseItem>> ListItemsByIdsAsync(
+        IReadOnlyCollection<Guid> itemIds,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Sum of every self-purchase receipt total of the parish season (Reporting finance statement).</summary>
     Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default);
 

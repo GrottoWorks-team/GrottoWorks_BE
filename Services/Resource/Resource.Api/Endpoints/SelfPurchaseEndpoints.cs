@@ -48,11 +48,11 @@ public static class SelfPurchaseEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
-        // 02/12/2026: trưởng nhóm nhiệm vụ tự đi mua vật tư thiếu và gửi hoá đơn về (MO nhập → PARISH duyệt chi).
+        // MO records an expense the task leader already paid; it does not enter work-area stock.
         app.MapPost("/api/v1/tasks/{taskId:guid}/reimbursements", RecordReimbursementAsync)
             .WithName("recordTaskReimbursement")
             .WithTags("Materials")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.Volunteer))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.MaterialOfficer))
             .Accepts<RecordEmergencyPurchaseRequest>("application/json")
             .Produces<ApiResponse<SelfPurchaseReceiptDto>>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -115,7 +115,7 @@ public static class SelfPurchaseEndpoints
         RecordEmergencyPurchaseCommandHandler handler,
         CancellationToken cancellationToken)
     {
-        var receipt = await handler.HandleLeaderReimbursementAsync(
+        var receipt = await handler.HandleTaskLeaderReimbursementAsync(
             new RecordEmergencyPurchaseCommand(
                 taskId,
                 request.BuyerName,

@@ -22,6 +22,7 @@ public sealed class MaterialReportTests
     private readonly FakeInventoryStore _inventory;
     private readonly FakeTaskProjectionStore _tasks = new();
     private readonly FakeTaskMaterialReportStore _reports = new();
+    private readonly FakeSelfPurchaseStore _selfPurchases = new();
     private readonly FakeIntegrationEventPublisher _events = new();
     private readonly WorkAreaScope _area;
     private readonly Material _cable;
@@ -49,7 +50,7 @@ public sealed class MaterialReportTests
     private FakeCurrentUser Officer(Guid? id = null) => new(id ?? _officer, GrottoWorksRoles.MaterialOfficer, Parish);
 
     private MaterialReportContext Context(FakeCurrentUser user) =>
-        new(_tasks, new FakeAllocationStore(_inventory), _reports, _catalog, new WorkAreaAccess(_scopes, user));
+        new(_tasks, new FakeAllocationStore(_inventory), _selfPurchases, _reports, _catalog, new WorkAreaAccess(_scopes, user));
 
     private SubmitMaterialReportCommandHandler Submit(FakeCurrentUser? user = null)
     {
@@ -78,9 +79,30 @@ public sealed class MaterialReportTests
             "Xong việc");
 
     private VerifyMaterialReportCommand Verified(TaskMaterialReportDto report, decimal cableRemaining = 7, decimal cableDamaged = 2, decimal cableLost = 1) =>
-        new(report.Id, report.Version,
-            [new VerifiedLineInput(report.Items.Single(i => i.MaterialId == _cable.MaterialId).Id, cableRemaining, cableDamaged, cableLost),
-             new VerifiedLineInput(report.Items.Single(i => i.MaterialId == _bulb.MaterialId).Id, 0, 1, 0)]);
+        new(report.Id, report.Version, report.Items.Select(item =>
+        {
+            if (item.SelfPurchaseItemId is not null)
+            {
+                return new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, item.ReportedDamagedQuantity, item.ReportedLostQuantity);
+            }
+
+            return item.MaterialAllocationItemId == ItemOf(_cable)
+                ? new VerifiedLineInput(item.Id, cableRemaining, cableDamaged, cableLost)
+                : new VerifiedLineInput(item.Id, 0, 1, 0);
+        }).ToList());
+
+    private Resource.Domain.Purchases.SelfPurchaseReceipt AddTaskPurchase(decimal quantity = 3)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var receipt = Resource.Domain.Purchases.SelfPurchaseReceipt.Record(
+            _area.WorkAreaId, Parish, _area.SeasonId, _volunteer, "Task leader", "Supplier", today,
+            [new Resource.Domain.Purchases.SelfPurchaseLineInput(_cable.MaterialId, quantity, 10_000m)],
+            [Guid.NewGuid()], null, today, now, _task.TaskId,
+            Resource.Domain.Purchases.SelfPurchaseReceipt.SourceVolunteerEmergency, _volunteer);
+        _selfPurchases.Add(receipt);
+        return receipt;
+    }
 
     private static async Task<DomainRuleException> Fails(Func<Task> act) =>
         (await act.Should().ThrowAsync<DomainRuleException>()).Which;
@@ -101,6 +123,30 @@ public sealed class MaterialReportTests
         var payload = _events.Events.Single().Payload.Should().BeOfType<MaterialReportSubmitted>().Which;
         payload.MaterialOfficerUserId.Should().Be(_officer);
         payload.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Task_purchase_does_not_enter_stock_until_verified_remaining_is_returned()
+    {
+        var purchase = AddTaskPurchase();
+        _inventory.Ledger.Should().ContainSingle(); // Opening stock only; the task purchase is not a stock receipt.
+
+        var reportItems = Report().Items.Append(
+            new ReportedLineInput(null, 2, 0, 0, null, purchase.Items.Single().SelfPurchaseItemId)).ToList();
+        var report = await Submit().HandleAsync(new SubmitMaterialReportCommand(_task.TaskId, reportItems, "Task done"));
+        var purchaseLine = report.Items.Single(item => item.SelfPurchaseItemId == purchase.Items.Single().SelfPurchaseItemId);
+        purchaseLine.AllocatedQuantity.Should().Be(3);
+
+        var verification = new VerifyMaterialReportCommand(report.Id, report.Version,
+            report.Items.Select(item => new VerifiedLineInput(
+                item.Id,
+                item.SelfPurchaseItemId is null ? 0 : 2,
+                item.SelfPurchaseItemId is null ? 0 : 0,
+                item.SelfPurchaseItemId is null ? 0 : 1)).ToList());
+        await Verify().HandleAsync(verification);
+
+        _inventory.Ledger.Where(row => row.Type == TransactionType.TaskReturn)
+            .Should().ContainSingle(row => row.Quantity == 2 && row.MaterialId == _cable.MaterialId);
     }
 
     [Fact]
@@ -160,7 +206,10 @@ public sealed class MaterialReportTests
     public async Task Verifying_a_dismantle_report_never_returns_the_same_material_twice()
     {
         // 06/12/2026: dòng đã về kho qua báo cáo của nhiệm vụ khác thì nghiệm thu báo cáo thu dọn KHÔNG cộng tồn nữa.
-        var first = await Submit().HandleAsync(Report());
+        var purchase = AddTaskPurchase();
+        var firstItems = Report().Items.Append(
+            new ReportedLineInput(null, 2, 0, 1, null, purchase.Items.Single().SelfPurchaseItemId)).ToList();
+        var first = await Submit().HandleAsync(new SubmitMaterialReportCommand(_task.TaskId, firstItems, "Xong việc"));
         await Verify().HandleAsync(Verified(first));
         var returnsAfterFirst = _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn);
 
@@ -174,7 +223,8 @@ public sealed class MaterialReportTests
             [
                 new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null),
                 new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null),
-                new ReportedLineInput(fresh, 4, 0, 0, null)
+                new ReportedLineInput(fresh, 4, 0, 0, null),
+                new ReportedLineInput(null, 2, 0, 1, null, purchase.Items.Single().SelfPurchaseItemId)
             ], "Thu dọn"));
         await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
             report.Items.Select(item => new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, 0, 0)).ToList()));

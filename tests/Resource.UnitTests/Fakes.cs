@@ -650,8 +650,20 @@ public sealed class FakeTaskMaterialReportStore : Resource.Application.Inventory
         Task.FromResult<IReadOnlyCollection<Guid>>(Reports
             .Where(r => excludeReportId is null || r.TaskMaterialReportId != excludeReportId)
             .SelectMany(r => r.Items)
-            .Where(i => allocationItemIds.Contains(i.MaterialAllocationItemId))
-            .Select(i => i.MaterialAllocationItemId)
+            .Where(i => i.MaterialAllocationItemId is { } itemId && allocationItemIds.Contains(itemId))
+            .Select(i => i.MaterialAllocationItemId!.Value)
+            .Distinct()
+            .ToList());
+
+    public Task<IReadOnlyCollection<Guid>> ListReportedSelfPurchaseItemIdsAsync(
+        IReadOnlyCollection<Guid> itemIds,
+        Guid? excludeReportId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyCollection<Guid>>(Reports
+            .Where(r => excludeReportId is null || r.TaskMaterialReportId != excludeReportId)
+            .SelectMany(r => r.Items)
+            .Where(i => i.SelfPurchaseItemId is { } itemId && itemIds.Contains(itemId))
+            .Select(i => i.SelfPurchaseItemId!.Value)
             .Distinct()
             .ToList());
 
@@ -779,6 +791,20 @@ public sealed class FakeSelfPurchaseStore : Resource.Application.Inventory.ISelf
                         (seasonId is null || r.SeasonId == seasonId))
             .OrderByDescending(r => r.CreatedAt)
             .Take(limit)
+            .ToList());
+
+    public Task<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseReceipt>> ListTaskReceiptsAsync(
+        Guid workAreaId, Guid? taskId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseReceipt>>(Receipts
+            .Where(receipt => receipt.WorkAreaId == workAreaId && receipt.TaskId != null &&
+                              (taskId is null || receipt.TaskId == taskId))
+            .ToList());
+
+    public Task<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseItem>> ListItemsByIdsAsync(
+        IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseItem>>(Receipts
+            .SelectMany(receipt => receipt.Items)
+            .Where(item => itemIds.Contains(item.SelfPurchaseItemId))
             .ToList());
 
     public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>

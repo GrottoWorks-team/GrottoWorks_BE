@@ -12,7 +12,8 @@ namespace Resource.Application.Inventory;
 
 public sealed record TaskMaterialReportItemDto(
     Guid Id,
-    Guid MaterialAllocationItemId,
+    Guid? MaterialAllocationItemId,
+    Guid? SelfPurchaseItemId,
     Guid MaterialId,
     string MaterialCode,
     string MaterialName,
@@ -44,14 +45,20 @@ public sealed record TaskMaterialReportDto(
     IReadOnlyList<TaskMaterialReportItemDto> Items,
     long Version);
 
-/// <summary>One allocated line of a task (05/12/2026) — what the team leader must report leftover/damaged/lost for.</summary>
+/// <summary>One allocated or task-purchased line that must be reconciled at task closeout.</summary>
 public sealed record TaskAllocationLineDto(
-    Guid MaterialAllocationItemId,
+    Guid? MaterialAllocationItemId,
+    Guid? SelfPurchaseItemId,
     Guid MaterialId,
     string MaterialCode,
     string MaterialName,
     string Unit,
     decimal AllocatedQuantity);
+
+public sealed record TaskReportSourceLine(
+    MaterialReportSourceId SourceId,
+    Guid MaterialId,
+    decimal Quantity);
 
 public sealed record SubmitMaterialReportCommand(Guid TaskId, IReadOnlyList<ReportedLineInput> Items, string? Note);
 
@@ -75,16 +82,20 @@ public interface ITaskMaterialReportStore
     Task<IReadOnlyCollection<Guid>> ListReportedAllocationItemIdsAsync(IReadOnlyCollection<Guid> allocationItemIds,
         Guid? excludeReportId, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyCollection<Guid>> ListReportedSelfPurchaseItemIdsAsync(IReadOnlyCollection<Guid> itemIds,
+        Guid? excludeReportId, CancellationToken cancellationToken = default);
+
     void Add(TaskMaterialReport report);
 
     /// <summary>Saves the unit of work, including ledger rows appended to the same context.</summary>
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 }
 
-/// <summary>Loads the task of a report with its allocation items and the caller's view of the work area.</summary>
+/// <summary>Loads the task's stock allocations, direct-purchase lines, and the caller's work-area scope.</summary>
 public sealed class MaterialReportContext(
     ITaskProjectionStore tasks,
     IAllocationStore allocations,
+    ISelfPurchaseStore selfPurchases,
     ITaskMaterialReportStore reports,
     IMaterialCatalogStore catalog,
     WorkAreaAccess access)
@@ -104,57 +115,69 @@ public sealed class MaterialReportContext(
     }
 
     /// <summary>
-    /// 06/12/2026: phạm vi dòng cấp phát mà báo cáo của <paramref name="task"/> phải khai.
-    /// - Việc thường: đúng các dòng cấp cho việc đó (BR-45), trừ dòng đã nằm trong báo cáo khác (chống nhập kho 2 lần).
+    /// Scope of materials that <paramref name="task"/> must reconcile.
+    /// - Regular task: its allocated and task-purchased lines, excluding lines already reported elsewhere.
     /// - Việc <b>thu dọn cuối mùa</b> (DISMANTLE) do trưởng nhóm nhiệm vụ báo cáo: <b>đủ mọi</b> dòng MO đã cấp cho
     ///   các <b>nhiệm vụ</b> của công trình đó (kể cả dòng đã báo cáo ở nhiệm vụ khác — khi tháo dỡ phải đối chiếu đủ).
     ///   Phiếu cấp cho khu (không gắn nhiệm vụ) KHÔNG thuộc báo cáo — phần đó MO lập phiếu trả kho tổng.
     ///   Chống nhập kho hai lần được xử lý ở bước <b>nghiệm thu</b> (<see cref="VerifyMaterialReportCommandHandler"/>):
     ///   dòng đã có trong báo cáo khác thì không cộng tồn kho nữa.
     /// </summary>
-    public async Task<(IReadOnlyDictionary<Guid, MaterialAllocationItem> Reportable, int AlreadyReported)> ReportScopeAsync(
+    public async Task<(IReadOnlyDictionary<MaterialReportSourceId, TaskReportSourceLine> Reportable, int AlreadyReported)> ReportScopeAsync(
         TaskProjection task, Guid? excludeReportId, CancellationToken cancellationToken)
     {
         var dismantle = task.Type == ProjectedTaskType.Dismantle;
-        var candidates = dismantle
+        var allocationItems = dismantle
             ? await allocations.ListItemsOfWorkAreaTasksAsync(task.WorkAreaId, cancellationToken)
             : await allocations.ListItemsOfTaskAsync(task.TaskId, cancellationToken);
-        if (candidates.Count == 0)
-        {
-            return (new Dictionary<Guid, MaterialAllocationItem>(), 0);
-        }
+        var receipts = await selfPurchases.ListTaskReceiptsAsync(
+            task.WorkAreaId, dismantle ? null : task.TaskId, cancellationToken);
+        var candidates = allocationItems
+            .Select(item => new TaskReportSourceLine(
+                new MaterialReportSourceId(item.MaterialAllocationItemId, null), item.MaterialId, item.AllocatedQuantity))
+            .Concat(receipts.SelectMany(receipt => receipt.Items.Select(item => new TaskReportSourceLine(
+                new MaterialReportSourceId(null, item.SelfPurchaseItemId), item.MaterialId, item.Quantity))))
+            .ToList();
 
         // Việc thu dọn: giữ đủ danh sách cho trưởng nhóm đối chiếu; chỉ việc thường mới loại dòng đã báo cáo.
         if (dismantle)
         {
-            return (candidates.ToDictionary(item => item.MaterialAllocationItemId), 0);
+            return (candidates.ToDictionary(item => item.SourceId), 0);
         }
 
-        var reported = await reports.ListReportedAllocationItemIdsAsync(
-            candidates.Select(item => item.MaterialAllocationItemId).ToList(), excludeReportId, cancellationToken);
-        return (candidates.Where(item => !reported.Contains(item.MaterialAllocationItemId))
-            .ToDictionary(item => item.MaterialAllocationItemId), reported.Count);
+        var reportedAllocations = await reports.ListReportedAllocationItemIdsAsync(
+            allocationItems.Select(item => item.MaterialAllocationItemId).ToList(), excludeReportId, cancellationToken);
+        var purchaseItemIds = receipts.SelectMany(receipt => receipt.Items.Select(item => item.SelfPurchaseItemId)).ToList();
+        var reportedPurchases = await reports.ListReportedSelfPurchaseItemIdsAsync(
+            purchaseItemIds, excludeReportId, cancellationToken);
+        var allocationSet = reportedAllocations.ToHashSet();
+        var purchaseSet = reportedPurchases.ToHashSet();
+        return (candidates.Where(item =>
+                item.SourceId.MaterialAllocationItemId is not { } allocationId || !allocationSet.Contains(allocationId))
+            .Where(item => item.SourceId.SelfPurchaseItemId is not { } purchaseId || !purchaseSet.Contains(purchaseId))
+            .ToDictionary(item => item.SourceId), allocationSet.Count + purchaseSet.Count);
     }
 
-    public async Task<IReadOnlyDictionary<Guid, MaterialAllocationItem>> ReportableItemsAsync(TaskProjection task,
-        Guid? excludeReportId = null, CancellationToken cancellationToken = default) =>
-        (await ReportScopeAsync(task, excludeReportId, cancellationToken)).Reportable;
-
-    /// <summary>06/12/2026: tra dòng cấp phát theo id — báo cáo thu dọn chứa cả dòng của nhiệm vụ khác trong công trình.</summary>
-    public async Task<IReadOnlyDictionary<Guid, MaterialAllocationItem>> ItemsByIdsAsync(
-        IReadOnlyCollection<Guid> allocationItemIds, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<MaterialReportSourceId, TaskReportSourceLine>> SourcesByIdsAsync(
+        IReadOnlyCollection<TaskMaterialReportItem> reportItems,
+        CancellationToken cancellationToken)
     {
-        if (allocationItemIds.Count == 0)
-        {
-            return new Dictionary<Guid, MaterialAllocationItem>();
-        }
-
-        return (await allocations.ListItemsByIdsAsync(allocationItemIds, cancellationToken))
-            .ToDictionary(item => item.MaterialAllocationItemId);
+        var allocationIds = reportItems.Where(item => item.MaterialAllocationItemId.HasValue)
+            .Select(item => item.MaterialAllocationItemId!.Value).Distinct().ToList();
+        var purchaseIds = reportItems.Where(item => item.SelfPurchaseItemId.HasValue)
+            .Select(item => item.SelfPurchaseItemId!.Value).Distinct().ToList();
+        var sources = (await allocations.ListItemsByIdsAsync(allocationIds, cancellationToken))
+            .Select(item => new TaskReportSourceLine(
+                new MaterialReportSourceId(item.MaterialAllocationItemId, null), item.MaterialId, item.AllocatedQuantity))
+            .Concat((await selfPurchases.ListItemsByIdsAsync(purchaseIds, cancellationToken))
+                .Select(item => new TaskReportSourceLine(
+                    new MaterialReportSourceId(null, item.SelfPurchaseItemId), item.MaterialId, item.Quantity)))
+            .ToDictionary(item => item.SourceId);
+        return sources;
     }
 
     /// <summary>
-    /// 05/12/2026: the allocation lines of one task, with catalog names, for the material-report form.
+    /// The allocated and task-purchased lines, with catalog names, for the material-report form.
     /// A task's team leader is a VOLUNTEER and cannot read the whole work area's allocations, so the UI gets only the
     /// lines of the task they are assigned to — và với việc thu dọn là toàn bộ dòng của công trình (06/12/2026).
     /// </summary>
@@ -162,7 +185,7 @@ public sealed class MaterialReportContext(
     {
         // 06/12/2026: loại trừ theo báo cáo CỦA CHÍNH VIỆC này — báo cáo bị MO trả lại vẫn phải thấy đủ dòng để nộp lại.
         var own = await reports.GetByTaskAsync(task.TaskId, cancellationToken);
-        var items = (await ReportableItemsAsync(task, own?.TaskMaterialReportId, cancellationToken)).Values.ToList();
+        var items = (await ReportScopeAsync(task, own?.TaskMaterialReportId, cancellationToken)).Reportable.Values.ToList();
         if (items.Count == 0)
         {
             return [];
@@ -174,8 +197,8 @@ public sealed class MaterialReportContext(
             .Select(item =>
             {
                 var material = materials[item.MaterialId];
-                return new TaskAllocationLineDto(item.MaterialAllocationItemId, item.MaterialId, material.Code, material.Name,
-                    material.Unit, item.AllocatedQuantity);
+                return new TaskAllocationLineDto(item.SourceId.MaterialAllocationItemId, item.SourceId.SelfPurchaseItemId,
+                    item.MaterialId, material.Code, material.Name, material.Unit, item.Quantity);
             })
             .OrderBy(line => line.MaterialName, StringComparer.CurrentCulture)
             .ToList();
@@ -184,10 +207,10 @@ public sealed class MaterialReportContext(
     public async Task<TaskMaterialReportDto> ToDtoAsync(
         TaskMaterialReport report,
         TaskProjection task,
-        IReadOnlyDictionary<Guid, MaterialAllocationItem> allocationItems,
+        IReadOnlyDictionary<MaterialReportSourceId, TaskReportSourceLine> sources,
         CancellationToken cancellationToken)
     {
-        var materials = (await catalog.GetMaterialsAsync(allocationItems.Values.Select(item => item.MaterialId).Distinct().ToList(), cancellationToken))
+        var materials = (await catalog.GetMaterialsAsync(sources.Values.Select(item => item.MaterialId).Distinct().ToList(), cancellationToken))
             .ToDictionary(material => material.MaterialId);
         return new TaskMaterialReportDto(
             report.TaskMaterialReportId, report.TaskId, task.Name, task.Type.ToString().ToUpperInvariant(), task.WorkAreaId, report.ReportedBy, report.VerifiedBy, report.Status,
@@ -195,14 +218,14 @@ public sealed class MaterialReportContext(
             report.Items
                 .Select(item =>
                 {
-                    var allocation = allocationItems[item.MaterialAllocationItemId];
-                    var material = materials[allocation.MaterialId];
+                    var source = sources[item.SourceId];
+                    var material = materials[source.MaterialId];
                     decimal? used = item.VerifiedRemaining is { } remaining
-                        ? allocation.AllocatedQuantity - remaining - item.VerifiedDamaged!.Value - item.VerifiedLost!.Value
+                        ? source.Quantity - remaining - item.VerifiedDamaged!.Value - item.VerifiedLost!.Value
                         : null;
-                    return new TaskMaterialReportItemDto(item.TaskMaterialReportItemId, item.MaterialAllocationItemId, allocation.MaterialId,
-                        material.Code, material.Name, material.Unit, allocation.AllocatedQuantity, item.ReportedRemaining, item.ReportedDamaged,
-                        item.ReportedLost, item.VerifiedRemaining, item.VerifiedDamaged, item.VerifiedLost, used, item.Note);
+                    return new TaskMaterialReportItemDto(item.TaskMaterialReportItemId, item.MaterialAllocationItemId, item.SelfPurchaseItemId,
+                        source.MaterialId, material.Code, material.Name, material.Unit, source.Quantity, item.ReportedRemaining,
+                        item.ReportedDamaged, item.ReportedLost, item.VerifiedRemaining, item.VerifiedDamaged, item.VerifiedLost, used, item.Note);
                 })
                 .OrderBy(item => item.MaterialName, StringComparer.CurrentCulture)
                 .ToList(),
@@ -211,20 +234,21 @@ public sealed class MaterialReportContext(
 
     public static IReadOnlyList<MaterialReportLine> Lines(
         TaskMaterialReport report,
-        IReadOnlyDictionary<Guid, MaterialAllocationItem> allocationItems,
+        IReadOnlyDictionary<MaterialReportSourceId, TaskReportSourceLine> sources,
         bool verified) =>
         report.Items
             .Select(item => new MaterialReportLine(
-                item.TaskMaterialReportItemId, item.MaterialAllocationItemId, allocationItems[item.MaterialAllocationItemId].MaterialId,
-                allocationItems[item.MaterialAllocationItemId].AllocatedQuantity,
+                item.TaskMaterialReportItemId, item.MaterialAllocationItemId, sources[item.SourceId].MaterialId,
+                sources[item.SourceId].Quantity,
                 verified ? item.VerifiedRemaining!.Value : item.ReportedRemaining,
                 verified ? item.VerifiedDamaged!.Value : item.ReportedDamaged,
-                verified ? item.VerifiedLost!.Value : item.ReportedLost))
+                verified ? item.VerifiedLost!.Value : item.ReportedLost,
+                item.SelfPurchaseItemId))
             .ToList();
 }
 
 /// <summary>
-/// F-RES-17 <c>submitTaskMaterialReport</c>: one line per allocation item of the task (BR-45). A report sent back for
+/// F-RES-17 <c>submitTaskMaterialReport</c>: one line per allocated or directly purchased item. A report sent back for
 /// revision is resubmitted in place; otherwise one report per task.
 /// <list type="bullet">
 /// <item>COMPLETED task (BR-44): a VOLUNTEER with an ACCEPTED assignment on the task, or the LEADER who owns the task
@@ -273,8 +297,8 @@ public sealed class SubmitMaterialReportCommandHandler(
         // 06/12/2026: việc THU DỌN báo cáo toàn bộ vật tư đã phân cho công trình (mọi nhiệm vụ của khu),
         // trừ dòng đã có trong báo cáo khác — nếu không sẽ nhập kho hai lần.
         var scopeItems = await context.ReportScopeAsync(task, report?.TaskMaterialReportId, cancellationToken);
-        var allocationItems = scopeItems.Reportable;
-        var allocated = allocationItems.ToDictionary(pair => pair.Key, pair => pair.Value.AllocatedQuantity);
+        var reportableSources = scopeItems.Reportable;
+        var allocated = reportableSources.ToDictionary(pair => pair.Key, pair => pair.Value.Quantity);
         if (report is null && task.Type != ProjectedTaskType.Dismantle && scopeItems.AlreadyReported > 0)
         {
             throw new DomainRuleException("MATERIAL_REPORT_ALREADY_REPORTED",
@@ -298,11 +322,11 @@ public sealed class SubmitMaterialReportCommandHandler(
             MaterialReportSubmitted.EventType,
             MaterialReportSubmitted.Version,
             new MaterialReportSubmitted(report.TaskMaterialReportId, task.TaskId, task.WorkAreaId, scope.ParishId, report.ReportedBy,
-                scope.MaterialOfficerUserId, MaterialReportContext.Lines(report, allocationItems, verified: false), report.ReportedAt),
+                scope.MaterialOfficerUserId, MaterialReportContext.Lines(report, reportableSources, verified: false), report.ReportedAt),
             "task_material_report",
             report.TaskMaterialReportId,
             cancellationToken);
-        return await context.ToDtoAsync(report, task, allocationItems, cancellationToken);
+        return await context.ToDtoAsync(report, task, reportableSources, cancellationToken);
     }
 }
 
@@ -323,14 +347,12 @@ public sealed class ListTaskMaterialReportsQueryHandler(MaterialReportContext co
             return [];
         }
 
-        return [await context.ToDtoAsync(report, task,
-            await context.ItemsByIdsAsync(report.Items.Select(item => item.MaterialAllocationItemId).Distinct().ToList(), cancellationToken),
-            cancellationToken)];
+        return [await context.ToDtoAsync(report, task, await context.SourcesByIdsAsync(report.Items, cancellationToken), cancellationToken)];
     }
 }
 
 /// <summary>
-/// 05/12/2026 <c>listTaskAllocationLines</c>: allocation lines of one task for the material-report form. Readable by a
+/// <c>listTaskAllocationLines</c>: task material lines for the material-report form. Readable by a
 /// volunteer assigned to the task (the team leader reports materials), the task/area leader, the material officer and the
 /// parish board — never by an unrelated volunteer, so an area's stock is not exposed.
 /// </summary>
@@ -379,11 +401,10 @@ public sealed class VerifyMaterialReportCommandHandler(
         report.EnsureVersion(command.Version);
 
         // 06/12/2026: báo cáo việc THU DỌN chứa dòng cấp phát của các nhiệm vụ khác trong công trình → tra theo id.
-        var allocationItems = await context.ItemsByIdsAsync(
-            report.Items.Select(item => item.MaterialAllocationItemId).Distinct().ToList(), cancellationToken);
+        var sources = await context.SourcesByIdsAsync(report.Items, cancellationToken);
         foreach (var item in report.Items)
         {
-            item.AttachAllocated(allocationItems[item.MaterialAllocationItemId].AllocatedQuantity);
+            item.AttachAllocated(sources[item.SourceId].Quantity);
         }
 
         var now = DateTimeOffset.UtcNow;
@@ -392,15 +413,24 @@ public sealed class VerifyMaterialReportCommandHandler(
         // 06/12/2026: báo cáo THU DỌN liệt kê đủ mọi vật tư đã cấp cho các nhiệm vụ của công trình — kể cả dòng đã
         // được trả về kho qua báo cáo khác. Nếu cộng tồn kho cho những dòng đó nữa thì kho bị cộng hai lần, nên chỉ
         // những dòng CHƯA từng nằm trong báo cáo nào khác mới sinh bút toán TASK_RETURN.
-        var alreadyReported = await store.ListReportedAllocationItemIdsAsync(
-            report.Items.Select(item => item.MaterialAllocationItemId).Distinct().ToList(),
+        var alreadyReportedAllocationIds = await store.ListReportedAllocationItemIdsAsync(
+            report.Items.Where(item => item.MaterialAllocationItemId.HasValue)
+                .Select(item => item.MaterialAllocationItemId!.Value).Distinct().ToList(),
             report.TaskMaterialReportId, cancellationToken);
+        var alreadyReportedPurchaseIds = await store.ListReportedSelfPurchaseItemIdsAsync(
+            report.Items.Where(item => item.SelfPurchaseItemId.HasValue)
+                .Select(item => item.SelfPurchaseItemId!.Value).Distinct().ToList(),
+            report.TaskMaterialReportId, cancellationToken);
+        var alreadyReportedAllocations = alreadyReportedAllocationIds.ToHashSet();
+        var alreadyReportedPurchases = alreadyReportedPurchaseIds.ToHashSet();
 
         var before = new List<ShortageTracker.Snapshot>();
         foreach (var item in report.Items.Where(item =>
-                     item.VerifiedRemaining > 0 && !alreadyReported.Contains(item.MaterialAllocationItemId)))
+                     item.VerifiedRemaining > 0 &&
+                     !(item.MaterialAllocationItemId is { } allocationId && alreadyReportedAllocations.Contains(allocationId)) &&
+                     !(item.SelfPurchaseItemId is { } purchaseId && alreadyReportedPurchases.Contains(purchaseId))))
         {
-            var materialId = allocationItems[item.MaterialAllocationItemId].MaterialId;
+            var materialId = sources[item.SourceId].MaterialId;
             before.Add(await shortages.CaptureAsync(scope, materialId, cancellationToken));
             inventory.Append(MaterialTransaction.Post(
                 scope.WorkAreaId, materialId, TransactionType.TaskReturn, item.VerifiedRemaining!.Value, now, currentUser.UserId,
@@ -417,11 +447,11 @@ public sealed class VerifyMaterialReportCommandHandler(
             MaterialReportVerified.EventType,
             MaterialReportVerified.Version,
             new MaterialReportVerified(report.TaskMaterialReportId, task.TaskId, task.WorkAreaId, scope.ParishId, report.ReportedBy,
-                currentUser.UserId, MaterialReportContext.Lines(report, allocationItems, verified: true), now),
+                currentUser.UserId, MaterialReportContext.Lines(report, sources, verified: true), now),
             "task_material_report",
             report.TaskMaterialReportId,
             cancellationToken);
-        return await context.ToDtoAsync(report, task, allocationItems, cancellationToken);
+        return await context.ToDtoAsync(report, task, sources, cancellationToken);
     }
 
     internal static DomainRuleException NotFound() => DomainRuleException.NotFound("MATERIAL_REPORT_NOT_FOUND", "The material report does not exist.");
@@ -457,8 +487,6 @@ public sealed class RequestReportRevisionCommandHandler(
             "task_material_report",
             report.TaskMaterialReportId,
             cancellationToken);
-        return await context.ToDtoAsync(report, task,
-            await context.ItemsByIdsAsync(report.Items.Select(item => item.MaterialAllocationItemId).Distinct().ToList(), cancellationToken),
-            cancellationToken);
+        return await context.ToDtoAsync(report, task, await context.SourcesByIdsAsync(report.Items, cancellationToken), cancellationToken);
     }
 }

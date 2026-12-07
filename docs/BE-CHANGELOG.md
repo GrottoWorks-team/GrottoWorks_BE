@@ -1,5 +1,33 @@
 # BE Changelog
 
+## 2026-12-07 (rev 69) — Báo cáo vật tư của việc đối chiếu cả dòng MUA TRỰC TIẾP (self-purchase)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource (kèm commit code của Readiness đã ghi ở rev 66)
+- Files:
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`, `ISelfPurchaseStore.cs`, `SelfPurchaseHandlers.cs`
+  - `Resource.Domain/Inventory/TaskMaterialReport.cs`, `Resource.Domain/Purchases/SelfPurchaseReceipt.cs`
+  - `Resource.Infrastructure/Inventory/SelfPurchaseStore.cs`, `TaskMaterialReportStore.cs`, `InternalPurchaseReadStore.cs`
+  - `Resource.Infrastructure/Data/Configurations/TaskMaterialReportConfigurations.cs` + migration `20261207063318_TaskPurchaseMaterialReportSources`
+  - `Resource.Api/Endpoints/MaterialReportEndpoints.cs`, `SelfPurchaseEndpoints.cs`, `Requests/*.cs`, `Resource.Contracts/Events/MaterialReportEvents.cs`
+  - `tests/Resource.UnitTests/**`
+
+### 1. Thay đổi
+
+- `task_material_report_item` có thể trỏ **dòng cấp phát** (`material_allocation_item_id`, nay nullable) **hoặc**
+  **dòng mua trực tiếp cho việc** (`self_purchase_item_id`), ràng buộc `one_source` đảm bảo đúng một nguồn.
+- Phạm vi báo cáo của một việc = dòng cấp phát + dòng mua trực tiếp (self-purchase/emergency) của việc đó; việc
+  DISMANTLE nhận toàn bộ dòng của các task trong khu (như trước). Nghiệm thu cộng tồn kho theo đúng nguồn dòng.
+- DTO `TaskMaterialReportItemDto`/`TaskAllocationLineDto`: `materialAllocationItemId` nullable + thêm
+  `selfPurchaseItemId` (**additive**). Không đổi route.
+- Migration `TaskPurchaseMaterialReportSources` (có migration).
+
+### 2. Kiểm chứng
+
+- `dotnet build GrottoWorks_BE.slnx` sạch; `Resource.UnitTests` **309/309**, `Readiness.UnitTests` **60/60**.
+- FE tương ứng (dialog báo cáo vật tư, trang kho, tự mua) `tsc` + 337/337 test pass; Mobile `tsc --noEmit` sạch
+  với endpoint `POST /tasks/{id}/emergency-purchases`.
+
 ## 2026-12-07 (rev 68) — Đơn chấm công trả kèm nhiệm vụ + sửa endpoint closeout không khởi động được
 
 - Branch: `feat/backend-workflow-improvements`

@@ -20,10 +20,9 @@ public enum SelfPurchaseStatus
 }
 
 /// <summary>
-/// <c>self_purchase_receipt</c> + <c>self_purchase_item</c> (26/11/2026): materials that someone bought on their own,
-/// outside the purchase-request/purchase-task flow (e.g. a parishioner handed over goods with an invoice). The material
-/// officer of the work area records it, the invoice photo is mandatory, and the usable quantity enters the work-area
-/// ledger as <see cref="Inventory.TransactionType.PurchaseDelivery"/> so stock and cost stay traceable in one place.
+/// <c>self_purchase_receipt</c> + <c>self_purchase_item</c> (26/11/2026): materials bought outside the
+/// purchase-request flow. MO-entered stock top-ups enter the work-area ledger immediately; task purchases stay out of
+/// stock until the material officer verifies the task's returned quantity. Parish approval separately records the cost.
 /// This is deliberately a different table from <c>purchase</c> (which always needs an approved request) and from
 /// <c>donation</c> (free contribution): money transparency needs the three channels apart.
 /// </summary>
@@ -38,7 +37,7 @@ public sealed class SelfPurchaseReceipt
     /// <summary>Recorded by the material officer for goods someone else bought (normal top-up path).</summary>
     public const string SourceMaterialOfficer = "MO_SELF_PURCHASE";
 
-    /// <summary>Recorded by a volunteer during a task when materials ran out (emergency, below the limit).</summary>
+    /// <summary>Recorded for a volunteer's direct-to-task emergency purchase (below the limit).</summary>
     public const string SourceVolunteerEmergency = "VOLUNTEER_EMERGENCY";
 
     /// <summary>
@@ -64,7 +63,7 @@ public sealed class SelfPurchaseReceipt
 
     public Guid SeasonId { get; private set; }
 
-    /// <summary>The task whose execution ran out of materials (emergency purchases only).</summary>
+    /// <summary>The task that consumed or may return these directly purchased materials.</summary>
     public Guid? TaskId { get; private set; }
 
     /// <summary><see cref="SourceMaterialOfficer"/> or <see cref="SourceVolunteerEmergency"/>.</summary>

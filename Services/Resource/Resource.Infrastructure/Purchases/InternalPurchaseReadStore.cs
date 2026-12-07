@@ -54,7 +54,10 @@ public sealed class InternalPurchaseReadStore(ResourceDbContext db) : IInternalP
         foreach (var materialId in materials)
         {
             var allocated = items.Values.Where(x => x.MaterialId == materialId).Sum(x => x.AllocatedQuantity);
-            var reported = report?.Items.Where(x => items.TryGetValue(x.MaterialAllocationItemId, out var allocation) && allocation.MaterialId == materialId).ToList() ?? [];
+            var reported = report?.Items
+                .Where(x => x.MaterialAllocationItemId is { } allocationItemId &&
+                            items.TryGetValue(allocationItemId, out var allocation) && allocation.MaterialId == materialId)
+                .ToList() ?? [];
             var remaining = reported.Sum(x => x.VerifiedRemaining ?? 0);
             var damaged = reported.Sum(x => x.VerifiedDamaged ?? 0);
             var lost = reported.Sum(x => x.VerifiedLost ?? 0);

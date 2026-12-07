@@ -165,9 +165,9 @@ public sealed class ReportTests
     {
         await SeedEventsAsync();
 
-        var leader = await Reports(User(GrottoWorksRoles.Leader, _leaderId)).BuildAsync(ReportType.Purchases, new ReportQuery(_seasonId));
+        var leader = await Reports(User(GrottoWorksRoles.Leader, _leaderId)).BuildAsync(ReportType.Tasks, new ReportQuery(_seasonId));
         leader.Scope.Should().Be(ReportScopeResolver.LedScope);
-        leader.Rows.Should().ContainSingle().Which["workArea"].Should().Be("Hang đá");
+        leader.Rows.Select(row => row["workArea"]).Should().OnlyContain(name => (string?)name == "Hang đá");
 
         var officer = await Reports(User(GrottoWorksRoles.MaterialOfficer, _officerId)).BuildAsync(ReportType.Contributions, new ReportQuery(_seasonId));
         officer.Rows.Should().ContainSingle("the money donation without a work area is season-level, parish only")
@@ -222,9 +222,9 @@ public sealed class ReportTests
         tasks.Totals["unassigned"].Should().Be(2);
 
         var readiness = await parish.BuildAsync(ReportType.Readiness, new ReportQuery(_seasonId));
-        readiness.Rows.Count(row => (string?)row["kind"] == "SUMMARY").Should().Be(2);
-        readiness.Rows.Should().Contain(row => (string?)row["kind"] == "AREA_REOPENED" && (string?)row["note"] == "Mưa");
-        readiness.Rows.Should().Contain(row => (string?)row["status"] == "NO_RESULT");
+        readiness.Rows.Count(row => (string?)row["kind"] == "Tổng quan").Should().Be(2);
+        readiness.Rows.Should().Contain(row => (string?)row["kind"] == "Mở lại khu" && (string?)row["note"] == "Mưa");
+        readiness.Rows.Should().Contain(row => (string?)row["status"] == "Chưa đánh giá");
     }
 
     [Fact]

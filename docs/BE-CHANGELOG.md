@@ -1,5 +1,51 @@
 # BE Changelog
 
+## 2026-12-07 (rev 63) — Báo cáo: "Mua hàng" theo phiếu chi thật, Sẵn sàng dễ đọc, TNV đọc được quyết toán đã công bố
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Reporting
+- Files:
+  - `Reporting.Application/Reports/ReportHandlers.cs`
+  - `Reporting.Application/Finance/FinanceStatementHandlers.cs`
+  - `tests/Reporting.UnitTests/ReportTests.cs`
+
+### 1. Change — báo cáo `PURCHASES` thôi hiện "purchase request"/"dự toán"
+
+- Rows giờ lấy từ **sổ quỹ** (`fund_transaction` kind `EXPENSE`, category `PURCHASE`) của mùa: mỗi dòng là một
+  **phiếu chi mua vật tư thật** — phiếu nhập kho tổng của ban phụ trách (`parish_purchase_receipt`) hoặc phiếu
+  **hoàn tiền vật tư tự mua đã duyệt** (`self_purchase_receipt`).
+- Cột: Ngày · Nội dung · Nhà cung cấp/người nhận · Số phiếu · Người chi · Số tiền. Totals: `receipts`, `paidAmount`.
+- Bỏ hoàn toàn `purchaseRequestId`, `estimatedTotal`, `actualCost`, `deliveries` khỏi báo cáo (không còn khái niệm dự toán).
+- Contract: `ReportDataDto` giữ nguyên shape; chỉ đổi `columns/rows/totals` của **report type PURCHASES** (additive-ish,
+  FE cũ sẽ hiện cột trống nếu chưa cập nhật).
+
+### 2. Change — báo cáo `READINESS` dễ đọc, không còn note kỹ thuật/BR-xx
+
+- Mỗi khu có 1 dòng `Tổng quan` (kết quả: `Đạt` / `Cần sửa` / `Chưa đánh giá`) + các dòng lịch sử với nhãn tiếng Việt
+  (`Lần đánh giá`, `Mục không đạt`, `Mở lại khu`, `Duyệt sẵn sàng`, `Gửi duyệt`), cột bắt buộc `Bắt buộc/Không bắt buộc`.
+- Notes mô tả cách đọc; đã bỏ mã BR-21/25/39 khỏi notes các báo cáo Vật tư/Chấm công/Quyên góp.
+
+### 3. Change — TNV đọc được bản quyết toán ĐÃ CÔNG BỐ
+
+- `FinanceStatementAccess.Readers` thêm `VOLUNTEER`; `GET /seasons/{id}/finance-statement` với role VOLUNTEER chỉ trả về
+  khi statement đã `Published` (chưa công bố → `403 FINANCE_STATEMENT_NOT_PUBLISHED`). Endpoint `GET .../finance-statement/public`
+  vẫn là đường đọc cho mọi thành viên.
+- Bản công bố giữ các dòng tiền: tiền được cấp, **tiền quyên góp đã thực nhận**, **vật tư tự mua có hoá đơn**,
+  **ban phụ trách mua trực tiếp cho kho tổng**, sổ quỹ thu/chi/số dư.
+
+### 4. Data (SeedingData, ngoài git)
+
+- `parish_purchase_item` được seed (trước đây biên lai có `total_cost` nhưng **0 dòng vật tư**) và **nhân bản theo mùa**
+  (`CLONE_TABLES` thêm `parish_purchase_item`).
+- Bỏ kiểm kê kho khu vực; chỉ còn **kiểm kê kho tổng cuối mùa** ở trạng thái `APPROVED`.
+- `backfill-readmodels.mjs` ghi thêm bút toán `EXPENSE/PURCHASE` cho từng biên lai nhập kho tổng và từng phiếu hoàn tiền
+  đã duyệt → báo cáo Mua hàng/sổ quỹ có số liệu thật.
+
+> Chưa làm trong đợt này (cần endpoint tổng hợp liên service + rebuild 3 service): điều kiện **hoàn thành mùa** kiểm tra
+> việc xong/kho trả về/kiểm kê kho tổng/đồ mượn đã trả/YCC hỗ trợ đóng/hoàn tiền đã chi. Đề xuất: mỗi service thêm
+> `GET /internal/seasons/{id}/closeout` và ParishCoordination gọi 2 endpoint đó trong `CompleteSeasonCommandHandler`.
+
+
 ## 2026-12-06 (rev 62) — Báo cáo vật tư thu dọn phủ vật tư cấp cho nhiệm vụ của công trình + sửa tồn kho bị cộng đôi khi trả vật tư dư
 
 - Branch: `feat/backend-workflow-improvements`

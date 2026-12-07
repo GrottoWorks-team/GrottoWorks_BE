@@ -100,6 +100,7 @@ services:
       - IdentityClient__BaseAddress=http://identity.api:8080/
       - TaskExecutionClient__BaseAddress=http://taskexecution.api:8080/
       - ResourceClient__BaseAddress=http://resource.api:8080/
+      - ReportingClient__BaseAddress=http://reporting.api:8080/
       - NotificationAuditClient__BaseAddress=http://notificationaudit.api:8080/
       - InternalApi__ApiKey=${INTERNAL_API_KEY:-dev-internal-api-key-change-me-0123456789}
       - Database__MigrateOnStartup=true

@@ -7,6 +7,7 @@ public static class ReportingEndpoints
     {
         app.MapInternalScopeEndpoints();
         app.MapInternalEventEndpoints();
+        app.MapInternalFinanceStatementEndpoints();
         app.MapRecognitionCatalogEndpoints();
         app.MapRecognitionEndpoints();
         app.MapReportEndpoints();

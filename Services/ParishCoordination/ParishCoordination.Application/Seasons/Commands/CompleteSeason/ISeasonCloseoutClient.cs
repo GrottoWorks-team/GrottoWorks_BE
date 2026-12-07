@@ -1,7 +1,7 @@
 namespace ParishCoordination.Application.Seasons.Commands.CompleteSeason;
 
 /// <summary>
-/// 07/12/2026 — số liệu chốt mùa lấy từ Resource + TaskExecution. Null = không gọi được (dịch vụ tắt/lỗi).
+/// 07/12/2026 — số liệu chốt mùa lấy từ Resource + TaskExecution + Reporting. Null = không gọi được (dịch vụ tắt/lỗi).
 /// </summary>
 public sealed record SeasonCloseoutStatus(
     int OpenTasks,
@@ -9,7 +9,8 @@ public sealed record SeasonCloseoutStatus(
     int BorrowedItemsOpen,
     int SelfPurchasesPending,
     bool ParishStocktakeApproved,
-    int AreasWithRemainingStock);
+    int AreasWithRemainingStock,
+    bool FinanceStatementPublished = true);
 
 public interface ISeasonCloseoutClient
 {

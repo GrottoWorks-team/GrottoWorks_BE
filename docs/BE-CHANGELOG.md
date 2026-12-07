@@ -1,5 +1,50 @@
 # BE Changelog
 
+## 2026-12-07 (rev 65) — Chốt mùa yêu cầu đã CÔNG BỐ quyết toán chi thu
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Reporting (endpoint nội bộ mới) + ParishCoordination (gate)
+- Files:
+  - `Reporting.Api/Endpoints/InternalFinanceStatementEndpoints.cs` (new) + `ReportingEndpoints.cs`
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/ISeasonCloseoutClient.cs`
+  - `ParishCoordination.Infrastructure/Closeout/ReportingClientOptions.cs` (new)
+  - `ParishCoordination.Infrastructure/Closeout/SeasonCloseoutClient.cs`
+  - `ParishCoordination.Infrastructure/DependencyInjection.cs`
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/CompleteSeasonCommandHandler.cs`
+  - `ParishCoordination.Api/appsettings.json`, `docker-compose.override.yml`
+  - `tests/ParishCoordination.UnitTests/CompleteSeasonHandlerTests.cs`
+
+### 1. Change — thêm điều kiện thứ 7 vào gate chốt mùa
+
+`POST /api/v1/seasons/{id}/complete` giờ **cũng** yêu cầu quyết toán chi thu của mùa đã được công bố:
+
+| Điều kiện | Nguồn |
+|---|---|
+| Quyết toán chi thu đã CÔNG BỐ (statement `Published`) | Reporting `finance-statement-status` |
+
+- Thiếu → blocker `"Chưa công bố quyết toán chi thu của mùa"` trong `409 SEASON_CLOSEOUT_INCOMPLETE`.
+- Lý do nghiệp vụ: chỉ khi công bố thì TNV và mọi thành viên mới đọc được số tiền; chốt mùa trước khi
+  công bố sẽ khoá mùa mà giáo xứ chưa minh bạch quyết toán.
+
+### 2. Endpoint nội bộ mới (Reporting)
+
+- `GET /internal/seasons/{seasonId}/finance-statement-status` → `{ data: { published: bool, status: "PUBLISHED"|"DRAFT"|null } }`.
+- Bảo vệ bằng `X-Internal-Api-Key` (`InternalApiKeyFilter`), không có route ở gateway, ẩn khỏi OpenAPI.
+
+### 3. Config mới
+
+- `ReportingClient:BaseAddress` cho ParishCoordination (mặc định `http://localhost:6106/`; compose:
+  `http://reporting.api:8080/`). Dùng chung `InternalApi:ApiKey`.
+- Reporting **phải** có `InternalApi__ApiKey` (đã có sẵn trong compose) — thiếu key thì gate trả
+  `503 SEASON_CLOSEOUT_UNAVAILABLE` (fail-closed, không cho chốt mùa khi không kiểm tra được).
+
+### 4. Test
+
+- `ParishCoordination.UnitTests`: 377/377 pass, thêm test `Unpublished_finance_statement_blocks_completion`.
+- `Reporting.UnitTests`: 100/100 pass.
+- Smoke test thật: mùa READY + statement `DRAFT` → `409` với 2 blocker
+  (`"Vật tư còn ở 2 khu chưa trả về kho tổng; Chưa công bố quyết toán chi thu của mùa"`); đã khôi phục data demo.
+
 ## 2026-12-07 (rev 64) — Chặn chốt mùa khi chưa thu dọn xong (season closeout gate)
 
 - Branch: `feat/backend-workflow-improvements`

@@ -144,6 +144,22 @@ public static class DependencyInjection
             });
         services.AddScoped<ISeasonCloseoutClient, SeasonCloseoutClient>();
 
+        // 07/12/2026: điều kiện chốt mùa "đã công bố quyết toán" — Reporting (bản đã công bố).
+        var reportingClientOptions = ReportingClientOptions.FromConfiguration(configuration);
+        services.AddSingleton(reportingClientOptions);
+        services.AddHttpClient(SeasonCloseoutClient.ReportingClientName, client =>
+            {
+                client.BaseAddress = reportingClientOptions.BaseAddress;
+                client.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            .AddStandardResilienceHandler(options =>
+            {
+                var timeout = TimeSpan.FromSeconds(10);
+                options.TotalRequestTimeout.Timeout = timeout;
+                options.AttemptTimeout.Timeout = timeout;
+                options.CircuitBreaker.SamplingDuration = timeout * 3;
+            });
+
         return services;
     }
 }

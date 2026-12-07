@@ -79,6 +79,9 @@ public sealed class CompleteSeasonCommandHandler(
             blockers.Add($"Còn {status.OpenSupportRequests} yêu cầu hỗ trợ chưa hoàn thành/đóng");
         if (status.SelfPurchasesPending > 0)
             blockers.Add($"Còn {status.SelfPurchasesPending} phiếu hoàn tiền vật tư tự mua chờ duyệt chi");
+        // 07/12/2026: TNV và mọi thành viên chỉ thấy được số tiền khi giáo xứ công bố quyết toán.
+        if (!status.FinanceStatementPublished)
+            blockers.Add("Chưa công bố quyết toán chi thu của mùa");
         return blockers;
     }
 

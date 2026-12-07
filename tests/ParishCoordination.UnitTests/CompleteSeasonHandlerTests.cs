@@ -161,7 +161,8 @@ public sealed class CompleteSeasonHandlerTests
 
     private sealed class FakeCloseoutClient : ISeasonCloseoutClient
     {
-        public SeasonCloseoutStatus? Status { get; set; } = new(0, 0, 0, 0, ParishStocktakeApproved: true, AreasWithRemainingStock: 0);
+        public SeasonCloseoutStatus? Status { get; set; } =
+            new(0, 0, 0, 0, ParishStocktakeApproved: true, AreasWithRemainingStock: 0, FinanceStatementPublished: true);
 
         public Task<SeasonCloseoutStatus?> GetAsync(Guid seasonId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Status);
@@ -192,6 +193,31 @@ public sealed class CompleteSeasonHandlerTests
         result.Blockers.Should().Contain(text => text.Contains("kiểm kê"));
         repository.SaveChangesCount.Should().Be(0);
         season.Status.Should().Be(SeasonStatus.Ready);
+    }
+
+    [Fact]
+    public async Task Unpublished_finance_statement_blocks_completion()
+    {
+        var repository = Seasons(BuildSeason());
+        var closeout = new FakeCloseoutClient
+        {
+            Status = new SeasonCloseoutStatus(
+                OpenTasks: 0,
+                OpenSupportRequests: 0,
+                BorrowedItemsOpen: 0,
+                SelfPurchasesPending: 0,
+                ParishStocktakeApproved: true,
+                AreasWithRemainingStock: 0,
+                FinanceStatementPublished: false)
+        };
+
+        var result = await Handler(repository, User(GrottoWorksRoles.Parish, ParishNorth), closeout)
+            .HandleAsync(Command());
+
+        result.Outcome.Should().Be(CompleteSeasonOutcome.CloseoutIncomplete);
+        result.Blockers.Should().ContainSingle()
+            .Which.Should().Contain("công bố quyết toán");
+        repository.SaveChangesCount.Should().Be(0);
     }
 
     [Fact]

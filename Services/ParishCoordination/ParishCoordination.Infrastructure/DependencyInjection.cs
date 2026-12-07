@@ -12,6 +12,8 @@ using ParishCoordination.Infrastructure.Repositories;
 using ParishCoordination.Application.Users;
 using Microsoft.Extensions.Http.Resilience;
 using ParishCoordination.Infrastructure.TaskExecution;
+using ParishCoordination.Infrastructure.Closeout;
+using ParishCoordination.Application.Seasons.Commands.CompleteSeason;
 using ParishCoordination.Infrastructure.Events;
 using ParishCoordination.Infrastructure.Lifecycle;
 using ParishCoordination.Infrastructure.Files;
@@ -112,6 +114,35 @@ public static class DependencyInjection
                 options.AttemptTimeout.Timeout = timeout;
                 options.CircuitBreaker.SamplingDuration = timeout * 3;
             });
+
+        // 07/12/2026: kiểm tra điều kiện chốt mùa — TaskExecution (task/support) + Resource (kho/đồ mượn/hoàn tiền).
+        var resourceClientOptions = ResourceClientOptions.FromConfiguration(configuration);
+        services.AddSingleton(resourceClientOptions);
+        services.AddHttpClient(SeasonCloseoutClient.TaskClientName, client =>
+            {
+                client.BaseAddress = taskExecutionClientOptions.BaseAddress;
+                client.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            .AddStandardResilienceHandler(options =>
+            {
+                var timeout = TimeSpan.FromSeconds(10);
+                options.TotalRequestTimeout.Timeout = timeout;
+                options.AttemptTimeout.Timeout = timeout;
+                options.CircuitBreaker.SamplingDuration = timeout * 3;
+            });
+        services.AddHttpClient(SeasonCloseoutClient.ResourceClientName, client =>
+            {
+                client.BaseAddress = resourceClientOptions.BaseAddress;
+                client.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            .AddStandardResilienceHandler(options =>
+            {
+                var timeout = TimeSpan.FromSeconds(10);
+                options.TotalRequestTimeout.Timeout = timeout;
+                options.AttemptTimeout.Timeout = timeout;
+                options.CircuitBreaker.SamplingDuration = timeout * 3;
+            });
+        services.AddScoped<ISeasonCloseoutClient, SeasonCloseoutClient>();
 
         return services;
     }

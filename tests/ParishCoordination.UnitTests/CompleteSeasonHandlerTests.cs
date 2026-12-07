@@ -155,8 +155,57 @@ public sealed class CompleteSeasonHandlerTests
 
     private static CompleteSeasonCommandHandler Handler(
         FakeSeasonRepository seasons,
-        FakeCurrentUser currentUser) =>
-        new(seasons, currentUser);
+        FakeCurrentUser currentUser,
+        ISeasonCloseoutClient? closeout = null) =>
+        new(seasons, currentUser, closeout ?? new FakeCloseoutClient());
+
+    private sealed class FakeCloseoutClient : ISeasonCloseoutClient
+    {
+        public SeasonCloseoutStatus? Status { get; set; } = new(0, 0, 0, 0, ParishStocktakeApproved: true, AreasWithRemainingStock: 0);
+
+        public Task<SeasonCloseoutStatus?> GetAsync(Guid seasonId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Status);
+    }
+
+    [Fact]
+    public async Task Closeout_blockers_stop_completion_with_a_readable_reason()
+    {
+        var season = BuildSeason();
+        var repository = Seasons(season);
+        var closeout = new FakeCloseoutClient
+        {
+            Status = new SeasonCloseoutStatus(
+                OpenTasks: 3,
+                OpenSupportRequests: 1,
+                BorrowedItemsOpen: 2,
+                SelfPurchasesPending: 1,
+                ParishStocktakeApproved: false,
+                AreasWithRemainingStock: 1)
+        };
+
+        var result = await Handler(repository, User(GrottoWorksRoles.Parish, ParishNorth), closeout)
+            .HandleAsync(Command());
+
+        result.Outcome.Should().Be(CompleteSeasonOutcome.CloseoutIncomplete);
+        result.Blockers.Should().HaveCount(6);
+        result.Blockers.Should().Contain(text => text.Contains("3 nhiệm vụ"));
+        result.Blockers.Should().Contain(text => text.Contains("kiểm kê"));
+        repository.SaveChangesCount.Should().Be(0);
+        season.Status.Should().Be(SeasonStatus.Ready);
+    }
+
+    [Fact]
+    public async Task Closeout_source_unavailable_blocks_completion()
+    {
+        var repository = Seasons(BuildSeason());
+        var closeout = new FakeCloseoutClient { Status = null };
+
+        var result = await Handler(repository, User(GrottoWorksRoles.Parish, ParishNorth), closeout)
+            .HandleAsync(Command());
+
+        result.Outcome.Should().Be(CompleteSeasonOutcome.CloseoutUnavailable);
+        repository.SaveChangesCount.Should().Be(0);
+    }
 
     private static FakeSeasonRepository Seasons(params Season[] seasons)
     {

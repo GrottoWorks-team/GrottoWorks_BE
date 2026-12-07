@@ -1,5 +1,49 @@
 # BE Changelog
 
+## 2026-12-07 (rev 64) — Chặn chốt mùa khi chưa thu dọn xong (season closeout gate)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ParishCoordination (gate), Resource + TaskExecution (internal closeout endpoints)
+- Files:
+  - `Resource.Api/Endpoints/InternalCloseoutEndpoints.cs` (new)
+  - `TaskExecution.Api/Endpoints/InternalCloseoutEndpoints.cs` (new)
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/ISeasonCloseoutClient.cs` (new)
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/CompleteSeasonCommandHandler.cs`
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/CompleteSeasonResult.cs`
+  - `ParishCoordination.Infrastructure/Closeout/` (new: `ResourceClientOptions`, `SeasonCloseoutClient`)
+  - `ParishCoordination.Infrastructure/DependencyInjection.cs`
+  - `ParishCoordination.Api/Endpoints/SeasonEndpoints.cs`
+  - `ParishCoordination.Api/appsettings.json`, `docker-compose.override.yml`
+  - `tests/ParishCoordination.UnitTests/CompleteSeasonHandlerTests.cs`
+
+### 1. Change — điều kiện chốt mùa (gate)
+
+`POST /api/v1/seasons/{id}/complete` chỉ thành công khi **tất cả** điều kiện sau thoả:
+
+| Điều kiện | Nguồn |
+|---|---|
+| Không còn nhiệm vụ chưa hoàn thành (mọi khu) | TaskExecution `openTasks` |
+| Không còn yêu cầu hỗ trợ mở (chưa Completed/Closed/Cancelled/Fulfilled) | TaskExecution `openSupportRequests` |
+| Không còn đồ mượn chưa trả | Resource `borrowedItemsOpen` |
+| Không còn phiếu hoàn tiền tự mua chờ duyệt | Resource `selfPurchasesPending` |
+| Đã kiểm kê **kho tổng** cuối mùa và ở trạng thái duyệt | Resource `parishStocktakeApproved` |
+| Không còn vật tư tồn ở khu (chưa trả về kho tổng) | Resource `areasWithRemainingStock` |
+
+- Mỗi điều kiện không đạt sinh một dòng `blockers` tiếng Việt (kèm số lượng) trả về cho FE.
+- Mã lỗi: `409 SEASON_CLOSEOUT_INCOMPLETE` (có `blockers`), `503 SEASON_CLOSEOUT_UNAVAILABLE` khi không gọi được
+  service nguồn (fail-closed: không cho chốt mùa khi không kiểm tra được).
+- Contract: `CompleteSeasonResponse` thêm field `blockers: string[]` (**additive**), `outcome` thêm 2 giá trị mới.
+  Endpoint mới là internal (`/internal/seasons/{seasonId}/closeout`) — không expose qua gateway.
+
+### 2. Config mới
+
+- `ResourceClient:BaseAddress` (mặc định `http://localhost:6103/`; compose: `http://resource.api:8080/`).
+- Dùng chung `InternalApi:ApiKey` (`X-Internal-Api-Key`) — thiếu/sai key thì 2 endpoint internal trả 401.
+
+### 3. Test
+
+- `ParishCoordination.UnitTests`: 376/376 pass, gồm 2 test mới cho gate (blockers + unavailable).
+
 ## 2026-12-07 (rev 63) — Báo cáo: "Mua hàng" theo phiếu chi thật, Sẵn sàng dễ đọc, TNV đọc được quyết toán đã công bố
 
 - Branch: `feat/backend-workflow-improvements`

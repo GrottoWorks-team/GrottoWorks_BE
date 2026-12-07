@@ -7,7 +7,8 @@ namespace ParishCoordination.Application.Seasons.Commands.CompleteSeason;
 
 public sealed class CompleteSeasonCommandHandler(
     ISeasonRepository seasonRepository,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    ISeasonCloseoutClient closeoutClient)
 {
     public async Task<CompleteSeasonResult> HandleAsync(
         CompleteSeasonCommand command,
@@ -36,6 +37,19 @@ public sealed class CompleteSeasonCommandHandler(
             return CompleteSeasonResult.VersionMismatch();
         }
 
+        // 07/12/2026: chỉ chốt mùa khi mọi việc thu dọn/quyết toán đã xong.
+        var closeout = await closeoutClient.GetAsync(season.Id, cancellationToken);
+        if (closeout is null)
+        {
+            return CompleteSeasonResult.CloseoutUnavailable();
+        }
+
+        var blockers = BuildCloseoutBlockers(closeout);
+        if (blockers.Count > 0)
+        {
+            return CompleteSeasonResult.CloseoutIncomplete(blockers);
+        }
+
         season.Complete(DateTimeOffset.UtcNow);
 
         try
@@ -48,6 +62,24 @@ public sealed class CompleteSeasonCommandHandler(
         }
 
         return CompleteSeasonResult.Success(SeasonDto.From(season));
+    }
+
+    private static IReadOnlyList<string> BuildCloseoutBlockers(SeasonCloseoutStatus status)
+    {
+        var blockers = new List<string>();
+        if (status.OpenTasks > 0)
+            blockers.Add($"Còn {status.OpenTasks} nhiệm vụ chưa hoàn thành");
+        if (status.AreasWithRemainingStock > 0)
+            blockers.Add($"Vật tư còn ở {status.AreasWithRemainingStock} khu chưa trả về kho tổng");
+        if (!status.ParishStocktakeApproved)
+            blockers.Add("Kho tổng chưa kiểm kê cuối mùa (cần được duyệt)");
+        if (status.BorrowedItemsOpen > 0)
+            blockers.Add($"Còn {status.BorrowedItemsOpen} đồ mượn chưa trả cho người cho mượn");
+        if (status.OpenSupportRequests > 0)
+            blockers.Add($"Còn {status.OpenSupportRequests} yêu cầu hỗ trợ chưa hoàn thành/đóng");
+        if (status.SelfPurchasesPending > 0)
+            blockers.Add($"Còn {status.SelfPurchasesPending} phiếu hoàn tiền vật tư tự mua chờ duyệt chi");
+        return blockers;
     }
 
     private void EnsureCanCompleteSeason()

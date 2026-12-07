@@ -10,6 +10,8 @@ public static class ResourceEndpoints
         app.MapInternalMaterialEndpoints();
         app.MapInternalPurchaseEndpoints();
         app.MapInternalFinanceEndpoints();
+        // 07/12/2026: kiểm tra đủ điều kiện chốt mùa phía kho (đồ mượn, vật tư khu, kiểm kê kho tổng, hoàn tiền).
+        app.MapInternalCloseoutEndpoints();
         app.MapInternalSupportReconciliationEndpoints();
         app.MapRequirementEndpoints();
         app.MapInventoryEndpoints();

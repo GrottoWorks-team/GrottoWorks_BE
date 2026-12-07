@@ -33,6 +33,9 @@ public sealed class ChecklistHandlerTests
     private SubmitChecklistForReviewCommandHandler Submit(ICurrentUser user) =>
         new(new ChecklistLoader(_store, Access(user)), _store);
 
+    private ReadinessDecisionHandler Decision(ICurrentUser? user = null) =>
+        new(new ChecklistLoader(_store, Access(user ?? ParishUser())), _store, _publisher, user ?? ParishUser(), new FakeUnitOfWork(), _tasks);
+
     private async Task<(WorkAreaScope Scope, ReadinessCheckDto Check)> CreateAsync(
         SeasonStatus seasonStatus = SeasonStatus.Active,
         WorkAreaStatus status = WorkAreaStatus.ReadinessReview)
@@ -270,13 +273,13 @@ public sealed class ChecklistHandlerTests
         var (_, check) = await CreateAsync();
         await Inspection(ParishUser()).RecordResultAsync(new ItemResultCommand(check.Id, check.Items[0].Id, null, InspectionResult.Passed, null, []));
 
-        var decision = new ReadinessDecisionHandler(new ChecklistLoader(_store, Access(ParishUser())), _store, _publisher, ParishUser(), new FakeUnitOfWork());
+        var decision = Decision();
         var ready = await decision.ConfirmAsync(new CheckCommand(check.Id, null));
         ready.Status.Should().Be(ChecklistStatus.Ready);
         _publisher.Events.Should().ContainSingle(e => e.EventType == ReadinessAreaReady.EventType);
 
         var parish = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Parish, _parishId);
-        var parishDecision = new ReadinessDecisionHandler(new ChecklistLoader(_store, Access(parish)), _store, _publisher, parish, new FakeUnitOfWork());
+        var parishDecision = Decision(parish);
         var reopened = await parishDecision.ReopenAsync(new CheckCommand(check.Id, null, "Mưa làm hỏng đèn"));
 
         reopened.Status.Should().Be(ChecklistStatus.Reopened);
@@ -314,7 +317,7 @@ public sealed class ChecklistHandlerTests
         _publisher.BeforePublish = () => { if (!unitOfWork.IsActive) publishedOutside.Add(_publisher.Events.Count); };
         var inspection = new InspectionCommandHandler(new ChecklistLoader(_store, Access(ParishUser())), _store, _tasks, _publisher, ParishUser(),
             _files, new FakeCorrectiveTaskCreator(), unitOfWork);
-        var decision = new ReadinessDecisionHandler(new ChecklistLoader(_store, Access(ParishUser())), _store, _publisher, ParishUser(), unitOfWork);
+        var decision = new ReadinessDecisionHandler(new ChecklistLoader(_store, Access(ParishUser())), _store, _publisher, ParishUser(), unitOfWork, _tasks);
 
         await inspection.RecordResultAsync(new ItemResultCommand(check.Id, check.Items[1].Id, null, InspectionResult.Failed, null, []));
         await inspection.RecordResultAsync(new ItemResultCommand(check.Id, check.Items[0].Id, null, InspectionResult.Passed, null, []));
@@ -331,8 +334,7 @@ public sealed class ChecklistHandlerTests
         var (_, check) = await CreateAsync();
         await Inspection(ParishUser()).RecordResultAsync(new ItemResultCommand(check.Id, check.Items[1].Id, null, InspectionResult.Passed, null, []));
 
-        var confirm = () => new ReadinessDecisionHandler(new ChecklistLoader(_store, Access(ParishUser())), _store, _publisher, ParishUser(), new FakeUnitOfWork())
-            .ConfirmAsync(new CheckCommand(check.Id, null));
+        var confirm = () => Decision().ConfirmAsync(new CheckCommand(check.Id, null));
 
         (await confirm.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("READINESS_MANDATORY_NOT_PASSED");
         _publisher.Events.Should().BeEmpty();
@@ -367,11 +369,54 @@ public sealed class ChecklistHandlerTests
         var (_, check) = await CreateAsync(status: WorkAreaStatus.InProgress);
         await Inspection(ParishUser()).RecordResultAsync(new ItemResultCommand(check.Id, check.Items[0].Id, null, InspectionResult.Passed, null, []));
 
-        var confirm = () => new ReadinessDecisionHandler(new ChecklistLoader(_store, Access(ParishUser())), _store, _publisher, ParishUser(), new FakeUnitOfWork())
-            .ConfirmAsync(new CheckCommand(check.Id, null));
+        var confirm = () => Decision().ConfirmAsync(new CheckCommand(check.Id, null));
 
         (await confirm.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("WORK_AREA_NOT_IN_READINESS_REVIEW");
         _store.Checklists[0].Status.Should().Be(ChecklistStatus.InReview);
+    }
+
+    [Fact]
+    public async Task Reopened_area_can_be_confirmed_once_every_task_is_completed()
+    {
+        // 07/12/2026: after a reopen the leader resubmits the checklist without raising a corrective task. The area then
+        // stays NEEDS_CORRECTION, so the area status alone used to block the parish forever (WORK_AREA_NOT_IN_READINESS_REVIEW).
+        var (scope, check) = await CreateAsync(status: WorkAreaStatus.NeedsCorrection);
+        await Inspection(ParishUser()).RecordResultAsync(new ItemResultCommand(check.Id, check.Items[0].Id, null, InspectionResult.Passed, null, []));
+        _tasks.Seed(scope.WorkAreaId, ProjectedTaskType.Work, ProjectedTaskStatus.Completed);
+        _tasks.Seed(scope.WorkAreaId, ProjectedTaskType.Corrective, ProjectedTaskStatus.Cancelled);
+
+        var ready = await Decision().ConfirmAsync(new CheckCommand(check.Id, null));
+
+        ready.Status.Should().Be(ChecklistStatus.Ready);
+        _publisher.Events.Should().ContainSingle(e => e.EventType == ReadinessAreaReady.EventType);
+    }
+
+    [Fact]
+    public async Task Reopened_area_stays_blocked_while_corrective_work_is_open()
+    {
+        var (scope, check) = await CreateAsync(status: WorkAreaStatus.NeedsCorrection);
+        await Inspection(ParishUser()).RecordResultAsync(new ItemResultCommand(check.Id, check.Items[0].Id, null, InspectionResult.Passed, null, []));
+        _tasks.Seed(scope.WorkAreaId, ProjectedTaskType.Corrective, ProjectedTaskStatus.InProgress);
+
+        var confirm = () => Decision().ConfirmAsync(new CheckCommand(check.Id, null));
+
+        (await confirm.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("WORK_AREA_NOT_IN_READINESS_REVIEW");
+        _publisher.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Reopened_area_can_be_confirmed_while_cleanup_is_still_running()
+    {
+        // 07/12/2026: thu dọn cuối mùa (DISMANTLE) không phải điều kiện hoàn thành khu (BR-73, F-TSK-24) nên nó không
+        // được chặn xác nhận sẵn sàng — đúng cách ParishCoordination bỏ qua DISMANTLE khi reconcile.
+        var (scope, check) = await CreateAsync(status: WorkAreaStatus.NeedsCorrection);
+        await Inspection(ParishUser()).RecordResultAsync(new ItemResultCommand(check.Id, check.Items[0].Id, null, InspectionResult.Passed, null, []));
+        _tasks.Seed(scope.WorkAreaId, ProjectedTaskType.Work, ProjectedTaskStatus.Completed);
+        _tasks.Seed(scope.WorkAreaId, ProjectedTaskType.Dismantle, ProjectedTaskStatus.InProgress);
+
+        var ready = await Decision().ConfirmAsync(new CheckCommand(check.Id, null));
+
+        ready.Status.Should().Be(ChecklistStatus.Ready);
     }
 
     [Fact]

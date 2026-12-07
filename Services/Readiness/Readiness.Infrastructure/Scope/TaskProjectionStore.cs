@@ -11,6 +11,9 @@ public sealed class TaskProjectionStore(ReadinessDbContext dbContext) : ITaskPro
     public Task<TaskProjection?> GetAsync(Guid taskId, CancellationToken cancellationToken = default) =>
         dbContext.TaskProjections.FirstOrDefaultAsync(task => task.TaskId == taskId, cancellationToken);
 
+    public async Task<IReadOnlyList<TaskProjection>> ListByWorkAreaAsync(Guid workAreaId, CancellationToken cancellationToken = default) =>
+        await dbContext.TaskProjections.AsNoTracking().Where(task => task.WorkAreaId == workAreaId).ToListAsync(cancellationToken);
+
     public void Add(TaskProjection task) => dbContext.TaskProjections.Add(task);
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)

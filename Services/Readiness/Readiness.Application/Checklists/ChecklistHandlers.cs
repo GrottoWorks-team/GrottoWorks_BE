@@ -325,7 +325,8 @@ public sealed class ReadinessDecisionHandler(
     IReadinessCheckStore store,
     IIntegrationEventPublisher publisher,
     ICurrentUser currentUser,
-    IUnitOfWork unitOfWork)
+    IUnitOfWork unitOfWork,
+    ITaskProjectionStore tasks)
 {
     public Task<ReadinessCheckDto> ConfirmAsync(CheckCommand command, CancellationToken cancellationToken = default) =>
         unitOfWork.ExecuteAsync(() => ConfirmInTransactionAsync(command, cancellationToken), cancellationToken);
@@ -333,8 +334,12 @@ public sealed class ReadinessDecisionHandler(
     private async Task<ReadinessCheckDto> ConfirmInTransactionAsync(CheckCommand command, CancellationToken cancellationToken)
     {
         var (checklist, scope) = await loader.ForParishAsync(command.CheckId, command.Version, cancellationToken);
-        // BA 9.2 / BR-73: a work area reaches READY from READINESS_REVIEW, i.e. once every non-cancelled task is COMPLETED.
-        if (scope.Status != WorkAreaStatus.ReadinessReview)
+        // BA 9.2 / BR-73: a work area reaches READY once every non-cancelled task is COMPLETED. A reopened area waits in
+        // NEEDS_CORRECTION, and the leader may resubmit the checklist without raising a corrective task — that hold must
+        // not deadlock the parish, so the task projections (not the area status alone) decide whether work is still open.
+        var awaitingReview = scope.Status == WorkAreaStatus.ReadinessReview;
+        if (!awaitingReview &&
+            (scope.Status != WorkAreaStatus.NeedsCorrection || await HasOpenTasksAsync(scope.WorkAreaId, cancellationToken)))
         {
             throw new DomainRuleException(
                 "WORK_AREA_NOT_IN_READINESS_REVIEW",
@@ -353,6 +358,15 @@ public sealed class ReadinessDecisionHandler(
             cancellationToken);
         return ReadinessCheckDto.From(checklist, scope);
     }
+
+    /// <summary>
+    /// BR-73: end-of-season dismantling is not work needed to finish the area (ParishCoordination reconciles the same
+    /// way), so only a non-cancelled WORK/PURCHASE/CORRECTIVE task keeps the area out of the readiness decision.
+    /// </summary>
+    private async Task<bool> HasOpenTasksAsync(Guid workAreaId, CancellationToken cancellationToken) =>
+        (await tasks.ListByWorkAreaAsync(workAreaId, cancellationToken))
+        .Any(task => task.Type != ProjectedTaskType.Dismantle &&
+            task.Status is not (ProjectedTaskStatus.Completed or ProjectedTaskStatus.Cancelled));
 
     public Task<ReadinessCheckDto> ReopenAsync(CheckCommand command, CancellationToken cancellationToken = default) =>
         unitOfWork.ExecuteAsync(() => ReopenInTransactionAsync(command, cancellationToken), cancellationToken);

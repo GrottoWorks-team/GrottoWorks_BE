@@ -568,7 +568,7 @@ public static class WorkAreaEndpoints
                 httpContext,
                 StatusCodes.Status409Conflict,
                 "Season cannot be changed",
-                "Work areas in an archived season are read-only.",
+                "The responsible community can only be changed while the season is still in planning (not activated).",
                 "SEASON_INVALID_STATE");
         }
 

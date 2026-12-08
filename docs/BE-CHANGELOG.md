@@ -1,5 +1,21 @@
 # BE Changelog
 
+## 2026-12-08 (rev 73) — Chỉ đổi giáo khu phụ trách khi mùa chưa kích hoạt
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ParishCoordination (kèm FE web)
+- Files: `ParishCoordination.Application/WorkAreas/Commands/AssignWorkAreaCommunity/AssignWorkAreaCommunityCommandHandler.cs`,
+  `ParishCoordination.Api/Endpoints/WorkAreaEndpoints.cs`, `tests/ParishCoordination.UnitTests/AssignWorkAreaCommunityHandlerTests.cs`
+
+### Change
+
+- `PUT /api/v1/work-areas/{id}/community` trước đây chỉ chặn mùa `COMPLETED`/`ARCHIVED` nên vẫn đổi được cộng đoàn khi mùa
+  đang chạy — trong khi phân công khu vực đã được đẩy sang Resource/Readiness/TaskExecution và báo cáo của giáo xứ đã
+  chốt theo cộng đoàn cũ. Nay **chỉ mùa `PLANNING` (chưa kích hoạt)** mới đổi được; các trạng thái khác trả
+  `409 SEASON_INVALID_STATE` với thông điệp nói rõ lý do.
+- FE: sửa lỗi form khu vực không hiện ô chọn cộng đoàn khi sửa (BE không trả `level`, form suy ra từ `communityId`), cho
+  phép bỏ cộng đoàn (gửi `communityId: null`), và khoá + giải thích khi mùa đã kích hoạt.
+- Test mới: `Activated_season_is_read_only`.
 ## 2026-12-08 (rev 72) — Trần báo cáo vật tư theo phần còn tại hiện trường (thu dọn không trả hai lần)
 
 - Branch: `feat/backend-workflow-improvements`

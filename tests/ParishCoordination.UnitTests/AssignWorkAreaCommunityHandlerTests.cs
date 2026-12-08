@@ -197,6 +197,22 @@ public sealed class AssignWorkAreaCommunityHandlerTests
     }
 
     [Fact]
+    public async Task Activated_season_is_read_only()
+    {
+        // 08/12/2026: chỉ mùa còn PLANNING mới đổi được cộng đoàn phụ trách — kích hoạt xong là khoá.
+        var workAreas = WorkAreas(BuildWorkArea());
+        var result = await Handler(
+                workAreas,
+                Seasons(BuildSeason(SeasonStatus.Active)),
+                Communities(BuildCommunity(CommunityNorth, ParishNorth)),
+                User(GrottoWorksRoles.Parish, ParishNorth))
+            .HandleAsync(Command(CommunityNorth));
+
+        result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.SeasonInvalidState);
+        workAreas.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Archived_season_is_read_only()
     {
         var workAreas = WorkAreas(BuildWorkArea());

@@ -56,6 +56,50 @@ public sealed class TaskMaterialReportStore(ResourceDbContext dbContext) : ITask
             .ToListAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// 08/12/2026: chỉ những dòng đã được báo cáo khác NGHIỆM THU (số phận vật tư đã chốt). Báo cáo còn
+    /// SUBMITTED/REVISION_REQUIRED không chặn việc thu hồi ở báo cáo thu dọn.
+    /// </summary>
+    public async Task<IReadOnlyCollection<Guid>> ListVerifiedAllocationItemIdsAsync(
+        IReadOnlyCollection<Guid> allocationItemIds,
+        Guid? excludeReportId,
+        CancellationToken cancellationToken = default)
+    {
+        if (allocationItemIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await dbContext.TaskMaterialReports.AsNoTracking()
+            .Where(report => (excludeReportId == null || report.TaskMaterialReportId != excludeReportId) &&
+                             report.Status == MaterialReportStatus.Verified)
+            .SelectMany(report => report.Items)
+            .Where(item => item.MaterialAllocationItemId != null && allocationItemIds.Contains(item.MaterialAllocationItemId.Value))
+            .Select(item => item.MaterialAllocationItemId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<Guid>> ListVerifiedSelfPurchaseItemIdsAsync(
+        IReadOnlyCollection<Guid> itemIds,
+        Guid? excludeReportId,
+        CancellationToken cancellationToken = default)
+    {
+        if (itemIds.Count == 0)
+        {
+            return [];
+        }
+
+        return await dbContext.TaskMaterialReports.AsNoTracking()
+            .Where(report => (excludeReportId == null || report.TaskMaterialReportId != excludeReportId) &&
+                             report.Status == MaterialReportStatus.Verified)
+            .SelectMany(report => report.Items)
+            .Where(item => item.SelfPurchaseItemId != null && itemIds.Contains(item.SelfPurchaseItemId.Value))
+            .Select(item => item.SelfPurchaseItemId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+    }
+
     public void Add(TaskMaterialReport report) => dbContext.TaskMaterialReports.Add(report);
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)

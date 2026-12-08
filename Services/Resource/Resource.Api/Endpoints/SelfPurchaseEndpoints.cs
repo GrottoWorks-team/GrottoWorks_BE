@@ -123,7 +123,8 @@ public static class SelfPurchaseEndpoints
                 request.PurchaseDate,
                 request.Items!.Select(item => new SelfPurchaseLineInput(item.MaterialId!.Value, item.Quantity, item.UnitPrice)).ToList(),
                 (request.Invoices ?? []).Select(file => file.Id!.Value).ToList(),
-                request.Note),
+                request.Note,
+                request.PayeeUserId),
             cancellationToken);
         return Results.Json(ApiResults.Ok(receipt, httpContext), statusCode: StatusCodes.Status201Created);
     }

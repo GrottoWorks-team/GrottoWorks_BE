@@ -166,7 +166,8 @@ public sealed record RecordEmergencyPurchaseCommand(
     DateOnly? PurchaseDate,
     IReadOnlyCollection<SelfPurchaseLineInput> Lines,
     IReadOnlyCollection<Guid> InvoiceFileIds,
-    string? Note);
+    string? Note,
+    Guid? PayeeUserId = null);
 
 public sealed class RecordEmergencyPurchaseCommandHandler(
     WorkAreaAccess access,
@@ -216,9 +217,20 @@ public sealed class RecordEmergencyPurchaseCommandHandler(
             ? await access.ForMaterialOfficerWriteAsync(task.WorkAreaId, cancellationToken)
             : await access.ForReadAsync(task.WorkAreaId, cancellationToken);
         WorkAreaAccess.EnsureWritable(scope);
-        if (leaderReimbursement && task.CreatedByUserId is null)
+
+        // 08/12/2026: MO records the expense for whoever actually paid — the task leader by default, or a volunteer
+        // of the task (the person who bought the goods and still holds the invoice).
+        var payeeUserId = currentUser.UserId;
+        if (leaderReimbursement)
         {
-            throw new DomainRuleException("TASK_LEADER_NOT_FOUND", "This task has no leader to reimburse.");
+            payeeUserId = command.PayeeUserId ?? task.CreatedByUserId
+                ?? throw new DomainRuleException("TASK_LEADER_NOT_FOUND", "This task has no leader to reimburse.");
+            if (payeeUserId != task.CreatedByUserId && !task.AssigneeUserIds.Contains(payeeUserId))
+            {
+                throw DomainRuleException.Validation(
+                    "TASK_REIMBURSEMENT_PAYEE_INVALID",
+                    "The person receiving the reimbursement must be the task leader or a volunteer assigned to the task.");
+            }
         }
 
         var materials = (await catalog.GetMaterialsAsync(command.Lines.Select(line => line.MaterialId).Distinct().ToList(), cancellationToken))
@@ -243,7 +255,7 @@ public sealed class RecordEmergencyPurchaseCommandHandler(
             command.BuyerName, command.SupplierName, command.PurchaseDate ?? today,
             command.Lines, command.InvoiceFileIds, command.Note, today, now,
             task.TaskId, leaderReimbursement ? SelfPurchaseReceipt.SourceTaskLeaderReimbursement : SelfPurchaseReceipt.SourceVolunteerEmergency,
-            leaderReimbursement ? task.CreatedByUserId : currentUser.UserId);
+            payeeUserId);
 
         await using var reservation = await files.ReserveAsync(
             receipt.InvoiceFileIds, FilePurposes.PurchaseReceipt, currentUser.UserId, receipt.SelfPurchaseReceiptId, cancellationToken);

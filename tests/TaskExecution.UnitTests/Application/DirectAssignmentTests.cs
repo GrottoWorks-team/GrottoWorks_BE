@@ -53,6 +53,30 @@ public sealed class DirectAssignmentTests
     }
 
     [Fact]
+    public async Task Material_officer_reads_task_assignments_to_choose_the_reimbursement_payee()
+    {
+        // 08/12/2026: MO nhập phiếu hoàn ứng cần danh sách TNV của việc để chọn đúng người nhận tiền.
+        var f = new AssignmentTestFixture();
+        await f.Service.AssignAsync(f.Command());
+        f.ServeAsMaterialOfficer();
+
+        var rows = await f.Service.ListAsync(f.Task.Id);
+
+        rows.Should().ContainSingle().Which.VolunteerId.Should().Be(f.VolunteerId);
+    }
+
+    [Fact]
+    public async Task Volunteer_cannot_read_the_assignment_list()
+    {
+        var f = new AssignmentTestFixture();
+        f.User.Role = "VOLUNTEER";
+
+        var act = () => f.Service.ListAsync(f.Task.Id);
+
+        (await act.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("WORK_AREA_ACCESS_DENIED");
+    }
+
+    [Fact]
     public async Task Assigned_leader_creates_pending_assignment_with_capacity_and_event()
     {
         var f = new AssignmentTestFixture();

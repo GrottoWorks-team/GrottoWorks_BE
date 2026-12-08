@@ -85,6 +85,17 @@ public interface ITaskMaterialReportStore
     Task<IReadOnlyCollection<Guid>> ListReportedSelfPurchaseItemIdsAsync(IReadOnlyCollection<Guid> itemIds,
         Guid? excludeReportId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 08/12/2026: dòng đã được <b>báo cáo khác nghiệm thu</b> (report VERIFIED) — số phận vật tư đã chốt nên nghiệm thu
+    /// báo cáo thu dọn không cộng tồn lần nữa. Khác <see cref="ListReportedAllocationItemIdsAsync"/> (chỉ cần xuất hiện
+    /// trong báo cáo khác, kể cả báo cáo còn SUBMITTED/REVISION_REQUIRED — những dòng đó vẫn phải được thu hồi).
+    /// </summary>
+    Task<IReadOnlyCollection<Guid>> ListVerifiedAllocationItemIdsAsync(IReadOnlyCollection<Guid> allocationItemIds,
+        Guid? excludeReportId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyCollection<Guid>> ListVerifiedSelfPurchaseItemIdsAsync(IReadOnlyCollection<Guid> itemIds,
+        Guid? excludeReportId, CancellationToken cancellationToken = default);
+
     void Add(TaskMaterialReport report);
 
     /// <summary>Saves the unit of work, including ledger rows appended to the same context.</summary>
@@ -121,7 +132,7 @@ public sealed class MaterialReportContext(
     ///   các <b>nhiệm vụ</b> của công trình đó (kể cả dòng đã báo cáo ở nhiệm vụ khác — khi tháo dỡ phải đối chiếu đủ).
     ///   Phiếu cấp cho khu (không gắn nhiệm vụ) KHÔNG thuộc báo cáo — phần đó MO lập phiếu trả kho tổng.
     ///   Chống nhập kho hai lần được xử lý ở bước <b>nghiệm thu</b> (<see cref="VerifyMaterialReportCommandHandler"/>):
-    ///   dòng đã có trong báo cáo khác thì không cộng tồn kho nữa.
+    ///   dòng đã được báo cáo khác <b>nghiệm thu</b> thì không cộng tồn kho nữa; báo cáo còn SUBMITTED vẫn được thu hồi.
     /// </summary>
     public async Task<(IReadOnlyDictionary<MaterialReportSourceId, TaskReportSourceLine> Reportable, int AlreadyReported)> ReportScopeAsync(
         TaskProjection task, Guid? excludeReportId, CancellationToken cancellationToken)
@@ -411,18 +422,19 @@ public sealed class VerifyMaterialReportCommandHandler(
         report.Verify(currentUser.UserId, command.Items, now);
 
         // 06/12/2026: báo cáo THU DỌN liệt kê đủ mọi vật tư đã cấp cho các nhiệm vụ của công trình — kể cả dòng đã
-        // được trả về kho qua báo cáo khác. Nếu cộng tồn kho cho những dòng đó nữa thì kho bị cộng hai lần, nên chỉ
-        // những dòng CHƯA từng nằm trong báo cáo nào khác mới sinh bút toán TASK_RETURN.
-        var alreadyReportedAllocationIds = await store.ListReportedAllocationItemIdsAsync(
+        // được trả về kho qua báo cáo khác. 08/12/2026: chỉ bỏ qua dòng mà báo cáo khác đã NGHIỆM THU (số phận vật tư
+        // đã chốt); dòng nằm trong báo cáo còn SUBMITTED/REVISION_REQUIRED vẫn phải cộng tồn, nếu không vật tư thu hồi
+        // cuối mùa sẽ không vào kho.
+        var alreadyVerifiedAllocationIds = await store.ListVerifiedAllocationItemIdsAsync(
             report.Items.Where(item => item.MaterialAllocationItemId.HasValue)
                 .Select(item => item.MaterialAllocationItemId!.Value).Distinct().ToList(),
             report.TaskMaterialReportId, cancellationToken);
-        var alreadyReportedPurchaseIds = await store.ListReportedSelfPurchaseItemIdsAsync(
+        var alreadyVerifiedPurchaseIds = await store.ListVerifiedSelfPurchaseItemIdsAsync(
             report.Items.Where(item => item.SelfPurchaseItemId.HasValue)
                 .Select(item => item.SelfPurchaseItemId!.Value).Distinct().ToList(),
             report.TaskMaterialReportId, cancellationToken);
-        var alreadyReportedAllocations = alreadyReportedAllocationIds.ToHashSet();
-        var alreadyReportedPurchases = alreadyReportedPurchaseIds.ToHashSet();
+        var alreadyReportedAllocations = alreadyVerifiedAllocationIds.ToHashSet();
+        var alreadyReportedPurchases = alreadyVerifiedPurchaseIds.ToHashSet();
 
         var before = new List<ShortageTracker.Snapshot>();
         foreach (var item in report.Items.Where(item =>

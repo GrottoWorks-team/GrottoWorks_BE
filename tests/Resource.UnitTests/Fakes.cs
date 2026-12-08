@@ -667,6 +667,33 @@ public sealed class FakeTaskMaterialReportStore : Resource.Application.Inventory
             .Distinct()
             .ToList());
 
+    /// <summary>08/12/2026: báo cáo khác đã NGHIỆM THU dòng này — không cộng tồn lần nữa.</summary>
+    public Task<IReadOnlyCollection<Guid>> ListVerifiedAllocationItemIdsAsync(
+        IReadOnlyCollection<Guid> allocationItemIds,
+        Guid? excludeReportId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyCollection<Guid>>(Reports
+            .Where(r => (excludeReportId is null || r.TaskMaterialReportId != excludeReportId) &&
+                        r.Status == Resource.Domain.Inventory.MaterialReportStatus.Verified)
+            .SelectMany(r => r.Items)
+            .Where(i => i.MaterialAllocationItemId is { } itemId && allocationItemIds.Contains(itemId))
+            .Select(i => i.MaterialAllocationItemId!.Value)
+            .Distinct()
+            .ToList());
+
+    public Task<IReadOnlyCollection<Guid>> ListVerifiedSelfPurchaseItemIdsAsync(
+        IReadOnlyCollection<Guid> itemIds,
+        Guid? excludeReportId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyCollection<Guid>>(Reports
+            .Where(r => (excludeReportId is null || r.TaskMaterialReportId != excludeReportId) &&
+                        r.Status == Resource.Domain.Inventory.MaterialReportStatus.Verified)
+            .SelectMany(r => r.Items)
+            .Where(i => i.SelfPurchaseItemId is { } itemId && itemIds.Contains(itemId))
+            .Select(i => i.SelfPurchaseItemId!.Value)
+            .Distinct()
+            .ToList());
+
     public void Add(Resource.Domain.Inventory.TaskMaterialReport report) => Reports.Add(report);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)

@@ -1,5 +1,77 @@
 # BE Changelog
 
+## 2026-12-08 (rev 71) — Thu hồi vật tư sau thu dọn vào kho, tách nhu cầu thực khỏi ước lượng, chi hoàn cho TNV
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource, TaskExecution, ApiGateway (kèm FE web)
+- Files:
+  - `Resource.Infrastructure/Inventory/InventoryStore.cs` (`GetRequiredTotalsAsync`)
+  - `Resource.Application/Inventory/IInventoryStore.cs`, `Resource.Domain/Inventory/InventoryCalculator.cs` (docs)
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`, `Resource.Infrastructure/Inventory/TaskMaterialReportStore.cs`
+  - `Resource.Application/Inventory/SelfPurchaseHandlers.cs`, `Resource.Api/Requests/EmergencyPurchaseRequests.cs`,
+    `Resource.Api/Endpoints/SelfPurchaseEndpoints.cs`
+  - `TaskExecution.Application/Scopes/TaskScopeAccess.cs`, `TaskExecution.Application/Assignments/AssignmentService.cs`,
+    `TaskExecution.Api/Endpoints/AssignmentEndpoints.cs`
+  - `ApiGateway/YarpApiGateway/appsettings.json`
+  - `tests/Resource.UnitTests/Fakes.cs`, `Inventory/MaterialReportTests.cs`, `Inventory/SelfPurchaseTests.cs`
+  - `tests/TaskExecution.UnitTests/Application/AssignmentTestFixture.cs`, `DirectAssignmentTests.cs`,
+    `Api/TaskGatewayRouteTests.cs`
+
+### 1. Fix — vật tư trả về sau thu dọn không vào kho
+
+- **Nguyên nhân**: khi nghiệm thu báo cáo thu dọn, mọi dòng cấp phát từng xuất hiện trong **bất kỳ** báo cáo khác đều bị
+  bỏ qua (`ListReportedAllocationItemIdsAsync`), kể cả báo cáo còn `SUBMITTED`/`REVISION_REQUIRED`. Vật tư thu hồi vì
+  thế không sinh `TASK_RETURN` và không bao giờ cộng vào kho khu.
+- **Fix**: thêm `ListVerifiedAllocationItemIdsAsync` / `ListVerifiedSelfPurchaseItemIdsAsync` — chỉ bỏ qua dòng mà báo
+  cáo khác đã **NGHIỆM THU** (số phận vật tư đã chốt, tránh cộng tồn hai lần). Báo cáo chưa nghiệm thu không chặn nữa,
+  nên nghiệm thu báo cáo thu dọn cộng đúng phần dư (`TASK_RETURN`) vào kho khu. Vẫn giữ luồng: muốn về kho tổng thì MO
+  lập phiếu trả vật tư + PARISH xác nhận.
+- Test mới: `Dismantle_report_returns_materials_whose_earlier_report_was_not_verified` (trước đây 0 bút toán, nay +2).
+
+### 2. Change — nhu cầu thực của khu tách khỏi ước lượng ban đầu của giáo xứ
+
+- `GetRequiredTotalsAsync` thôi lấy `max(ước lượng, tổng nhiệm vụ)`. "Cần" của khu bây giờ là **tổng vật tư các nhiệm
+  vụ khai** (`task_material_plan`); ước lượng ban đầu chỉ còn là **trần phân bổ ban đầu**
+  (`ParishDistributionLimits`, không đổi).
+- Khu **chưa có dòng nhu cầu nhiệm vụ nào** (projection rỗng / dữ liệu seed cũ không chạy qua event) vẫn tạm dùng ước
+  lượng để không mất nhu cầu; ngay khi khu có ít nhất một nhiệm vụ khai vật tư thì chỉ số nhiệm vụ quyết định. Vì vậy
+  vật tư chỉ nằm trong ước lượng mà không nhiệm vụ nào khai sẽ không còn tạo thiếu hụt/nhu cầu mua.
+- Không đổi DTO/route: `GET /inventory`, shortages, material-needs, purchase guard dùng chung công thức này.
+
+### 3. Fix — chi hoàn cho TNV mua vật tư
+
+- **Nguyên nhân 1**: gateway thiếu route `POST /api/v1/tasks/{taskId}/reimbursements` → FE web gọi qua gateway luôn 404
+  dù Resource đã có endpoint.
+- **Nguyên nhân 2**: MO chỉ nhập được phiếu hoàn cho **trưởng nhóm** (`payee = task.created_by_user_id`), không có chỗ
+  chỉ định TNV đã bỏ tiền.
+- **Fix**: thêm route YARP `resource-task-reimbursements-route` (Order -1) và `payeeUserId` (optional) trên request
+  `RecordEmergencyPurchase`. MO chọn người nhận tiền: trưởng nhóm (mặc định) **hoặc** TNV đã được phân công; người khác
+  → 422 `TASK_REIMBURSEMENT_PAYEE_INVALID`; thiếu cả hai → `TASK_LEADER_NOT_FOUND` như cũ. TNV tự gửi hoá đơn
+  (`/emergency-purchases`) vẫn nhận tiền cho chính mình.
+- **Fix (TaskExecution)**: `GET /tasks/{taskId}/assignments` trước đây chỉ LEADER đọc được nên FE của MO không lấy được
+  danh sách TNV để chọn người nhận tiền. Nay MO **của khu** cũng đọc được (chỉ đọc; mọi thao tác ghi vẫn LEADER-only).
+- FE web: dialog hoàn ứng thêm ô **Người nhận tiền hoàn** (trưởng nhóm + TNV đã nhận việc), mặc định trưởng nhóm.
+
+### 4. Contract
+
+- **Additive**: `POST /tasks/{taskId}/reimbursements` nhận thêm `payeeUserId`; route gateway mới; DTO không đổi.
+- Không migration, không đổi schema.
+
+### 5. Tests
+
+- `Resource.UnitTests`: **313/313 pass** (thêm 2 test ở mục 1 và 3).
+- `TaskExecution.UnitTests`: **454/454 pass** (thêm test MO đọc assignments + TNV bị chặn).
+- FE: `npm run lint` (tsc) sạch; `vitest` nhóm materials + locales 10/10 pass, full suite 340/340.
+
+### 6. Verify
+
+- Khu có báo cáo nhiệm vụ mới `SUBMITTED` → nghiệm thu báo cáo thu dọn → `GET /inventory` thấy `confirmedAvailable`
+  tăng đúng phần dư.
+- Mùa có nhiệm vụ khai vật tư: `GET /work-areas/{id}/shortages` tính theo nhiệm vụ, không còn bị kéo lên bằng ước lượng;
+  khu chưa có nhiệm vụ vẫn hiện theo ước lượng.
+- MO gọi `POST /api/v1/tasks/{id}/reimbursements` qua gateway → 201; chọn TNV → `payeeUserId` = TNV, PARISH duyệt chi
+  ghi bút toán cho đúng người.
+
 ## 2026-12-07 (rev 70) — Kiểm kê kho tổng: lưu nháp rồi lưu thật (bỏ bước duyệt)
 
 - Branch: `feat/backend-workflow-improvements`

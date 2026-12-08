@@ -151,6 +151,19 @@ public sealed class TaskGatewayRouteTests
         routes.GetProperty("task-support-material-approve-route").GetProperty("ClusterId").GetString().Should().Be("task");
     }
 
+    // 08/12/2026: MO lập phiếu hoàn ứng qua gateway — thiếu route thì FE nhận 404 dù Resource đã có endpoint.
+    [Fact]
+    public void Task_reimbursement_route_targets_resource()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(GetGatewaySettingsPath()));
+        var route = document.RootElement.GetProperty("ReverseProxy").GetProperty("Routes")
+            .GetProperty("resource-task-reimbursements-route");
+        route.GetProperty("ClusterId").GetString().Should().Be("resource");
+        route.GetProperty("AuthorizationPolicy").GetString().Should().Be("authenticated");
+        route.GetProperty("Order").GetInt32().Should().Be(-1);
+        route.GetProperty("Match").GetProperty("Path").GetString().Should().Be("/api/v1/tasks/{taskId}/reimbursements");
+    }
+
     private static string GetGatewaySettingsPath()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

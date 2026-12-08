@@ -96,6 +96,27 @@ public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser c
     }
 
     /// <summary>
+    /// 08/12/2026: the material officer needs the task's members to choose the reimbursement payee (MO records the
+    /// expense for a volunteer who paid). Read-only; write actions stay leader-only.
+    /// </summary>
+    public async Task<WorkAreaScope> GetWorkAreaForLeaderOrMaterialOfficerReadAsync(
+        Guid workAreaId,
+        CancellationToken cancellationToken = default)
+    {
+        var area = await GetWorkAreaForReadAsync(workAreaId, cancellationToken);
+        var isLeader = currentUser.Role == GrottoWorksRoles.Leader && area.LeaderUserId == currentUser.UserId;
+        var isOfficer = currentUser.Role == GrottoWorksRoles.MaterialOfficer && area.MaterialOfficerUserId == currentUser.UserId;
+        if (!isLeader && !isOfficer)
+        {
+            throw DomainRuleException.Forbidden(
+                "WORK_AREA_ACCESS_DENIED",
+                "Only the area leader or its material officer can read this information.");
+        }
+
+        return area;
+    }
+
+    /// <summary>
     /// 02/12/2026: thao tác HỘ dân sự (ví dụ trưởng khu đóng phiên chấm công TNV quên check-out) — cho phép
     /// trưởng khu phụ trách khu đó, hoặc PARISH/ADMIN cùng giáo xứ; vẫn chặn mùa đã lưu trữ.
     /// </summary>

@@ -234,6 +234,30 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
+    public async Task Dismantle_report_returns_materials_whose_earlier_report_was_not_verified()
+    {
+        // 08/12/2026: báo cáo của nhiệm vụ thường mới SUBMITTED (MO chưa nghiệm thu) không được chặn việc nhập kho
+        // phần vật tư thu hồi được ở báo cáo thu dọn — trước đây các dòng này bị bỏ qua nên "trả về sau thu dọn"
+        // không bao giờ cộng vào kho.
+        var first = await Submit().HandleAsync(Report());
+        var returnsBefore = _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn);
+
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+        var report = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null), new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null)],
+            "Thu dọn"));
+
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
+            report.Items.Select(item => new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, 0, 0)).ToList()));
+
+        _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn).Should().Be(returnsBefore + 2);
+
+        // Nghiệm thu báo cáo cũ sau đó cũng không cộng tồn lần hai (báo cáo thu dọn đã VERIFIED).
+        await Verify().HandleAsync(Verified(first));
+        _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn).Should().Be(returnsBefore + 2);
+    }
+
+    [Fact]
     public async Task Report_form_still_lists_the_lines_of_a_task_whose_report_was_sent_back()
     {
         // 06/12/2026: form nộp lại phải thấy đủ dòng của chính việc mình (chỉ loại dòng của BÁO CÁO KHÁC).

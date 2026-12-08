@@ -37,6 +37,12 @@ public sealed class RecordEmergencyPurchaseRequest
 
     [StringLength(500)]
     public string? Note { get; init; }
+
+    /// <summary>
+    /// 08/12/2026: người nhận tiền hoàn (trưởng nhóm nhiệm vụ hoặc TNV đã bỏ tiền mua). Chỉ dùng cho
+    /// <c>POST /tasks/{taskId}/reimbursements</c> (MO nhập hộ); bỏ trống thì hoàn cho trưởng nhóm của việc.
+    /// </summary>
+    public Guid? PayeeUserId { get; init; }
 }
 
 /// <summary>

@@ -194,4 +194,31 @@ public sealed class SelfPurchaseTests
         (await Fails(() => Handler(_volunteer).HandleTaskLeaderReimbursementAsync(Bought()))).Code
             .Should().Be("TASK_REIMBURSEMENT_MO_REQUIRED");
     }
+
+    [Fact]
+    public async Task Material_officer_can_reimburse_the_volunteer_who_paid_for_the_task()
+    {
+        // 08/12/2026: người bỏ tiền có thể là TNV được phân công, không chỉ trưởng nhóm; MO chọn đúng người nhận.
+        var materialOfficer = new FakeCurrentUser(_officer, GrottoWorksRoles.MaterialOfficer, Parish);
+        var handler = new RecordEmergencyPurchaseCommandHandler(
+            new WorkAreaAccess(_scopes, materialOfficer), _tasks, _catalog, _receipts, _files, materialOfficer, _unitOfWork);
+
+        var dto = await handler.HandleTaskLeaderReimbursementAsync(Bought() with
+        {
+            TaskId = _task.TaskId,
+            BuyerName = "TNV mua hộ",
+            PayeeUserId = _volunteer
+        });
+
+        dto.PayeeUserId.Should().Be(_volunteer);
+        dto.RecordedBy.Should().Be(_officer);
+        dto.Status.Should().Be(SelfPurchaseStatus.PendingApproval);
+
+        var stranger = Guid.NewGuid();
+        (await Fails(() => handler.HandleTaskLeaderReimbursementAsync(Bought() with
+        {
+            TaskId = _task.TaskId,
+            PayeeUserId = stranger
+        }))).Code.Should().Be("TASK_REIMBURSEMENT_PAYEE_INVALID");
+    }
 }

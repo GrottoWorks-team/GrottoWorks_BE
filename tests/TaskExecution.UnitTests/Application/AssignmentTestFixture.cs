@@ -54,6 +54,14 @@ internal sealed class AssignmentTestFixture
         new(store,Store,new TestTasks(Task),new TaskScopeAccess(new TestScopes(Season,Area),User),
             new ActiveUserAccess(Identity,User),User,new TaskEventRecorder(Events,User,new TestCorrelation()));
 
+    /// <summary>08/12/2026: the same person acts as the area's material officer (read-only assignment list).</summary>
+    public void ServeAsMaterialOfficer()
+    {
+        Area.Apply(Area.SeasonId, Area.ParishId, Area.Name, Area.CommunityId, Area.LeaderUserId, User.UserId,
+            Area.StartDate, Area.Deadline, Area.Status, Area.SourceVersion + 1, DateTimeOffset.UtcNow);
+        User.Role = "MO";
+    }
+
     public TaskExecution.Application.Attendance.AttendanceAlertProcessor Alerts(TaskExecution.Application.Attendance.ILongOpenAttendanceStore alerts,
         TaskExecution.Application.Attendance.IAttendanceStore store) => new(alerts,store,Store,new TestTasks(Task),new TestScopes(Season,Area),
             new TaskEventRecorder(Events,User,new TestCorrelation()),new());

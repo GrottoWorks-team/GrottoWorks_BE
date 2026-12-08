@@ -1,5 +1,51 @@
 # BE Changelog
 
+## 2026-12-08 (rev 72) — Trần báo cáo vật tư theo phần còn tại hiện trường (thu dọn không trả hai lần)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource (kèm FE web)
+- Files:
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`
+  - `Resource.Infrastructure/Inventory/TaskMaterialReportStore.cs`
+  - `Resource.Domain/Inventory/TaskMaterialReport.cs` (thông điệp validate)
+  - `tests/Resource.UnitTests/Fakes.cs`, `Inventory/MaterialReportTests.cs`
+
+### 1. Fix — vật tư thu hồi ở báo cáo thu dọn vẫn không vào kho khu
+
+- **Nguyên nhân**: nghiệm thu báo cáo thu dọn bỏ qua **cả dòng** khi dòng cấp phát đó đã được **báo cáo khác nghiệm thu**
+  (`ListVerifiedAllocationItemIdsAsync`). Thực tế nhiệm vụ xây dựng thường được nghiệm thu trước (trả phần dư), nên mọi
+  dòng của báo cáo thu dọn đều bị bỏ qua → không sinh `TASK_RETURN` → kho khu không tăng.
+- **Fix**: thay danh sách "dòng đã nghiệm thu" bằng **tổng số đã tiêu thụ** (`SumVerifiedConsumedAllocationItemsAsync`
+  / `SumVerifiedConsumedSelfPurchaseItemsAsync` = Σ còn dư + hỏng + mất của các báo cáo khác đã nghiệm thu). Nghiệm thu
+  luôn cộng `TASK_RETURN` cho phần dư của chính báo cáo đang xét; chống cộng trùng bằng **trần báo cáo** thay vì bỏ dòng.
+
+### 2. Fix — không dùng "số đã cấp" làm trần cho việc thu dọn
+
+- `TaskReportSourceLine` có thêm `Reportable` = số đã cấp/mua **trừ** phần báo cáo khác đã nghiệm thu, tức **phần còn
+  thực sự ở hiện trường**. Việc xây dựng trả dư trước rồi mới tháo dỡ là luồng bình thường, nên trần của việc thu dọn
+  phải là phần **đã dùng thật**, không phải số đã cấp.
+- Áp dụng cho: form báo cáo (`listTaskAllocationLines` → `reportableQuantity`), validate khi nộp, validate khi nghiệm
+  thu, và `taskMaterialReportItemDto.reportableQuantity` (dòng nào hết vật tư trên công trình thì không còn trong form).
+- `usedQuantity` của báo cáo nghiệm thu tính trên `reportableQuantity`, nên báo cáo thu dọn không còn "đã dùng" âm.
+
+### 3. Fix — thiếu validate dư + hỏng + mất
+
+- Trước đây form của trưởng nhóm chỉ kiểm tra `remaining ≥ 0`; BE chặn theo **số đã cấp** nên dư + hỏng + mất vượt phần
+  còn tại hiện trường vẫn nộp được và MO vẫn nghiệm thu được → kho khu bị cộng vượt.
+- Nay cả hai phía chặn theo `reportableQuantity`: FE báo lỗi ngay trên dòng và tắt nút gửi/nghiệm thu; BE trả
+  `MATERIAL_REPORT_QUANTITY_INVALID` / `MATERIAL_REPORT_VERIFIED_QUANTITY_INVALID` với thông điệp "at most the {n} still
+  on site for this task".
+- Nghiệm thu báo cáo đến sau (ví dụ báo cáo xây dựng nghiệm thu sau khi báo cáo thu dọn đã trả hết) cũng bị chặn thay
+  vì bỏ qua im lặng — MO buộc đối chiếu lại số liệu.
+
+### 4. Test
+
+- `Dismantle_report_reconciles_only_what_the_construction_task_left_on_site` — form chỉ còn 20 m dây / 9 bóng (đã trừ
+  phần dư xây dựng trả), dòng mua đã dùng hết bị loại; nghiệm thu cộng **+2** bút toán `TASK_RETURN`.
+- `Dismantle_report_cannot_exceed_the_material_left_on_site` — báo 30 m khi chỉ còn 20 m → `MATERIAL_REPORT_QUANTITY_INVALID`.
+- `Verified_values_of_a_later_report_cannot_return_more_than_is_left_on_site` — nghiệm thu đến sau bị chặn
+  (`MATERIAL_REPORT_VERIFIED_QUANTITY_INVALID`).
+- Bỏ `Verifying_a_dismantle_report_never_returns_the_same_material_twice` (luật cũ "bỏ dòng" không còn).
 ## 2026-12-08 (rev 71) — Thu hồi vật tư sau thu dọn vào kho, tách nhu cầu thực khỏi ước lượng, chi hoàn cho TNV
 
 - Branch: `feat/backend-workflow-improvements`

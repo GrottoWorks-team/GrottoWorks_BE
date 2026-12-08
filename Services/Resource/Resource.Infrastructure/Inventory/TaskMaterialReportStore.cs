@@ -57,47 +57,57 @@ public sealed class TaskMaterialReportStore(ResourceDbContext dbContext) : ITask
     }
 
     /// <summary>
-    /// 08/12/2026: chỉ những dòng đã được báo cáo khác NGHIỆM THU (số phận vật tư đã chốt). Báo cáo còn
-    /// SUBMITTED/REVISION_REQUIRED không chặn việc thu hồi ở báo cáo thu dọn.
+    /// 09/12/2026: tổng (còn dư + hỏng + mất) mà báo cáo khác đã NGHIỆM THU cho từng dòng — phần vật tư đã rời hiện
+    /// trường. Báo cáo còn SUBMITTED/REVISION_REQUIRED không tính (chưa chốt số phận vật tư).
     /// </summary>
-    public async Task<IReadOnlyCollection<Guid>> ListVerifiedAllocationItemIdsAsync(
+    public async Task<IReadOnlyDictionary<Guid, decimal>> SumVerifiedConsumedAllocationItemsAsync(
         IReadOnlyCollection<Guid> allocationItemIds,
         Guid? excludeReportId,
         CancellationToken cancellationToken = default)
     {
         if (allocationItemIds.Count == 0)
         {
-            return [];
+            return new Dictionary<Guid, decimal>();
         }
 
-        return await dbContext.TaskMaterialReports.AsNoTracking()
+        var rows = await dbContext.TaskMaterialReports.AsNoTracking()
             .Where(report => (excludeReportId == null || report.TaskMaterialReportId != excludeReportId) &&
                              report.Status == MaterialReportStatus.Verified)
             .SelectMany(report => report.Items)
             .Where(item => item.MaterialAllocationItemId != null && allocationItemIds.Contains(item.MaterialAllocationItemId.Value))
-            .Select(item => item.MaterialAllocationItemId!.Value)
-            .Distinct()
+            .GroupBy(item => item.MaterialAllocationItemId!.Value)
+            .Select(group => new
+            {
+                ItemId = group.Key,
+                Consumed = group.Sum(item => item.VerifiedRemaining!.Value + item.VerifiedDamaged!.Value + item.VerifiedLost!.Value)
+            })
             .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.ItemId, row => row.Consumed);
     }
 
-    public async Task<IReadOnlyCollection<Guid>> ListVerifiedSelfPurchaseItemIdsAsync(
+    public async Task<IReadOnlyDictionary<Guid, decimal>> SumVerifiedConsumedSelfPurchaseItemsAsync(
         IReadOnlyCollection<Guid> itemIds,
         Guid? excludeReportId,
         CancellationToken cancellationToken = default)
     {
         if (itemIds.Count == 0)
         {
-            return [];
+            return new Dictionary<Guid, decimal>();
         }
 
-        return await dbContext.TaskMaterialReports.AsNoTracking()
+        var rows = await dbContext.TaskMaterialReports.AsNoTracking()
             .Where(report => (excludeReportId == null || report.TaskMaterialReportId != excludeReportId) &&
                              report.Status == MaterialReportStatus.Verified)
             .SelectMany(report => report.Items)
             .Where(item => item.SelfPurchaseItemId != null && itemIds.Contains(item.SelfPurchaseItemId.Value))
-            .Select(item => item.SelfPurchaseItemId!.Value)
-            .Distinct()
+            .GroupBy(item => item.SelfPurchaseItemId!.Value)
+            .Select(group => new
+            {
+                ItemId = group.Key,
+                Consumed = group.Sum(item => item.VerifiedRemaining!.Value + item.VerifiedDamaged!.Value + item.VerifiedLost!.Value)
+            })
             .ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.ItemId, row => row.Consumed);
     }
 
     public void Add(TaskMaterialReport report) => dbContext.TaskMaterialReports.Add(report);

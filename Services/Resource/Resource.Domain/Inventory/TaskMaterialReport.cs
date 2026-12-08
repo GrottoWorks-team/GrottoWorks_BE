@@ -273,13 +273,17 @@ public sealed class TaskMaterialReportItem
         VerifiedLost = lost;
     }
 
-    /// <summary>Remaining + damaged + lost never exceed what was allocated; each 0 or more with 2 decimals.</summary>
-    private static void Check(decimal remaining, decimal damaged, decimal lost, decimal allocated, string code)
+    /// <summary>
+    /// Remaining + damaged + lost never exceed what is still on site for the task; each 0 or more with 2 decimals.
+    /// 09/12/2026: "available" không chỉ là số đã cấp — với việc thu dọn nó đã trừ phần dư mà nhiệm vụ xây dựng trả về.
+    /// </summary>
+    private static void Check(decimal remaining, decimal damaged, decimal lost, decimal available, string code)
     {
         if (new[] { remaining, damaged, lost }.Any(value => value < 0 || decimal.Round(value, 2) != value) ||
-            remaining + damaged + lost > allocated)
+            remaining + damaged + lost > available)
         {
-            throw DomainRuleException.Validation(code, $"Remaining, damaged and lost must be 0 or more and together at most the {allocated} allocated.");
+            throw DomainRuleException.Validation(code,
+                $"Remaining, damaged and lost must be 0 or more and together at most the {available} still on site for this task.");
         }
     }
 }

@@ -667,32 +667,32 @@ public sealed class FakeTaskMaterialReportStore : Resource.Application.Inventory
             .Distinct()
             .ToList());
 
-    /// <summary>08/12/2026: báo cáo khác đã NGHIỆM THU dòng này — không cộng tồn lần nữa.</summary>
-    public Task<IReadOnlyCollection<Guid>> ListVerifiedAllocationItemIdsAsync(
+    /// <summary>
+    /// 09/12/2026: tổng (còn dư + hỏng + mất) của báo cáo khác đã NGHIỆM THU cho mỗi dòng — phần đã rời hiện trường.
+    /// </summary>
+    public Task<IReadOnlyDictionary<Guid, decimal>> SumVerifiedConsumedAllocationItemsAsync(
         IReadOnlyCollection<Guid> allocationItemIds,
         Guid? excludeReportId,
         CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyCollection<Guid>>(Reports
+        Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(Reports
             .Where(r => (excludeReportId is null || r.TaskMaterialReportId != excludeReportId) &&
                         r.Status == Resource.Domain.Inventory.MaterialReportStatus.Verified)
             .SelectMany(r => r.Items)
             .Where(i => i.MaterialAllocationItemId is { } itemId && allocationItemIds.Contains(itemId))
-            .Select(i => i.MaterialAllocationItemId!.Value)
-            .Distinct()
-            .ToList());
+            .GroupBy(i => i.MaterialAllocationItemId!.Value)
+            .ToDictionary(g => g.Key, g => g.Sum(i => i.VerifiedRemaining!.Value + i.VerifiedDamaged!.Value + i.VerifiedLost!.Value)));
 
-    public Task<IReadOnlyCollection<Guid>> ListVerifiedSelfPurchaseItemIdsAsync(
+    public Task<IReadOnlyDictionary<Guid, decimal>> SumVerifiedConsumedSelfPurchaseItemsAsync(
         IReadOnlyCollection<Guid> itemIds,
         Guid? excludeReportId,
         CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyCollection<Guid>>(Reports
+        Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(Reports
             .Where(r => (excludeReportId is null || r.TaskMaterialReportId != excludeReportId) &&
                         r.Status == Resource.Domain.Inventory.MaterialReportStatus.Verified)
             .SelectMany(r => r.Items)
             .Where(i => i.SelfPurchaseItemId is { } itemId && itemIds.Contains(itemId))
-            .Select(i => i.SelfPurchaseItemId!.Value)
-            .Distinct()
-            .ToList());
+            .GroupBy(i => i.SelfPurchaseItemId!.Value)
+            .ToDictionary(g => g.Key, g => g.Sum(i => i.VerifiedRemaining!.Value + i.VerifiedDamaged!.Value + i.VerifiedLost!.Value)));
 
     public void Add(Resource.Domain.Inventory.TaskMaterialReport report) => Reports.Add(report);
 

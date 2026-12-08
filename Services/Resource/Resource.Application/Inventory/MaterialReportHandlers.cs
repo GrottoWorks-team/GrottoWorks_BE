@@ -19,6 +19,9 @@ public sealed record TaskMaterialReportItemDto(
     string MaterialName,
     string Unit,
     decimal AllocatedQuantity,
+    // 09/12/2026: số vật tư thực sự còn ở hiện trường để đối chiếu — trần của remaining + damaged + lost. Việc thường
+    // bằng AllocatedQuantity; việc THU DỌN nhỏ hơn vì đã trừ phần báo cáo khác nghiệm thu (đã trả về kho trước đó).
+    decimal ReportableQuantity,
     decimal ReportedRemainingQuantity,
     decimal ReportedDamagedQuantity,
     decimal ReportedLostQuantity,
@@ -53,12 +56,18 @@ public sealed record TaskAllocationLineDto(
     string MaterialCode,
     string MaterialName,
     string Unit,
-    decimal AllocatedQuantity);
+    decimal AllocatedQuantity,
+    // 09/12/2026: số còn ở hiện trường (trần báo cáo). Việc thu dọn nhỏ hơn AllocatedQuantity vì phần dư đã được
+    // nhiệm vụ xây dựng trả về kho ở lần nghiệm thu trước.
+    decimal ReportableQuantity);
 
 public sealed record TaskReportSourceLine(
     MaterialReportSourceId SourceId,
     Guid MaterialId,
-    decimal Quantity);
+    // Đã cấp (allocation item) hoặc đã mua trực tiếp cho nhiệm vụ.
+    decimal Quantity,
+    // 09/12/2026: còn thực sự ở hiện trường = Quantity trừ phần báo cáo khác đã nghiệm thu.
+    decimal Reportable);
 
 public sealed record SubmitMaterialReportCommand(Guid TaskId, IReadOnlyList<ReportedLineInput> Items, string? Note);
 
@@ -86,15 +95,15 @@ public interface ITaskMaterialReportStore
         Guid? excludeReportId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 08/12/2026: dòng đã được <b>báo cáo khác nghiệm thu</b> (report VERIFIED) — số phận vật tư đã chốt nên nghiệm thu
-    /// báo cáo thu dọn không cộng tồn lần nữa. Khác <see cref="ListReportedAllocationItemIdsAsync"/> (chỉ cần xuất hiện
-    /// trong báo cáo khác, kể cả báo cáo còn SUBMITTED/REVISION_REQUIRED — những dòng đó vẫn phải được thu hồi).
+    /// 09/12/2026: tổng (còn dư + hỏng + mất) mà <b>báo cáo khác đã nghiệm thu</b> cho từng dòng cấp phát. Phần đó đã
+    /// rời hiện trường (dư thì về kho, hỏng/mất thì bỏ) nên phải trừ khỏi trần báo cáo — nếu không, nhiệm vụ thu dọn
+    /// báo cáo lại đủ số đã cấp và kho khu bị cộng hai lần.
     /// </summary>
-    Task<IReadOnlyCollection<Guid>> ListVerifiedAllocationItemIdsAsync(IReadOnlyCollection<Guid> allocationItemIds,
-        Guid? excludeReportId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyDictionary<Guid, decimal>> SumVerifiedConsumedAllocationItemsAsync(
+        IReadOnlyCollection<Guid> allocationItemIds, Guid? excludeReportId, CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyCollection<Guid>> ListVerifiedSelfPurchaseItemIdsAsync(IReadOnlyCollection<Guid> itemIds,
-        Guid? excludeReportId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyDictionary<Guid, decimal>> SumVerifiedConsumedSelfPurchaseItemsAsync(
+        IReadOnlyCollection<Guid> itemIds, Guid? excludeReportId, CancellationToken cancellationToken = default);
 
     void Add(TaskMaterialReport report);
 
@@ -129,10 +138,9 @@ public sealed class MaterialReportContext(
     /// Scope of materials that <paramref name="task"/> must reconcile.
     /// - Regular task: its allocated and task-purchased lines, excluding lines already reported elsewhere.
     /// - Việc <b>thu dọn cuối mùa</b> (DISMANTLE) do trưởng nhóm nhiệm vụ báo cáo: <b>đủ mọi</b> dòng MO đã cấp cho
-    ///   các <b>nhiệm vụ</b> của công trình đó (kể cả dòng đã báo cáo ở nhiệm vụ khác — khi tháo dỡ phải đối chiếu đủ).
+    ///   các <b>nhiệm vụ</b> của công trình đó, nhưng chỉ tính <b>phần còn thực sự ở hiện trường</b> — xem
+    ///   <see cref="ReportableCapsAsync"/>: việc xây dựng đã trả dư về kho thì phần đó không còn để tháo dỡ.
     ///   Phiếu cấp cho khu (không gắn nhiệm vụ) KHÔNG thuộc báo cáo — phần đó MO lập phiếu trả kho tổng.
-    ///   Chống nhập kho hai lần được xử lý ở bước <b>nghiệm thu</b> (<see cref="VerifyMaterialReportCommandHandler"/>):
-    ///   dòng đã được báo cáo khác <b>nghiệm thu</b> thì không cộng tồn kho nữa; báo cáo còn SUBMITTED vẫn được thu hồi.
     /// </summary>
     public async Task<(IReadOnlyDictionary<MaterialReportSourceId, TaskReportSourceLine> Reportable, int AlreadyReported)> ReportScopeAsync(
         TaskProjection task, Guid? excludeReportId, CancellationToken cancellationToken)
@@ -145,15 +153,16 @@ public sealed class MaterialReportContext(
             task.WorkAreaId, dismantle ? null : task.TaskId, cancellationToken);
         var candidates = allocationItems
             .Select(item => new TaskReportSourceLine(
-                new MaterialReportSourceId(item.MaterialAllocationItemId, null), item.MaterialId, item.AllocatedQuantity))
+                new MaterialReportSourceId(item.MaterialAllocationItemId, null), item.MaterialId, item.AllocatedQuantity, item.AllocatedQuantity))
             .Concat(receipts.SelectMany(receipt => receipt.Items.Select(item => new TaskReportSourceLine(
-                new MaterialReportSourceId(null, item.SelfPurchaseItemId), item.MaterialId, item.Quantity))))
+                new MaterialReportSourceId(null, item.SelfPurchaseItemId), item.MaterialId, item.Quantity, item.Quantity))))
             .ToList();
+        candidates = (await WithReportableCapsAsync(candidates, excludeReportId, cancellationToken)).ToList();
 
-        // Việc thu dọn: giữ đủ danh sách cho trưởng nhóm đối chiếu; chỉ việc thường mới loại dòng đã báo cáo.
+        // Việc thu dọn: giữ đủ danh sách cho trưởng nhóm đối chiếu, bỏ dòng đã hết vật tư trên công trình.
         if (dismantle)
         {
-            return (candidates.ToDictionary(item => item.SourceId), 0);
+            return (candidates.Where(item => item.Reportable > 0).ToDictionary(item => item.SourceId), 0);
         }
 
         var reportedAllocations = await reports.ListReportedAllocationItemIdsAsync(
@@ -169,8 +178,36 @@ public sealed class MaterialReportContext(
             .ToDictionary(item => item.SourceId), allocationSet.Count + purchaseSet.Count);
     }
 
+    /// <summary>
+    /// 09/12/2026: trần báo cáo của mỗi dòng = lượng vật tư <b>thực sự còn ở hiện trường</b> = số đã cấp/mua trừ tổng
+    /// (còn dư + hỏng + mất) mà <b>báo cáo khác đã nghiệm thu</b>. Nhờ vậy báo cáo thu dọn chỉ đối chiếu phần đã dùng
+    /// thật, và tổng các lần trả về kho của một dòng không bao giờ vượt số đã cấp.
+    /// </summary>
+    public async Task<IReadOnlyList<TaskReportSourceLine>> WithReportableCapsAsync(
+        IReadOnlyCollection<TaskReportSourceLine> lines, Guid? excludeReportId, CancellationToken cancellationToken)
+    {
+        var allocationIds = lines.Where(line => line.SourceId.MaterialAllocationItemId.HasValue)
+            .Select(line => line.SourceId.MaterialAllocationItemId!.Value).Distinct().ToList();
+        var purchaseIds = lines.Where(line => line.SourceId.SelfPurchaseItemId.HasValue)
+            .Select(line => line.SourceId.SelfPurchaseItemId!.Value).Distinct().ToList();
+        var consumedAllocations = await reports.SumVerifiedConsumedAllocationItemsAsync(allocationIds, excludeReportId, cancellationToken);
+        var consumedPurchases = await reports.SumVerifiedConsumedSelfPurchaseItemsAsync(purchaseIds, excludeReportId, cancellationToken);
+        return lines
+            .Select(line =>
+            {
+                var consumed = line.SourceId.MaterialAllocationItemId is { } allocationId
+                    ? consumedAllocations.GetValueOrDefault(allocationId)
+                    : line.SourceId.SelfPurchaseItemId is { } purchaseId
+                        ? consumedPurchases.GetValueOrDefault(purchaseId)
+                        : 0m;
+                return line with { Reportable = Math.Max(0, line.Quantity - consumed) };
+            })
+            .ToList();
+    }
+
     public async Task<IReadOnlyDictionary<MaterialReportSourceId, TaskReportSourceLine>> SourcesByIdsAsync(
         IReadOnlyCollection<TaskMaterialReportItem> reportItems,
+        Guid? excludeReportId,
         CancellationToken cancellationToken)
     {
         var allocationIds = reportItems.Where(item => item.MaterialAllocationItemId.HasValue)
@@ -179,12 +216,13 @@ public sealed class MaterialReportContext(
             .Select(item => item.SelfPurchaseItemId!.Value).Distinct().ToList();
         var sources = (await allocations.ListItemsByIdsAsync(allocationIds, cancellationToken))
             .Select(item => new TaskReportSourceLine(
-                new MaterialReportSourceId(item.MaterialAllocationItemId, null), item.MaterialId, item.AllocatedQuantity))
+                new MaterialReportSourceId(item.MaterialAllocationItemId, null), item.MaterialId, item.AllocatedQuantity, item.AllocatedQuantity))
             .Concat((await selfPurchases.ListItemsByIdsAsync(purchaseIds, cancellationToken))
                 .Select(item => new TaskReportSourceLine(
-                    new MaterialReportSourceId(null, item.SelfPurchaseItemId), item.MaterialId, item.Quantity)))
+                    new MaterialReportSourceId(null, item.SelfPurchaseItemId), item.MaterialId, item.Quantity, item.Quantity)))
+            .ToList();
+        return (await WithReportableCapsAsync(sources, excludeReportId, cancellationToken))
             .ToDictionary(item => item.SourceId);
-        return sources;
     }
 
     /// <summary>
@@ -209,7 +247,7 @@ public sealed class MaterialReportContext(
             {
                 var material = materials[item.MaterialId];
                 return new TaskAllocationLineDto(item.SourceId.MaterialAllocationItemId, item.SourceId.SelfPurchaseItemId,
-                    item.MaterialId, material.Code, material.Name, material.Unit, item.Quantity);
+                    item.MaterialId, material.Code, material.Name, material.Unit, item.Quantity, item.Reportable);
             })
             .OrderBy(line => line.MaterialName, StringComparer.CurrentCulture)
             .ToList();
@@ -231,11 +269,13 @@ public sealed class MaterialReportContext(
                 {
                     var source = sources[item.SourceId];
                     var material = materials[source.MaterialId];
+                    // 09/12/2026: "đã dùng" tính trên phần còn ở hiện trường (việc thu dọn không tính phần dư mà nhiệm
+                    // vụ xây dựng đã trả về kho trước đó).
                     decimal? used = item.VerifiedRemaining is { } remaining
-                        ? source.Quantity - remaining - item.VerifiedDamaged!.Value - item.VerifiedLost!.Value
+                        ? source.Reportable - remaining - item.VerifiedDamaged!.Value - item.VerifiedLost!.Value
                         : null;
                     return new TaskMaterialReportItemDto(item.TaskMaterialReportItemId, item.MaterialAllocationItemId, item.SelfPurchaseItemId,
-                        source.MaterialId, material.Code, material.Name, material.Unit, source.Quantity, item.ReportedRemaining,
+                        source.MaterialId, material.Code, material.Name, material.Unit, source.Quantity, source.Reportable, item.ReportedRemaining,
                         item.ReportedDamaged, item.ReportedLost, item.VerifiedRemaining, item.VerifiedDamaged, item.VerifiedLost, used, item.Note);
                 })
                 .OrderBy(item => item.MaterialName, StringComparer.CurrentCulture)
@@ -309,7 +349,8 @@ public sealed class SubmitMaterialReportCommandHandler(
         // trừ dòng đã có trong báo cáo khác — nếu không sẽ nhập kho hai lần.
         var scopeItems = await context.ReportScopeAsync(task, report?.TaskMaterialReportId, cancellationToken);
         var reportableSources = scopeItems.Reportable;
-        var allocated = reportableSources.ToDictionary(pair => pair.Key, pair => pair.Value.Quantity);
+        // 09/12/2026: validate theo số còn thực sự ở hiện trường (việc thu dọn đã trừ phần nhiệm vụ xây dựng trả dư).
+        var allocated = reportableSources.ToDictionary(pair => pair.Key, pair => pair.Value.Reportable);
         if (report is null && task.Type != ProjectedTaskType.Dismantle && scopeItems.AlreadyReported > 0)
         {
             throw new DomainRuleException("MATERIAL_REPORT_ALREADY_REPORTED",
@@ -358,7 +399,7 @@ public sealed class ListTaskMaterialReportsQueryHandler(MaterialReportContext co
             return [];
         }
 
-        return [await context.ToDtoAsync(report, task, await context.SourcesByIdsAsync(report.Items, cancellationToken), cancellationToken)];
+        return [await context.ToDtoAsync(report, task, await context.SourcesByIdsAsync(report.Items, report.TaskMaterialReportId, cancellationToken), cancellationToken)];
     }
 }
 
@@ -412,35 +453,20 @@ public sealed class VerifyMaterialReportCommandHandler(
         report.EnsureVersion(command.Version);
 
         // 06/12/2026: báo cáo việc THU DỌN chứa dòng cấp phát của các nhiệm vụ khác trong công trình → tra theo id.
-        var sources = await context.SourcesByIdsAsync(report.Items, cancellationToken);
+        // 09/12/2026: trần của mỗi dòng là phần còn thực sự ở hiện trường (đã trừ phần báo cáo khác nghiệm thu), nên
+        // nghiệm thu chỉ cần cộng tồn cho phần dư mà việc này trả về — không bỏ qua cả dòng như trước (bỏ qua khiến
+        // vật tư thu hồi cuối mùa không bao giờ vào kho khu).
+        var sources = await context.SourcesByIdsAsync(report.Items, report.TaskMaterialReportId, cancellationToken);
         foreach (var item in report.Items)
         {
-            item.AttachAllocated(sources[item.SourceId].Quantity);
+            item.AttachAllocated(sources[item.SourceId].Reportable);
         }
 
         var now = DateTimeOffset.UtcNow;
         report.Verify(currentUser.UserId, command.Items, now);
 
-        // 06/12/2026: báo cáo THU DỌN liệt kê đủ mọi vật tư đã cấp cho các nhiệm vụ của công trình — kể cả dòng đã
-        // được trả về kho qua báo cáo khác. 08/12/2026: chỉ bỏ qua dòng mà báo cáo khác đã NGHIỆM THU (số phận vật tư
-        // đã chốt); dòng nằm trong báo cáo còn SUBMITTED/REVISION_REQUIRED vẫn phải cộng tồn, nếu không vật tư thu hồi
-        // cuối mùa sẽ không vào kho.
-        var alreadyVerifiedAllocationIds = await store.ListVerifiedAllocationItemIdsAsync(
-            report.Items.Where(item => item.MaterialAllocationItemId.HasValue)
-                .Select(item => item.MaterialAllocationItemId!.Value).Distinct().ToList(),
-            report.TaskMaterialReportId, cancellationToken);
-        var alreadyVerifiedPurchaseIds = await store.ListVerifiedSelfPurchaseItemIdsAsync(
-            report.Items.Where(item => item.SelfPurchaseItemId.HasValue)
-                .Select(item => item.SelfPurchaseItemId!.Value).Distinct().ToList(),
-            report.TaskMaterialReportId, cancellationToken);
-        var alreadyReportedAllocations = alreadyVerifiedAllocationIds.ToHashSet();
-        var alreadyReportedPurchases = alreadyVerifiedPurchaseIds.ToHashSet();
-
         var before = new List<ShortageTracker.Snapshot>();
-        foreach (var item in report.Items.Where(item =>
-                     item.VerifiedRemaining > 0 &&
-                     !(item.MaterialAllocationItemId is { } allocationId && alreadyReportedAllocations.Contains(allocationId)) &&
-                     !(item.SelfPurchaseItemId is { } purchaseId && alreadyReportedPurchases.Contains(purchaseId))))
+        foreach (var item in report.Items.Where(item => item.VerifiedRemaining > 0))
         {
             var materialId = sources[item.SourceId].MaterialId;
             before.Add(await shortages.CaptureAsync(scope, materialId, cancellationToken));
@@ -499,6 +525,6 @@ public sealed class RequestReportRevisionCommandHandler(
             "task_material_report",
             report.TaskMaterialReportId,
             cancellationToken);
-        return await context.ToDtoAsync(report, task, await context.SourcesByIdsAsync(report.Items, cancellationToken), cancellationToken);
+        return await context.ToDtoAsync(report, task, await context.SourcesByIdsAsync(report.Items, report.TaskMaterialReportId, cancellationToken), cancellationToken);
     }
 }

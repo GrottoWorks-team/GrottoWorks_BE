@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Resource.Domain.Inventory;
+using Resource.Domain.Purchases;
 
 namespace Resource.Infrastructure.Data.Configurations;
 
@@ -39,6 +40,10 @@ public sealed class TaskMaterialReportItemConfiguration : IEntityTypeConfigurati
         builder.ToTable("task_material_report_item", table =>
         {
             table.HasCheckConstraint(
+                "task_material_report_item_one_source",
+                "(\"material_allocation_item_id\" IS NOT NULL AND \"self_purchase_item_id\" IS NULL) OR " +
+                "(\"material_allocation_item_id\" IS NULL AND \"self_purchase_item_id\" IS NOT NULL)");
+            table.HasCheckConstraint(
                 "task_material_report_item_reported_non_negative",
                 "\"reported_remaining_quantity\" >= 0 AND \"reported_damaged_quantity\" >= 0 AND \"reported_lost_quantity\" >= 0");
             table.HasCheckConstraint(
@@ -50,7 +55,8 @@ public sealed class TaskMaterialReportItemConfiguration : IEntityTypeConfigurati
         builder.HasKey(item => item.TaskMaterialReportItemId);
         builder.Property(item => item.TaskMaterialReportItemId).HasColumnName("task_material_report_item_id").ValueGeneratedNever();
         builder.Property(item => item.TaskMaterialReportId).HasColumnName("task_material_report_id").IsRequired();
-        builder.Property(item => item.MaterialAllocationItemId).HasColumnName("material_allocation_item_id").IsRequired();
+        builder.Property(item => item.MaterialAllocationItemId).HasColumnName("material_allocation_item_id");
+        builder.Property(item => item.SelfPurchaseItemId).HasColumnName("self_purchase_item_id");
         builder.Property(item => item.ReportedRemaining).HasColumnName("reported_remaining_quantity").HasPrecision(12, 2).HasDefaultValue(0m).IsRequired();
         builder.Property(item => item.ReportedDamaged).HasColumnName("reported_damaged_quantity").HasPrecision(12, 2).HasDefaultValue(0m).IsRequired();
         builder.Property(item => item.ReportedLost).HasColumnName("reported_lost_quantity").HasPrecision(12, 2).HasDefaultValue(0m).IsRequired();
@@ -63,5 +69,8 @@ public sealed class TaskMaterialReportItemConfiguration : IEntityTypeConfigurati
         builder.HasIndex(item => new { item.TaskMaterialReportId, item.MaterialAllocationItemId }).IsUnique()
             .HasDatabaseName("ux_task_material_report_item_report_allocation_item");
         builder.HasOne<MaterialAllocationItem>().WithMany().HasForeignKey(item => item.MaterialAllocationItemId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(item => new { item.TaskMaterialReportId, item.SelfPurchaseItemId }).IsUnique()
+            .HasDatabaseName("ux_task_material_report_item_report_self_purchase_item");
+        builder.HasOne<SelfPurchaseItem>().WithMany().HasForeignKey(item => item.SelfPurchaseItemId).OnDelete(DeleteBehavior.Restrict);
     }
 }

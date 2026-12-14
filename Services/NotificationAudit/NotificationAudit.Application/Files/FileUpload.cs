@@ -80,6 +80,14 @@ internal static class FileReadAccess
 public sealed class FileStorageUnavailableException(string message, Exception? innerException = null)
     : Exception(message, innerException);
 
+/// <summary>
+/// 07/12/2026: `file_object` có row nhưng object key không còn trong bucket (bị dời/xoá bucket, seed giữ metadata
+/// nhưng mất object). Phân biệt với <see cref="FileStorageUnavailableException"/> để API trả 404 thay vì 503 —
+/// lỗi dữ liệu, không phải storage sập.
+/// </summary>
+public sealed class FileObjectMissingException(string message, Exception? innerException = null)
+    : Exception(message, innerException);
+
 public sealed class UploadedObjectTooLargeException() : Exception("The uploaded object exceeds the inspection limit.");
 
 public sealed class FileUploadOptions
@@ -336,6 +344,11 @@ public sealed class CompleteUploadHandler(
         catch (UploadedObjectTooLargeException)
         {
             throw new DomainException("FILE_SIZE_MISMATCH", "Uploaded file exceeds the permitted size.", 422);
+        }
+        catch (FileObjectMissingException)
+        {
+            // 07/12/2026: object tạm (pending) đã biến mất (presigned URL hết hạn hoặc bucket bị dời) → 404.
+            throw new DomainException("FILE_NOT_FOUND", "The uploaded file no longer exists in storage.", 404);
         }
         catch (FileStorageUnavailableException)
         {

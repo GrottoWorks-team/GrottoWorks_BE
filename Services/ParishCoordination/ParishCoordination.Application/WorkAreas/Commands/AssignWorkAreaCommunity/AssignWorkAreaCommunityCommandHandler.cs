@@ -38,7 +38,10 @@ public sealed class AssignWorkAreaCommunityCommandHandler(
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
         EnsureCanAssignCommunity();
 
-        if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
+        // 08/12/2026: chỉ đổi cộng đoàn phụ trách khi mùa CHƯA KÍCH HOẠT (PLANNING). Sau khi kích hoạt, phân công
+        // khu vực đã được đẩy sang Resource/Readiness/TaskExecution nên đổi cộng đoàn sẽ làm lệch dữ liệu giữa các
+        // service (và báo cáo của giáo xứ đã chốt theo cộng đoàn cũ).
+        if (season.Status != SeasonStatus.Planning)
         {
             return AssignWorkAreaCommunityResult.SeasonInvalidState();
         }

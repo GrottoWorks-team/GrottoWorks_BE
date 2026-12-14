@@ -89,6 +89,9 @@ public sealed class FakeTaskProjectionStore : ITaskProjectionStore
     public Task<TaskProjection?> GetAsync(Guid taskId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Tasks.FirstOrDefault(t => t.TaskId == taskId));
 
+    public Task<IReadOnlyList<TaskProjection>> ListByWorkAreaAsync(Guid workAreaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<TaskProjection>>(Tasks.Where(t => t.WorkAreaId == workAreaId).ToList());
+
     public void Add(TaskProjection task) => Tasks.Add(task);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

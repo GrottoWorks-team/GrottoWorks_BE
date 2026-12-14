@@ -8,6 +8,9 @@ public interface ITaskProjectionStore
     /// <summary>Tracked.</summary>
     Task<TaskProjection?> GetAsync(Guid taskId, CancellationToken cancellationToken = default);
 
+    /// <summary>BR-73: what the work area still has open decides whether readiness can be confirmed.</summary>
+    Task<IReadOnlyList<TaskProjection>> ListByWorkAreaAsync(Guid workAreaId, CancellationToken cancellationToken = default);
+
     void Add(TaskProjection task);
 
     Task SaveChangesAsync(CancellationToken cancellationToken = default);

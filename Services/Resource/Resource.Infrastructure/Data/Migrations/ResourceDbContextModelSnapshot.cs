@@ -1559,7 +1559,7 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("task_material_report_item_id");
 
-                    b.Property<Guid>("MaterialAllocationItemId")
+                    b.Property<Guid?>("MaterialAllocationItemId")
                         .HasColumnType("uuid")
                         .HasColumnName("material_allocation_item_id");
 
@@ -1588,6 +1588,10 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("reported_remaining_quantity");
 
+                    b.Property<Guid?>("SelfPurchaseItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("self_purchase_item_id");
+
                     b.Property<Guid>("TaskMaterialReportId")
                         .HasColumnType("uuid")
                         .HasColumnName("task_material_report_id");
@@ -1611,12 +1615,20 @@ namespace Resource.Infrastructure.Data.Migrations
 
                     b.HasIndex("MaterialAllocationItemId");
 
+                    b.HasIndex("SelfPurchaseItemId");
+
                     b.HasIndex("TaskMaterialReportId", "MaterialAllocationItemId")
                         .IsUnique()
                         .HasDatabaseName("ux_task_material_report_item_report_allocation_item");
 
+                    b.HasIndex("TaskMaterialReportId", "SelfPurchaseItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_task_material_report_item_report_self_purchase_item");
+
                     b.ToTable("task_material_report_item", null, t =>
                         {
+                            t.HasCheckConstraint("task_material_report_item_one_source", "(\"material_allocation_item_id\" IS NOT NULL AND \"self_purchase_item_id\" IS NULL) OR (\"material_allocation_item_id\" IS NULL AND \"self_purchase_item_id\" IS NOT NULL)");
+
                             t.HasCheckConstraint("task_material_report_item_reported_non_negative", "\"reported_remaining_quantity\" >= 0 AND \"reported_damaged_quantity\" >= 0 AND \"reported_lost_quantity\" >= 0");
 
                             t.HasCheckConstraint("task_material_report_item_verified_non_negative", "(\"verified_remaining_quantity\" IS NULL OR \"verified_remaining_quantity\" >= 0) AND (\"verified_damaged_quantity\" IS NULL OR \"verified_damaged_quantity\" >= 0) AND (\"verified_lost_quantity\" IS NULL OR \"verified_lost_quantity\" >= 0)");
@@ -2557,8 +2569,12 @@ namespace Resource.Infrastructure.Data.Migrations
                     b.HasOne("Resource.Domain.Inventory.MaterialAllocationItem", null)
                         .WithMany()
                         .HasForeignKey("MaterialAllocationItemId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Resource.Domain.Purchases.SelfPurchaseItem", null)
+                        .WithMany()
+                        .HasForeignKey("SelfPurchaseItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Resource.Domain.Inventory.TaskMaterialReport", null)
                         .WithMany("Items")

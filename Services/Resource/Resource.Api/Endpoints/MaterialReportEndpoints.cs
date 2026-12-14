@@ -77,8 +77,8 @@ public static class MaterialReportEndpoints
         var report = await handler.HandleAsync(
             new SubmitMaterialReportCommand(
                 taskId,
-                request.Items!.Select(item => new ReportedLineInput(item.MaterialAllocationItemId!.Value, item.RemainingQuantity ?? 0,
-                    item.DamagedQuantity ?? 0, item.LostQuantity ?? 0, item.Note)).ToList(),
+                request.Items!.Select(item => new ReportedLineInput(item.MaterialAllocationItemId, item.RemainingQuantity ?? 0,
+                    item.DamagedQuantity ?? 0, item.LostQuantity ?? 0, item.Note, item.SelfPurchaseItemId)).ToList(),
                 request.Note),
             cancellationToken);
         return Results.Json(ApiResults.Ok(report, httpContext), statusCode: StatusCodes.Status201Created);

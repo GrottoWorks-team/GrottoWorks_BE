@@ -4,8 +4,9 @@ namespace Resource.Api.Requests;
 
 public sealed class ReportedLineRequest
 {
-    [Required(ErrorMessage = "Allocation item is required.")]
     public Guid? MaterialAllocationItemId { get; init; }
+
+    public Guid? SelfPurchaseItemId { get; init; }
 
     public decimal? RemainingQuantity { get; init; }
 

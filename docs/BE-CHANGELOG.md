@@ -1,5 +1,479 @@
 # BE Changelog
 
+## 2026-12-08 (rev 73) — Chỉ đổi giáo khu phụ trách khi mùa chưa kích hoạt
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ParishCoordination (kèm FE web)
+- Files: `ParishCoordination.Application/WorkAreas/Commands/AssignWorkAreaCommunity/AssignWorkAreaCommunityCommandHandler.cs`,
+  `ParishCoordination.Api/Endpoints/WorkAreaEndpoints.cs`, `tests/ParishCoordination.UnitTests/AssignWorkAreaCommunityHandlerTests.cs`
+
+### Change
+
+- `PUT /api/v1/work-areas/{id}/community` trước đây chỉ chặn mùa `COMPLETED`/`ARCHIVED` nên vẫn đổi được cộng đoàn khi mùa
+  đang chạy — trong khi phân công khu vực đã được đẩy sang Resource/Readiness/TaskExecution và báo cáo của giáo xứ đã
+  chốt theo cộng đoàn cũ. Nay **chỉ mùa `PLANNING` (chưa kích hoạt)** mới đổi được; các trạng thái khác trả
+  `409 SEASON_INVALID_STATE` với thông điệp nói rõ lý do.
+- FE: sửa lỗi form khu vực không hiện ô chọn cộng đoàn khi sửa (BE không trả `level`, form suy ra từ `communityId`), cho
+  phép bỏ cộng đoàn (gửi `communityId: null`), và khoá + giải thích khi mùa đã kích hoạt.
+- Test mới: `Activated_season_is_read_only`.
+## 2026-12-08 (rev 72) — Trần báo cáo vật tư theo phần còn tại hiện trường (thu dọn không trả hai lần)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource (kèm FE web)
+- Files:
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`
+  - `Resource.Infrastructure/Inventory/TaskMaterialReportStore.cs`
+  - `Resource.Domain/Inventory/TaskMaterialReport.cs` (thông điệp validate)
+  - `tests/Resource.UnitTests/Fakes.cs`, `Inventory/MaterialReportTests.cs`
+
+### 1. Fix — vật tư thu hồi ở báo cáo thu dọn vẫn không vào kho khu
+
+- **Nguyên nhân**: nghiệm thu báo cáo thu dọn bỏ qua **cả dòng** khi dòng cấp phát đó đã được **báo cáo khác nghiệm thu**
+  (`ListVerifiedAllocationItemIdsAsync`). Thực tế nhiệm vụ xây dựng thường được nghiệm thu trước (trả phần dư), nên mọi
+  dòng của báo cáo thu dọn đều bị bỏ qua → không sinh `TASK_RETURN` → kho khu không tăng.
+- **Fix**: thay danh sách "dòng đã nghiệm thu" bằng **tổng số đã tiêu thụ** (`SumVerifiedConsumedAllocationItemsAsync`
+  / `SumVerifiedConsumedSelfPurchaseItemsAsync` = Σ còn dư + hỏng + mất của các báo cáo khác đã nghiệm thu). Nghiệm thu
+  luôn cộng `TASK_RETURN` cho phần dư của chính báo cáo đang xét; chống cộng trùng bằng **trần báo cáo** thay vì bỏ dòng.
+
+### 2. Fix — không dùng "số đã cấp" làm trần cho việc thu dọn
+
+- `TaskReportSourceLine` có thêm `Reportable` = số đã cấp/mua **trừ** phần báo cáo khác đã nghiệm thu, tức **phần còn
+  thực sự ở hiện trường**. Việc xây dựng trả dư trước rồi mới tháo dỡ là luồng bình thường, nên trần của việc thu dọn
+  phải là phần **đã dùng thật**, không phải số đã cấp.
+- Áp dụng cho: form báo cáo (`listTaskAllocationLines` → `reportableQuantity`), validate khi nộp, validate khi nghiệm
+  thu, và `taskMaterialReportItemDto.reportableQuantity` (dòng nào hết vật tư trên công trình thì không còn trong form).
+- `usedQuantity` của báo cáo nghiệm thu tính trên `reportableQuantity`, nên báo cáo thu dọn không còn "đã dùng" âm.
+
+### 3. Fix — thiếu validate dư + hỏng + mất
+
+- Trước đây form của trưởng nhóm chỉ kiểm tra `remaining ≥ 0`; BE chặn theo **số đã cấp** nên dư + hỏng + mất vượt phần
+  còn tại hiện trường vẫn nộp được và MO vẫn nghiệm thu được → kho khu bị cộng vượt.
+- Nay cả hai phía chặn theo `reportableQuantity`: FE báo lỗi ngay trên dòng và tắt nút gửi/nghiệm thu; BE trả
+  `MATERIAL_REPORT_QUANTITY_INVALID` / `MATERIAL_REPORT_VERIFIED_QUANTITY_INVALID` với thông điệp "at most the {n} still
+  on site for this task".
+- Nghiệm thu báo cáo đến sau (ví dụ báo cáo xây dựng nghiệm thu sau khi báo cáo thu dọn đã trả hết) cũng bị chặn thay
+  vì bỏ qua im lặng — MO buộc đối chiếu lại số liệu.
+
+### 4. Test
+
+- `Dismantle_report_reconciles_only_what_the_construction_task_left_on_site` — form chỉ còn 20 m dây / 9 bóng (đã trừ
+  phần dư xây dựng trả), dòng mua đã dùng hết bị loại; nghiệm thu cộng **+2** bút toán `TASK_RETURN`.
+- `Dismantle_report_cannot_exceed_the_material_left_on_site` — báo 30 m khi chỉ còn 20 m → `MATERIAL_REPORT_QUANTITY_INVALID`.
+- `Verified_values_of_a_later_report_cannot_return_more_than_is_left_on_site` — nghiệm thu đến sau bị chặn
+  (`MATERIAL_REPORT_VERIFIED_QUANTITY_INVALID`).
+- Bỏ `Verifying_a_dismantle_report_never_returns_the_same_material_twice` (luật cũ "bỏ dòng" không còn).
+## 2026-12-08 (rev 71) — Thu hồi vật tư sau thu dọn vào kho, tách nhu cầu thực khỏi ước lượng, chi hoàn cho TNV
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource, TaskExecution, ApiGateway (kèm FE web)
+- Files:
+  - `Resource.Infrastructure/Inventory/InventoryStore.cs` (`GetRequiredTotalsAsync`)
+  - `Resource.Application/Inventory/IInventoryStore.cs`, `Resource.Domain/Inventory/InventoryCalculator.cs` (docs)
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`, `Resource.Infrastructure/Inventory/TaskMaterialReportStore.cs`
+  - `Resource.Application/Inventory/SelfPurchaseHandlers.cs`, `Resource.Api/Requests/EmergencyPurchaseRequests.cs`,
+    `Resource.Api/Endpoints/SelfPurchaseEndpoints.cs`
+  - `TaskExecution.Application/Scopes/TaskScopeAccess.cs`, `TaskExecution.Application/Assignments/AssignmentService.cs`,
+    `TaskExecution.Api/Endpoints/AssignmentEndpoints.cs`
+  - `ApiGateway/YarpApiGateway/appsettings.json`
+  - `tests/Resource.UnitTests/Fakes.cs`, `Inventory/MaterialReportTests.cs`, `Inventory/SelfPurchaseTests.cs`
+  - `tests/TaskExecution.UnitTests/Application/AssignmentTestFixture.cs`, `DirectAssignmentTests.cs`,
+    `Api/TaskGatewayRouteTests.cs`
+
+### 1. Fix — vật tư trả về sau thu dọn không vào kho
+
+- **Nguyên nhân**: khi nghiệm thu báo cáo thu dọn, mọi dòng cấp phát từng xuất hiện trong **bất kỳ** báo cáo khác đều bị
+  bỏ qua (`ListReportedAllocationItemIdsAsync`), kể cả báo cáo còn `SUBMITTED`/`REVISION_REQUIRED`. Vật tư thu hồi vì
+  thế không sinh `TASK_RETURN` và không bao giờ cộng vào kho khu.
+- **Fix**: thêm `ListVerifiedAllocationItemIdsAsync` / `ListVerifiedSelfPurchaseItemIdsAsync` — chỉ bỏ qua dòng mà báo
+  cáo khác đã **NGHIỆM THU** (số phận vật tư đã chốt, tránh cộng tồn hai lần). Báo cáo chưa nghiệm thu không chặn nữa,
+  nên nghiệm thu báo cáo thu dọn cộng đúng phần dư (`TASK_RETURN`) vào kho khu. Vẫn giữ luồng: muốn về kho tổng thì MO
+  lập phiếu trả vật tư + PARISH xác nhận.
+- Test mới: `Dismantle_report_returns_materials_whose_earlier_report_was_not_verified` (trước đây 0 bút toán, nay +2).
+
+### 2. Change — nhu cầu thực của khu tách khỏi ước lượng ban đầu của giáo xứ
+
+- `GetRequiredTotalsAsync` thôi lấy `max(ước lượng, tổng nhiệm vụ)`. "Cần" của khu bây giờ là **tổng vật tư các nhiệm
+  vụ khai** (`task_material_plan`); ước lượng ban đầu chỉ còn là **trần phân bổ ban đầu**
+  (`ParishDistributionLimits`, không đổi).
+- Khu **chưa có dòng nhu cầu nhiệm vụ nào** (projection rỗng / dữ liệu seed cũ không chạy qua event) vẫn tạm dùng ước
+  lượng để không mất nhu cầu; ngay khi khu có ít nhất một nhiệm vụ khai vật tư thì chỉ số nhiệm vụ quyết định. Vì vậy
+  vật tư chỉ nằm trong ước lượng mà không nhiệm vụ nào khai sẽ không còn tạo thiếu hụt/nhu cầu mua.
+- Không đổi DTO/route: `GET /inventory`, shortages, material-needs, purchase guard dùng chung công thức này.
+
+### 3. Fix — chi hoàn cho TNV mua vật tư
+
+- **Nguyên nhân 1**: gateway thiếu route `POST /api/v1/tasks/{taskId}/reimbursements` → FE web gọi qua gateway luôn 404
+  dù Resource đã có endpoint.
+- **Nguyên nhân 2**: MO chỉ nhập được phiếu hoàn cho **trưởng nhóm** (`payee = task.created_by_user_id`), không có chỗ
+  chỉ định TNV đã bỏ tiền.
+- **Fix**: thêm route YARP `resource-task-reimbursements-route` (Order -1) và `payeeUserId` (optional) trên request
+  `RecordEmergencyPurchase`. MO chọn người nhận tiền: trưởng nhóm (mặc định) **hoặc** TNV đã được phân công; người khác
+  → 422 `TASK_REIMBURSEMENT_PAYEE_INVALID`; thiếu cả hai → `TASK_LEADER_NOT_FOUND` như cũ. TNV tự gửi hoá đơn
+  (`/emergency-purchases`) vẫn nhận tiền cho chính mình.
+- **Fix (TaskExecution)**: `GET /tasks/{taskId}/assignments` trước đây chỉ LEADER đọc được nên FE của MO không lấy được
+  danh sách TNV để chọn người nhận tiền. Nay MO **của khu** cũng đọc được (chỉ đọc; mọi thao tác ghi vẫn LEADER-only).
+- FE web: dialog hoàn ứng thêm ô **Người nhận tiền hoàn** (trưởng nhóm + TNV đã nhận việc), mặc định trưởng nhóm.
+
+### 4. Contract
+
+- **Additive**: `POST /tasks/{taskId}/reimbursements` nhận thêm `payeeUserId`; route gateway mới; DTO không đổi.
+- Không migration, không đổi schema.
+
+### 5. Tests
+
+- `Resource.UnitTests`: **313/313 pass** (thêm 2 test ở mục 1 và 3).
+- `TaskExecution.UnitTests`: **454/454 pass** (thêm test MO đọc assignments + TNV bị chặn).
+- FE: `npm run lint` (tsc) sạch; `vitest` nhóm materials + locales 10/10 pass, full suite 340/340.
+
+### 6. Verify
+
+- Khu có báo cáo nhiệm vụ mới `SUBMITTED` → nghiệm thu báo cáo thu dọn → `GET /inventory` thấy `confirmedAvailable`
+  tăng đúng phần dư.
+- Mùa có nhiệm vụ khai vật tư: `GET /work-areas/{id}/shortages` tính theo nhiệm vụ, không còn bị kéo lên bằng ước lượng;
+  khu chưa có nhiệm vụ vẫn hiện theo ước lượng.
+- MO gọi `POST /api/v1/tasks/{id}/reimbursements` qua gateway → 201; chọn TNV → `payeeUserId` = TNV, PARISH duyệt chi
+  ghi bút toán cho đúng người.
+
+## 2026-12-07 (rev 70) — Kiểm kê kho tổng: lưu nháp rồi lưu thật (bỏ bước duyệt)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource
+- Files:
+  - `Resource.Domain/Inventory/Stocktake.cs` (`Finalize`, tách `EnsureCountComplete`)
+  - `Resource.Application/Inventory/StocktakeHandlers.cs` (`FinalizeStocktakeCommandHandler`, approve dùng poster)
+  - `Resource.Application/Inventory/StocktakeLedgerPoster.cs` (mới — ghi sổ điều chỉnh dùng chung)
+  - `Resource.Application/DependencyInjection.cs`, `Resource.Api/Endpoints/StocktakeEndpoints.cs`
+  - `tests/Resource.UnitTests/Inventory/StocktakeTests.cs`
+
+### 1. Yêu cầu
+
+Kho tổng không cần quy trình "gửi duyệt → người thứ hai duyệt" nữa. Ban hành giáo **lưu nháp** trong lúc đếm
+(mở lại sửa nhiều lần) rồi bấm **lưu thật** để khoá số và ghi điều chỉnh thừa/thiếu vào sổ kho.
+
+### 2. Thay đổi
+
+- Domain: `Stocktake.Finalize(userId, now)` cho phép `DRAFT → APPROVED` với cùng kiểm tra "đếm đủ dòng + có lý do
+  mọi chênh lệch" (`EnsureCountComplete`), không đòi lý do tự duyệt. `Submit`/`Approve`/`Reject` giữ nguyên cho
+  phiên cũ đã gửi duyệt.
+- Application: phần ghi sổ + phát event (`parish.material.stock.changed`, `stocktake.reviewed`) tách sang
+  `StocktakeLedgerPoster` để `Approve` (legacy) và `Finalize` dùng chung; thêm `FinalizeStocktakeCommandHandler`.
+- API mới: `POST /api/v1/stocktakes/{id}/finalize` (PARISH), body `{ version }`, `If-Match` như các thao tác khác.
+  Trả `StocktakeDto` với `status = APPROVED`, `approvedBy/approvedAt` là người bấm lưu thật.
+
+### 3. Contract
+
+- **Additive**: thêm endpoint finalize; không đổi route cũ, không đổi schema, **không migration**.
+
+### 4. Tests
+
+- `Parish_warehouse_draft_can_be_saved_then_finalized_without_a_second_approver` — PATCH giữ `DRAFT`, finalize →
+  `APPROVED`, sổ kho ghi `ADJUSTMENT_LOST -2`, event `parish.material.stock.changed`.
+- `Finalizing_with_an_unexplained_variance_is_rejected` — thiếu lý do chênh lệch → 422 `STOCKTAKE_VARIANCE_REASON_REQUIRED`, không ghi sổ.
+- `Resource.UnitTests`: **311/311 pass**.
+
+### 5. Verify
+
+- API qua gateway: mở phiên → PATCH `DRAFT` → `POST /finalize` → `APPROVED` (approvedBy = PARISH).
+- Web `/community/stocktake`: dialog đếm chỉ còn **Huỷ · Lưu nháp · Lưu thật** (có confirm), danh sách bỏ nút
+  Duyệt/Từ chối, nhãn trạng thái `APPROVED` đổi thành "Đã lưu thật".
+
+## 2026-12-07 (rev 69) — Báo cáo vật tư của việc đối chiếu cả dòng MUA TRỰC TIẾP (self-purchase)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Resource (kèm commit code của Readiness đã ghi ở rev 66)
+- Files:
+  - `Resource.Application/Inventory/MaterialReportHandlers.cs`, `ISelfPurchaseStore.cs`, `SelfPurchaseHandlers.cs`
+  - `Resource.Domain/Inventory/TaskMaterialReport.cs`, `Resource.Domain/Purchases/SelfPurchaseReceipt.cs`
+  - `Resource.Infrastructure/Inventory/SelfPurchaseStore.cs`, `TaskMaterialReportStore.cs`, `InternalPurchaseReadStore.cs`
+  - `Resource.Infrastructure/Data/Configurations/TaskMaterialReportConfigurations.cs` + migration `20261207063318_TaskPurchaseMaterialReportSources`
+  - `Resource.Api/Endpoints/MaterialReportEndpoints.cs`, `SelfPurchaseEndpoints.cs`, `Requests/*.cs`, `Resource.Contracts/Events/MaterialReportEvents.cs`
+  - `tests/Resource.UnitTests/**`
+
+### 1. Thay đổi
+
+- `task_material_report_item` có thể trỏ **dòng cấp phát** (`material_allocation_item_id`, nay nullable) **hoặc**
+  **dòng mua trực tiếp cho việc** (`self_purchase_item_id`), ràng buộc `one_source` đảm bảo đúng một nguồn.
+- Phạm vi báo cáo của một việc = dòng cấp phát + dòng mua trực tiếp (self-purchase/emergency) của việc đó; việc
+  DISMANTLE nhận toàn bộ dòng của các task trong khu (như trước). Nghiệm thu cộng tồn kho theo đúng nguồn dòng.
+- DTO `TaskMaterialReportItemDto`/`TaskAllocationLineDto`: `materialAllocationItemId` nullable + thêm
+  `selfPurchaseItemId` (**additive**). Không đổi route.
+- Migration `TaskPurchaseMaterialReportSources` (có migration).
+
+### 2. Kiểm chứng
+
+- `dotnet build GrottoWorks_BE.slnx` sạch; `Resource.UnitTests` **309/309**, `Readiness.UnitTests` **60/60**.
+- FE tương ứng (dialog báo cáo vật tư, trang kho, tự mua) `tsc` + 337/337 test pass; Mobile `tsc --noEmit` sạch
+  với endpoint `POST /tasks/{id}/emergency-purchases`.
+
+## 2026-12-07 (rev 68) — Đơn chấm công trả kèm nhiệm vụ + sửa endpoint closeout không khởi động được
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: TaskExecution
+- Files:
+  - `TaskExecution.Application/Attendance/AttendanceService.cs` (`AttendanceRequestDto` + `AttendanceRequestEntry`)
+  - `TaskExecution.Application/Attendance/IAttendanceStore.cs`
+  - `TaskExecution.Application/Attendance/AttendanceRequestReview.cs`
+  - `TaskExecution.Infrastructure/Attendance/AttendanceRequestQueries.cs`
+  - `TaskExecution.Api/Endpoints/InternalCloseoutEndpoints.cs`
+  - `tests/TaskExecution.UnitTests/Application/AttendanceTestStore.cs`, `tests/TaskExecution.UnitTests/Application/AttendanceReviewTests.cs`
+
+### 1. Bug
+
+1. **Cột "Nhiệm vụ" trên màn Giờ đóng góp (leader) luôn trống (—).**
+   `GET /work-areas/{id}/attendance-requests` trả `AttendanceRequestDto` **không có** `taskId`/`taskName`, dù store đã
+   join `task_assignment → task` để lọc theo khu. FE đọc `row.taskName` nên luôn undefined.
+2. **`GET /internal/seasons/{seasonId}/closeout` làm API không khởi động được.**
+   Handler nhận `TaskExecutionDbContext db` **thiếu `[FromServices]`** → Minimal API suy luận DbContext là body và
+   ném `InvalidOperationException: Body was inferred but the method does not allow inferred body parameters` khi dựng
+   endpoint (phát hiện qua `BrokerScopeRouteTests`, 1 test đỏ). Container đang chạy là image build trước file này.
+
+### 2. Fix
+
+- Store trả `AttendanceRequestEntry(Request, TaskId, TaskName)` cho cả `RequestsPageAsync` (leader) và
+  `MyRequestsPageAsync` (mobile), join `task_assignment → task`. Sắp xếp trên anonymous type rồi map record sau khi
+  materialize (EF không dịch được `OrderBy` trên record dựng bằng constructor).
+- `AttendanceRequestDto` thêm `TaskId`/`TaskName` (additive, default null) — `From(row, taskId, taskName)`.
+- `InternalCloseoutEndpoints`: `[FromServices] TaskExecutionDbContext db`.
+
+### 3. Contract
+
+- **Additive**: `attendance-requests` (leader + my-requests) thêm `taskId`, `taskName`. Không đổi route/schema,
+  không migration.
+
+### 4. Tests
+
+- `Leader_request_list_includes_the_task_of_each_request` — đơn PENDING của leader trả đúng `TaskId`/`TaskName`.
+- `TaskExecution.UnitTests`: **451/451 pass** (trước đó 1 test routes đỏ vì bug `[FromServices]`).
+
+### 5. Verify
+
+- `GET /work-areas/e8229d00…/attendance-requests?status=PENDING` → `taskName="Thi công lớp Nền móng"`.
+- Web leader (ngan.nguyen, mùa 2026) màn Giờ đóng góp hiển thị nhiệm vụ trong dòng đơn check-in.
+
+## 2026-12-07 (rev 67) — File content mất object trả 404 thay vì 503
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: NotificationAudit
+- Files:
+  - `NotificationAudit.Application/Files/FileUpload.cs` (thêm `FileObjectMissingException`, map 404 ở `CompleteUploadHandler`)
+  - `NotificationAudit.Application/Files/FileContent.cs` (map 404 cho `GET /files/{id}/content`)
+  - `NotificationAudit.Infrastructure/Files/S3FileObjectStorage.cs` (nhận diện `NoSuchKey`/404)
+  - `tests/NotificationAudit.UnitTests/FileContentTests.cs`, `tests/NotificationAudit.UnitTests/FileFinalizationTests.cs`
+
+### 1. Bug
+
+`GET /api/v1/files/{id}/content` trả **503 `FILE_STORAGE_UNAVAILABLE`** cho cả trường hợp *object key không còn
+trong bucket* (S3 `NoSuchKey`/404). `OpenReadAsync`/`InspectAsync`/`CopyToPrivateAsync` bắt `catch (Exception)`
+chung rồi ném `FileStorageUnavailableException`, handler map thẳng sang 503. Hệ quả thực tế: seed `--reset`
+giữ metadata asset (`file_object` + `design_asset`) nhưng bucket bị dời/xoá → toàn bộ 36 model 3D và ảnh bản đồ
+giáo xứ trả 503, FE tưởng storage sập và retry vô ích.
+
+### 2. Fix
+
+- Thêm `FileObjectMissingException` (Application layer) tách khỏi `FileStorageUnavailableException`.
+- `S3FileObjectStorage`: bắt `AmazonS3Exception` với `ErrorCode = NoSuchKey` hoặc `StatusCode = 404`
+  (**trừ** `NoSuchBucket`) → `FileObjectMissingException`; `NoSuchBucket`/`AccessDenied`/timeout vẫn 503.
+- Handler map missing object → `FILE_NOT_FOUND` **404**:
+  - `GetFileContentHandler` (content stream, lỗi user gặp),
+  - `CompleteUploadHandler` (object pending biến mất khi finalize).
+
+### 3. Contract
+
+- **Additive/behavioral**: cùng route, lỗi dữ liệu chuyển 503 → 404 `FILE_NOT_FOUND`; không đổi schema,
+  không migration. FE/app đang coi 503 là "thử lại" sẽ retry đúng hơn khi gặp 404.
+
+### 4. Tests
+
+- `A_file_whose_object_vanished_returns_not_found_not_storage_unavailable` — storage fake ném
+  `FileObjectMissingException` → `DomainException` code `FILE_NOT_FOUND`, status 404.
+- `NotificationAudit.UnitTests`: 175/175 pass.
+
+### 5. Việc cần làm thêm
+
+- Dữ liệu demo: 37 `file_object` (1 `MapImage` + 36 `DesignAsset`) trỏ key không còn trong R2 đã được xoá,
+  `design_asset` nạp lại qua `seed-parish-map.mjs --force` + `seed-test-model.mjs` + `seed-asset-catalog.mjs`;
+  bucket R2 hiện khớp 100% với DB (0 missing). Nên bổ sung cảnh báo trong `seed.mjs --reset` khi giữ asset mà
+  bucket đã đổi.
+
+## 2026-12-07 (rev 66) — Sửa kẹt xác nhận sẵn sàng sau khi reopen
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Readiness
+- Files:
+  - `Readiness.Application/Checklists/ChecklistHandlers.cs`
+  - `Readiness.Application/Scope/TaskProjectionHandlers.cs`
+  - `Readiness.Infrastructure/Scope/TaskProjectionStore.cs`
+  - `tests/Readiness.UnitTests/ChecklistHandlerTests.cs`, `tests/Readiness.UnitTests/Fakes.cs`
+  - `Services/Readiness/README.md`
+
+### 1. Bug
+
+`POST /api/v1/readiness-checks/{id}/confirm` trả `409 WORK_AREA_NOT_IN_READINESS_REVIEW` vĩnh viễn khi:
+
+1. Khu đã READY và Parish **reopen** checklist (BR-53) → khu sang `NEEDS_CORRECTION` (`readiness.area.reopened`).
+2. Leader **nộp lại** checklist (`/submit`) mà không lập corrective task → checklist `IN_REVIEW`, mọi item `PASSED`,
+   nhưng ParishCoordination giữ `Reopened = true` nên khu không bao giờ về `READINESS_REVIEW`.
+3. Guard cũ chỉ so `work_area_status` của projection → confirm luôn 409, không có đường thoát (deadlock).
+
+### 2. Fix
+
+`confirmAreaReadiness` xét đúng điều kiện BR-73 thay vì chỉ nhãn trạng thái:
+
+- Cho phép khi khu ở `READINESS_REVIEW`, **hoặc**
+- Khu ở `NEEDS_CORRECTION` **và** `task_projection` không còn task nào chưa COMPLETED/CANCELLED.
+
+Corrective task còn mở (hoặc task WORK/PURCHASE chưa xong) vẫn 409 như cũ. Task `DISMANTLE` đang `IN_PROGRESS`
+**không** chặn: tháo dỡ cuối mùa không phải điều kiện hoàn thành khu (BR-73, F-TSK-24) — ParishCoordination cũng
+bỏ qua `DISMANTLE` khi reconcile. Thêm `ITaskProjectionStore.ListByWorkAreaAsync` để đọc task của khu.
+
+### 3. Tests
+
+- `Reopened_area_can_be_confirmed_once_every_task_is_completed` — khu `NEEDS_CORRECTION`, mọi task COMPLETED/CANCELLED
+  → confirm thành công, phát `readiness.area.ready`.
+- `Reopened_area_can_be_confirmed_while_cleanup_is_still_running` — DISMANTLE `IN_PROGRESS` không chặn confirm.
+- `Reopened_area_stays_blocked_while_corrective_work_is_open` — còn corrective `IN_PROGRESS` → vẫn 409.
+- `Readiness.UnitTests`: 60/60 pass; build solution sạch.
+
+### 4. Kiểm chứng trên stack local
+
+`reopen` (khu → `NEEDS_CORRECTION`, có task "thu dọn" `IN_PROGRESS`) → `POST /confirm` trả **200**,
+`readiness.area.ready` phát đi, `work_area` + `work_area_scope` về `READY`.
+
+## 2026-12-07 (rev 65) — Chốt mùa yêu cầu đã CÔNG BỐ quyết toán chi thu
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Reporting (endpoint nội bộ mới) + ParishCoordination (gate)
+- Files:
+  - `Reporting.Api/Endpoints/InternalFinanceStatementEndpoints.cs` (new) + `ReportingEndpoints.cs`
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/ISeasonCloseoutClient.cs`
+  - `ParishCoordination.Infrastructure/Closeout/ReportingClientOptions.cs` (new)
+  - `ParishCoordination.Infrastructure/Closeout/SeasonCloseoutClient.cs`
+  - `ParishCoordination.Infrastructure/DependencyInjection.cs`
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/CompleteSeasonCommandHandler.cs`
+  - `ParishCoordination.Api/appsettings.json`, `docker-compose.override.yml`
+  - `tests/ParishCoordination.UnitTests/CompleteSeasonHandlerTests.cs`
+
+### 1. Change — thêm điều kiện thứ 7 vào gate chốt mùa
+
+`POST /api/v1/seasons/{id}/complete` giờ **cũng** yêu cầu quyết toán chi thu của mùa đã được công bố:
+
+| Điều kiện | Nguồn |
+|---|---|
+| Quyết toán chi thu đã CÔNG BỐ (statement `Published`) | Reporting `finance-statement-status` |
+
+- Thiếu → blocker `"Chưa công bố quyết toán chi thu của mùa"` trong `409 SEASON_CLOSEOUT_INCOMPLETE`.
+- Lý do nghiệp vụ: chỉ khi công bố thì TNV và mọi thành viên mới đọc được số tiền; chốt mùa trước khi
+  công bố sẽ khoá mùa mà giáo xứ chưa minh bạch quyết toán.
+
+### 2. Endpoint nội bộ mới (Reporting)
+
+- `GET /internal/seasons/{seasonId}/finance-statement-status` → `{ data: { published: bool, status: "PUBLISHED"|"DRAFT"|null } }`.
+- Bảo vệ bằng `X-Internal-Api-Key` (`InternalApiKeyFilter`), không có route ở gateway, ẩn khỏi OpenAPI.
+
+### 3. Config mới
+
+- `ReportingClient:BaseAddress` cho ParishCoordination (mặc định `http://localhost:6106/`; compose:
+  `http://reporting.api:8080/`). Dùng chung `InternalApi:ApiKey`.
+- Reporting **phải** có `InternalApi__ApiKey` (đã có sẵn trong compose) — thiếu key thì gate trả
+  `503 SEASON_CLOSEOUT_UNAVAILABLE` (fail-closed, không cho chốt mùa khi không kiểm tra được).
+
+### 4. Test
+
+- `ParishCoordination.UnitTests`: 377/377 pass, thêm test `Unpublished_finance_statement_blocks_completion`.
+- `Reporting.UnitTests`: 100/100 pass.
+- Smoke test thật: mùa READY + statement `DRAFT` → `409` với 2 blocker
+  (`"Vật tư còn ở 2 khu chưa trả về kho tổng; Chưa công bố quyết toán chi thu của mùa"`); đã khôi phục data demo.
+
+## 2026-12-07 (rev 64) — Chặn chốt mùa khi chưa thu dọn xong (season closeout gate)
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: ParishCoordination (gate), Resource + TaskExecution (internal closeout endpoints)
+- Files:
+  - `Resource.Api/Endpoints/InternalCloseoutEndpoints.cs` (new)
+  - `TaskExecution.Api/Endpoints/InternalCloseoutEndpoints.cs` (new)
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/ISeasonCloseoutClient.cs` (new)
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/CompleteSeasonCommandHandler.cs`
+  - `ParishCoordination.Application/Seasons/Commands/CompleteSeason/CompleteSeasonResult.cs`
+  - `ParishCoordination.Infrastructure/Closeout/` (new: `ResourceClientOptions`, `SeasonCloseoutClient`)
+  - `ParishCoordination.Infrastructure/DependencyInjection.cs`
+  - `ParishCoordination.Api/Endpoints/SeasonEndpoints.cs`
+  - `ParishCoordination.Api/appsettings.json`, `docker-compose.override.yml`
+  - `tests/ParishCoordination.UnitTests/CompleteSeasonHandlerTests.cs`
+
+### 1. Change — điều kiện chốt mùa (gate)
+
+`POST /api/v1/seasons/{id}/complete` chỉ thành công khi **tất cả** điều kiện sau thoả:
+
+| Điều kiện | Nguồn |
+|---|---|
+| Không còn nhiệm vụ chưa hoàn thành (mọi khu) | TaskExecution `openTasks` |
+| Không còn yêu cầu hỗ trợ mở (chưa Completed/Closed/Cancelled/Fulfilled) | TaskExecution `openSupportRequests` |
+| Không còn đồ mượn chưa trả | Resource `borrowedItemsOpen` |
+| Không còn phiếu hoàn tiền tự mua chờ duyệt | Resource `selfPurchasesPending` |
+| Đã kiểm kê **kho tổng** cuối mùa và ở trạng thái duyệt | Resource `parishStocktakeApproved` |
+| Không còn vật tư tồn ở khu (chưa trả về kho tổng) | Resource `areasWithRemainingStock` |
+
+- Mỗi điều kiện không đạt sinh một dòng `blockers` tiếng Việt (kèm số lượng) trả về cho FE.
+- Mã lỗi: `409 SEASON_CLOSEOUT_INCOMPLETE` (có `blockers`), `503 SEASON_CLOSEOUT_UNAVAILABLE` khi không gọi được
+  service nguồn (fail-closed: không cho chốt mùa khi không kiểm tra được).
+- Contract: `CompleteSeasonResponse` thêm field `blockers: string[]` (**additive**), `outcome` thêm 2 giá trị mới.
+  Endpoint mới là internal (`/internal/seasons/{seasonId}/closeout`) — không expose qua gateway.
+
+### 2. Config mới
+
+- `ResourceClient:BaseAddress` (mặc định `http://localhost:6103/`; compose: `http://resource.api:8080/`).
+- Dùng chung `InternalApi:ApiKey` (`X-Internal-Api-Key`) — thiếu/sai key thì 2 endpoint internal trả 401.
+
+### 3. Test
+
+- `ParishCoordination.UnitTests`: 376/376 pass, gồm 2 test mới cho gate (blockers + unavailable).
+
+## 2026-12-07 (rev 63) — Báo cáo: "Mua hàng" theo phiếu chi thật, Sẵn sàng dễ đọc, TNV đọc được quyết toán đã công bố
+
+- Branch: `feat/backend-workflow-improvements`
+- Service: Reporting
+- Files:
+  - `Reporting.Application/Reports/ReportHandlers.cs`
+  - `Reporting.Application/Finance/FinanceStatementHandlers.cs`
+  - `tests/Reporting.UnitTests/ReportTests.cs`
+
+### 1. Change — báo cáo `PURCHASES` thôi hiện "purchase request"/"dự toán"
+
+- Rows giờ lấy từ **sổ quỹ** (`fund_transaction` kind `EXPENSE`, category `PURCHASE`) của mùa: mỗi dòng là một
+  **phiếu chi mua vật tư thật** — phiếu nhập kho tổng của ban phụ trách (`parish_purchase_receipt`) hoặc phiếu
+  **hoàn tiền vật tư tự mua đã duyệt** (`self_purchase_receipt`).
+- Cột: Ngày · Nội dung · Nhà cung cấp/người nhận · Số phiếu · Người chi · Số tiền. Totals: `receipts`, `paidAmount`.
+- Bỏ hoàn toàn `purchaseRequestId`, `estimatedTotal`, `actualCost`, `deliveries` khỏi báo cáo (không còn khái niệm dự toán).
+- Contract: `ReportDataDto` giữ nguyên shape; chỉ đổi `columns/rows/totals` của **report type PURCHASES** (additive-ish,
+  FE cũ sẽ hiện cột trống nếu chưa cập nhật).
+
+### 2. Change — báo cáo `READINESS` dễ đọc, không còn note kỹ thuật/BR-xx
+
+- Mỗi khu có 1 dòng `Tổng quan` (kết quả: `Đạt` / `Cần sửa` / `Chưa đánh giá`) + các dòng lịch sử với nhãn tiếng Việt
+  (`Lần đánh giá`, `Mục không đạt`, `Mở lại khu`, `Duyệt sẵn sàng`, `Gửi duyệt`), cột bắt buộc `Bắt buộc/Không bắt buộc`.
+- Notes mô tả cách đọc; đã bỏ mã BR-21/25/39 khỏi notes các báo cáo Vật tư/Chấm công/Quyên góp.
+
+### 3. Change — TNV đọc được bản quyết toán ĐÃ CÔNG BỐ
+
+- `FinanceStatementAccess.Readers` thêm `VOLUNTEER`; `GET /seasons/{id}/finance-statement` với role VOLUNTEER chỉ trả về
+  khi statement đã `Published` (chưa công bố → `403 FINANCE_STATEMENT_NOT_PUBLISHED`). Endpoint `GET .../finance-statement/public`
+  vẫn là đường đọc cho mọi thành viên.
+- Bản công bố giữ các dòng tiền: tiền được cấp, **tiền quyên góp đã thực nhận**, **vật tư tự mua có hoá đơn**,
+  **ban phụ trách mua trực tiếp cho kho tổng**, sổ quỹ thu/chi/số dư.
+
+### 4. Data (SeedingData, ngoài git)
+
+- `parish_purchase_item` được seed (trước đây biên lai có `total_cost` nhưng **0 dòng vật tư**) và **nhân bản theo mùa**
+  (`CLONE_TABLES` thêm `parish_purchase_item`).
+- Bỏ kiểm kê kho khu vực; chỉ còn **kiểm kê kho tổng cuối mùa** ở trạng thái `APPROVED`.
+- `backfill-readmodels.mjs` ghi thêm bút toán `EXPENSE/PURCHASE` cho từng biên lai nhập kho tổng và từng phiếu hoàn tiền
+  đã duyệt → báo cáo Mua hàng/sổ quỹ có số liệu thật.
+
+> Chưa làm trong đợt này (cần endpoint tổng hợp liên service + rebuild 3 service): điều kiện **hoàn thành mùa** kiểm tra
+> việc xong/kho trả về/kiểm kê kho tổng/đồ mượn đã trả/YCC hỗ trợ đóng/hoàn tiền đã chi. Đề xuất: mỗi service thêm
+> `GET /internal/seasons/{id}/closeout` và ParishCoordination gọi 2 endpoint đó trong `CompleteSeasonCommandHandler`.
+
+
 ## 2026-12-06 (rev 62) — Báo cáo vật tư thu dọn phủ vật tư cấp cho nhiệm vụ của công trình + sửa tồn kho bị cộng đôi khi trả vật tư dư
 
 - Branch: `feat/backend-workflow-improvements`

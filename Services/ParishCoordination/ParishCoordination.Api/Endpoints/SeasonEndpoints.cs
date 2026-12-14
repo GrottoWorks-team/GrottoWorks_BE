@@ -551,6 +551,26 @@ public static class SeasonEndpoints
                 "SEASON_VERSION_MISMATCH");
         }
 
+        if (result.Outcome == CompleteSeasonOutcome.CloseoutIncomplete)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "Season closeout incomplete",
+                string.Join("; ", result.Blockers ?? []),
+                "SEASON_CLOSEOUT_INCOMPLETE");
+        }
+
+        if (result.Outcome == CompleteSeasonOutcome.CloseoutUnavailable)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status503ServiceUnavailable,
+                "Season closeout check unavailable",
+                "Could not read the work-area and warehouse status. Try again later.",
+                "SEASON_CLOSEOUT_UNAVAILABLE");
+        }
+
         var season = result.Season!;
         SetETag(httpContext, season.Version);
 

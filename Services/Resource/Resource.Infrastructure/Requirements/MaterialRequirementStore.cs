@@ -13,7 +13,9 @@ public sealed class MaterialRequirementStore(ResourceDbContext dbContext) : IMat
     public async Task<IReadOnlyList<MaterialRequirement>> ListByWorkAreaAsync(Guid workAreaId, CancellationToken cancellationToken = default)
     {
         // 02/12/2026: the parish estimate (`material_requirement`, entered with the work area and copied by cloneSeason)
-        // is the source of truth for the area's needs — the E1 tab and the INITIAL distribution limit both read it.
+        // is the source of truth for this tab and for the INITIAL distribution limit.
+        // 08/12/2026: it is no longer the area's "need" for shortages/purchases — that figure comes from the task
+        // material plans (InventoryStore.GetRequiredTotalsAsync); the estimate only caps the initial hand-down.
         // Task material plans stay a fallback for areas created before estimates were mandatory.
         var stored = await dbContext.MaterialRequirements.AsNoTracking()
             .Where(requirement => requirement.WorkAreaId == workAreaId && requirement.Status == RequirementStatus.Active)

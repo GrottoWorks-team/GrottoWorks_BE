@@ -147,6 +147,7 @@ public sealed class FileFinalizationTests
     {
         public string? InspectedKey { get; private set; }
         public bool FailDelete { get; set; }
+        public bool MissingObject { get; set; }
         public List<string> Deleted { get; } = [];
         public List<string> Downloaded { get; } = [];
         public StoredObjectInspection Inspection { get; set; } = new(4, "image/jpeg", "checksum", "image/jpeg");
@@ -159,9 +160,18 @@ public sealed class FileFinalizationTests
             if (OnUpload is not null) await OnUpload(content);
         }
         public Task CopyToPrivateAsync(string pending, string completed, CancellationToken cancellationToken)
-        { log.Add("copy"); return Task.CompletedTask; }
+        {
+            if (MissingObject) throw new FileObjectMissingException("Missing");
+            log.Add("copy");
+            return Task.CompletedTask;
+        }
         public Task<StoredObjectInspection> InspectAsync(string key, long maximumBytes, CancellationToken cancellationToken)
-        { log.Add("inspect"); InspectedKey = key; return OnInspect?.Invoke(maximumBytes) ?? Task.FromResult(Inspection); }
+        {
+            if (MissingObject) throw new FileObjectMissingException("Missing");
+            log.Add("inspect");
+            InspectedKey = key;
+            return OnInspect?.Invoke(maximumBytes) ?? Task.FromResult(Inspection);
+        }
         public Task DeleteAsync(string key, CancellationToken cancellationToken)
         {
             log.Add("delete");
@@ -172,6 +182,7 @@ public sealed class FileFinalizationTests
         public Task<PresignedObjectRequest> CreateUploadRequestAsync(string key, string type, TimeSpan lifetime, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ObjectReadResult> OpenReadAsync(string key, CancellationToken cancellationToken)
         {
+            if (MissingObject) throw new FileObjectMissingException("Missing");
             Downloaded.Add(key);
             return Task.FromResult(new ObjectReadResult(new MemoryStream(), Inspection.ContentType, Inspection.SizeBytes));
         }

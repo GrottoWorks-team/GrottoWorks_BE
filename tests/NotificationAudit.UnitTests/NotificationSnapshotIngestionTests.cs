@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -88,13 +87,21 @@ public sealed class NotificationSnapshotIngestionTests
 
     private static NotificationSnapshotReceipt Receipt(TaskScopeSnapshot snapshot, bool legacy)
     {
-        var json = JsonSerializer.SerializeToNode(snapshot)!.AsObject();
-        if (legacy) json.Remove(nameof(TaskScopeSnapshot.CreatedByUserId));
+        // The historical contract had these typed fields and no CreatedByUserId property.
+        var bytes = legacy
+            ? JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                snapshot.EventId, snapshot.SchemaVersion, snapshot.CapturedAt,
+                snapshot.TaskId, snapshot.WorkAreaId, snapshot.Name, snapshot.TaskType, snapshot.Status,
+                snapshot.PurchaseRequestId, snapshot.AssigneeUserIds, snapshot.SourceVersion,
+                snapshot.Season, snapshot.WorkArea, snapshot.Materials, snapshot.Deadline
+            })
+            : JsonSerializer.SerializeToUtf8Bytes(snapshot);
         return new NotificationSnapshotReceipt
         {
             EventId = snapshot.EventId,
             SourceKey = $"task-deadline:{snapshot.TaskId}",
-            Fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json.ToJsonString()))),
+            Fingerprint = Convert.ToHexString(SHA256.HashData(bytes)),
             ReceivedAt = DateTimeOffset.UtcNow.AddDays(-10)
         };
     }

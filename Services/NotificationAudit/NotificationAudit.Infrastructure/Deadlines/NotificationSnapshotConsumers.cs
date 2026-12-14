@@ -1,8 +1,7 @@
 using MassTransit;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.EntityFrameworkCore;
 using NotificationAudit.Infrastructure.Data;
 using TaskExecution.Contracts.Events;
@@ -11,6 +10,8 @@ namespace NotificationAudit.Infrastructure.Deadlines;
 
 public sealed class NotificationSnapshotIngestion(NotificationAuditDbContext db,TimeProvider clock)
 {
+    private static readonly JsonSerializerOptions LegacyJson = CreateLegacyJson();
+
     public async Task ApplyTaskAsync(TaskScopeSnapshot snapshot,CancellationToken ct)
     {
         if(snapshot.SchemaVersion!=1 || snapshot.EventId==Guid.Empty || snapshot.TaskId==Guid.Empty || snapshot.SourceVersion<=0 || snapshot.AssigneeUserIds is null ||
@@ -57,10 +58,22 @@ public sealed class NotificationSnapshotIngestion(NotificationAuditDbContext db,
 
         // Legacy receipts were hashed before this nullable field existed. Keep their original
         // fingerprint and still compare every other field, including timestamp and array order.
-        var legacy = JsonSerializer.SerializeToNode(snapshot)!.AsObject();
-        legacy.Remove(nameof(TaskScopeSnapshot.CreatedByUserId));
-        var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(legacy.ToJsonString())));
+        var legacyHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(snapshot, LegacyJson)));
         return stored == legacyHash;
+    }
+
+    private static JsonSerializerOptions CreateLegacyJson()
+    {
+        var resolver = new DefaultJsonTypeInfoResolver();
+        resolver.Modifiers.Add(type =>
+        {
+            if (type.Type != typeof(TaskScopeSnapshot)) return;
+            var creator = type.Properties.Single(property => property.Name == nameof(TaskScopeSnapshot.CreatedByUserId));
+            type.Properties.Remove(creator);
+        });
+        // Serialize the old typed contract directly. A JSON-node round trip changes escaping
+        // of timestamp offsets, which would produce a different hash for an unchanged message.
+        return new JsonSerializerOptions { TypeInfoResolver = resolver };
     }
 }
 public sealed class NotificationTaskSnapshotConsumer(NotificationSnapshotIngestion ingestion) : IConsumer<TaskScopeSnapshot>

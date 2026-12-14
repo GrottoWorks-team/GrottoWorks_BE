@@ -1,6 +1,8 @@
 using MassTransit;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using NotificationAudit.Infrastructure.Data;
 using TaskExecution.Contracts.Events;
@@ -16,7 +18,7 @@ public sealed class NotificationSnapshotIngestion(NotificationAuditDbContext db,
             snapshot.WorkAreaId!=snapshot.WorkArea.WorkAreaId || snapshot.Season.SeasonId!=snapshot.WorkArea.SeasonId ||
             snapshot.Season.ParishId!=snapshot.WorkArea.ParishId)
             throw new FormatException("Invalid task reminder snapshot.");
-        await ExecuteAsync(snapshot.EventId,$"task-deadline:{snapshot.TaskId}",Fingerprint(snapshot),async ()=>
+        await ExecuteAsync(snapshot,$"task-deadline:{snapshot.TaskId}",async ()=>
         {
             var row=await db.Set<NotificationTaskDeadline>().SingleOrDefaultAsync(item=>item.TaskId==snapshot.TaskId,ct);
             if(row is not null && row.SourceVersion>snapshot.SourceVersion)return;
@@ -30,18 +32,35 @@ public sealed class NotificationSnapshotIngestion(NotificationAuditDbContext db,
         },ct);
     }
     private static string Fingerprint<T>(T value)=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
-    private async Task ExecuteAsync(Guid eventId,string key,string fingerprint,Func<Task> apply,CancellationToken ct)
+    private async Task ExecuteAsync(TaskScopeSnapshot snapshot,string key,Func<Task> apply,CancellationToken ct)
     {
+        var eventId = snapshot.EventId;
+        var fingerprint = Fingerprint(snapshot);
         await using var tx=await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
+        if (db.Database.IsRelational())
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
         var existing=await db.Set<NotificationSnapshotReceipt>().SingleOrDefaultAsync(row=>row.EventId==eventId,ct);
         if(existing is not null)
         {
-            if(existing.SourceKey!=key || existing.Fingerprint!=fingerprint)throw new FormatException("Snapshot identity was reused with different source context.");
+            if(existing.SourceKey!=key || !MatchesFingerprint(existing.Fingerprint, fingerprint, snapshot))
+                throw new FormatException("Snapshot identity was reused with different source context.");
             await tx.CommitAsync(ct);return;
         }
         await apply();db.Add(new NotificationSnapshotReceipt {EventId=eventId,SourceKey=key,Fingerprint=fingerprint,ReceivedAt=clock.GetUtcNow()});
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+    }
+
+    private static bool MatchesFingerprint(string stored, string current, TaskScopeSnapshot snapshot)
+    {
+        if (stored == current) return true;
+        if (snapshot.CreatedByUserId.HasValue) return false;
+
+        // Legacy receipts were hashed before this nullable field existed. Keep their original
+        // fingerprint and still compare every other field, including timestamp and array order.
+        var legacy = JsonSerializer.SerializeToNode(snapshot)!.AsObject();
+        legacy.Remove(nameof(TaskScopeSnapshot.CreatedByUserId));
+        var legacyHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(legacy.ToJsonString())));
+        return stored == legacyHash;
     }
 }
 public sealed class NotificationTaskSnapshotConsumer(NotificationSnapshotIngestion ingestion) : IConsumer<TaskScopeSnapshot>

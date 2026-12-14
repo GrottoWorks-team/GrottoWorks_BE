@@ -25,8 +25,7 @@ public sealed class TaskEventDispatcher(IServiceScopeFactory scopes, ILogger<Tas
                     using var cleanupScope = scopes.CreateScope();
                     var db = cleanupScope.ServiceProvider.GetRequiredService<TaskExecutionDbContext>();
                     var cutoff = DateTimeOffset.UtcNow.AddDays(-7);
-                    await db.EventOutbox.Where(row => row.PublishedAt != null && row.PublishedAt < cutoff)
-                        .ExecuteDeleteAsync(stoppingToken);
+                    await GetExpiredMessages(db.EventOutbox, cutoff).ExecuteDeleteAsync(stoppingToken);
                     lastCleanup = DateTimeOffset.UtcNow;
                 }
             }
@@ -40,6 +39,15 @@ public sealed class TaskEventDispatcher(IServiceScopeFactory scopes, ILogger<Tas
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
         }
     }
+
+    public static IQueryable<TaskEventOutboxMessage> GetExpiredMessages(
+        IQueryable<TaskEventOutboxMessage> messages, DateTimeOffset cutoff) =>
+        messages.Where(row => row.PublishedAt != null && row.PublishedAt < cutoff &&
+            // Reconciliation must reuse the original envelope of the latest snapshot.
+            // Deleting it would recreate the same event ID with a different CapturedAt.
+            (row.EventType != "scope.snapshot" || messages.Any(newer =>
+                newer.AggregateId == row.AggregateId && newer.EventType == "scope.snapshot" &&
+                newer.Sequence > row.Sequence)));
 
     public async Task<int> DispatchBatchAsync(CancellationToken cancellationToken)
     {

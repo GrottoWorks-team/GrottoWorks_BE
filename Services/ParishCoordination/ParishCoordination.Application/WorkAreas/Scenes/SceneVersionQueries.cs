@@ -23,6 +23,7 @@ public sealed class ListSceneVersionsQueryHandler(
             ?? throw new DomainException("SEASON_NOT_FOUND", "The season does not exist.", StatusCodes.Status404NotFound);
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        WorkAreaAccess.EnsureCanRead(currentUser, workArea);
 
         var versions = await scenes.ListVersionsAsync(workAreaId, cancellationToken);
         return versions
@@ -51,6 +52,7 @@ public sealed class GetSceneVersionQueryHandler(
             ?? throw new DomainException("SEASON_NOT_FOUND", "The season does not exist.", StatusCodes.Status404NotFound);
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        WorkAreaAccess.EnsureCanRead(currentUser, workArea);
 
         return SceneVersionDto.From(version);
     }

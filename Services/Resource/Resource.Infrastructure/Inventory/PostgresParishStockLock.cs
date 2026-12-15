@@ -12,9 +12,9 @@ namespace Resource.Infrastructure.Inventory;
 /// </summary>
 public sealed class PostgresParishStockLock(ResourceDbContext dbContext) : IParishStockLock
 {
-    public async Task<IStockLease> AcquireAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default)
+    public async Task<IStockLease> AcquireAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default, Guid? communityId = null)
     {
-        var key = LockKey(parishId, seasonId);
+        var key = LockKey(parishId, seasonId, communityId);
         if (dbContext.Database.CurrentTransaction is not null)
         {
             await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", cancellationToken);
@@ -34,7 +34,7 @@ public sealed class PostgresParishStockLock(ResourceDbContext dbContext) : IPari
         }
     }
 
-    private static long LockKey(Guid parishId, Guid seasonId)
+    private static long LockKey(Guid parishId, Guid seasonId, Guid? communityId)
     {
         var parish = parishId.ToByteArray();
         var season = seasonId.ToByteArray();
@@ -44,6 +44,11 @@ public sealed class PostgresParishStockLock(ResourceDbContext dbContext) : IPari
             mixed[index] = (byte)(parish[index] ^ season[index] ^ parish[index + 8] ^ season[index + 8]);
         }
 
+        if (communityId is { } community)
+        {
+            var bytes = community.ToByteArray();
+            for (var index = 0; index < mixed.Length; index++) mixed[index] ^= (byte)(bytes[index] ^ bytes[index + 8]);
+        }
         return BitConverter.ToInt64(mixed, 0);
     }
 

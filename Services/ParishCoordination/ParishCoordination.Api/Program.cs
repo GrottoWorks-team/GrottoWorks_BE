@@ -101,6 +101,7 @@ app.MapDesignAssetEndpoints();
 app.MapSceneTemplateEndpoints();
 app.MapWorkAreaCategoryEndpoints();
 app.MapInternalNotificationAudienceEndpoints();
+app.MapInternalDirectoryEndpoints();
 app.MapGrottoWorksHealthEndpoints();
 
 // Apply pending migrations at startup so `docker compose up` yields a ready service.

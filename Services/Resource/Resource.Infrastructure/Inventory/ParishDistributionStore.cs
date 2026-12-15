@@ -29,10 +29,10 @@ public sealed class ParishDistributionStore(ResourceDbContext dbContext) : IPari
         }
     }
 
-    public Task<ParishDistribution?> GetAsync(Guid distributionId, CancellationToken cancellationToken = default) =>
+    public Task<ParishDistribution?> GetAsync(Guid distributionId, CancellationToken cancellationToken = default, Guid? communityId = null) =>
         dbContext.ParishDistributions
             .Include(distribution => distribution.Items)
-            .FirstOrDefaultAsync(distribution => distribution.ParishDistributionId == distributionId, cancellationToken);
+            .FirstOrDefaultAsync(distribution => distribution.CommunityId == communityId && distribution.ParishDistributionId == distributionId, cancellationToken);
 
     public async Task<PagedResult<ParishDistribution>> SearchAsync(
         ParishDistributionSearch search,
@@ -40,7 +40,7 @@ public sealed class ParishDistributionStore(ResourceDbContext dbContext) : IPari
     {
         var query = dbContext.ParishDistributions.AsNoTracking()
             .Include(distribution => distribution.Items)
-            .Where(distribution => distribution.ParishId == search.ParishId);
+            .Where(distribution => distribution.CommunityId == search.CommunityId && distribution.ParishId == search.ParishId);
         if (search.SeasonId is { } seasonId)
         {
             query = query.Where(distribution => distribution.SeasonId == seasonId);
@@ -72,9 +72,9 @@ public sealed class ParishDistributionStore(ResourceDbContext dbContext) : IPari
         Guid targetWorkAreaId,
         Guid seasonId,
         ParishDistributionKind kind,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
         dbContext.ParishDistributions.AsNoTracking().AnyAsync(
-            distribution => distribution.TargetWorkAreaId == targetWorkAreaId &&
+            distribution => distribution.CommunityId == communityId && distribution.TargetWorkAreaId == targetWorkAreaId &&
                             distribution.SeasonId == seasonId &&
                             distribution.Kind == kind &&
                             distribution.Status != ParishDistributionStatus.Cancelled,
@@ -85,10 +85,10 @@ public sealed class ParishDistributionStore(ResourceDbContext dbContext) : IPari
         Guid seasonId,
         ParishDistributionKind? kind,
         Guid? purchaseRequestId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Guid? communityId = null)
     {
         var query = dbContext.ParishDistributions.AsNoTracking()
-            .Where(distribution => distribution.TargetWorkAreaId == targetWorkAreaId &&
+            .Where(distribution => distribution.CommunityId == communityId && distribution.TargetWorkAreaId == targetWorkAreaId &&
                                    distribution.SeasonId == seasonId &&
                                    distribution.Status != ParishDistributionStatus.Cancelled);
         if (kind is { } value)
@@ -110,9 +110,9 @@ public sealed class ParishDistributionStore(ResourceDbContext dbContext) : IPari
 
     public async Task<IReadOnlyList<ParishQuantityByMaterial>> GetReceivedUsableQuantitiesAsync(
         Guid purchaseRequestId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
         await dbContext.ParishDistributions.AsNoTracking()
-            .Where(distribution => distribution.PurchaseRequestId == purchaseRequestId &&
+            .Where(distribution => distribution.CommunityId == communityId && distribution.PurchaseRequestId == purchaseRequestId &&
                                    distribution.Status != ParishDistributionStatus.Cancelled)
             .SelectMany(distribution => distribution.Items)
             .Where(item => item.ReceivedUsableQuantity != null)

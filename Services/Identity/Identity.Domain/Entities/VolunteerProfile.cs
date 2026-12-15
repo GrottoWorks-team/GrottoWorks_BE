@@ -10,7 +10,7 @@ public sealed class VolunteerProfile
     {
     }
 
-    private VolunteerProfile(Guid volunteerUserId, Guid communityId, string? introduction, string? availabilityNote)
+    private VolunteerProfile(Guid volunteerUserId, Guid? communityId, string? introduction, string? availabilityNote)
     {
         VolunteerUserId = volunteerUserId;
         CommunityId = communityId;
@@ -20,7 +20,7 @@ public sealed class VolunteerProfile
 
     public static VolunteerProfile Create(
         Guid volunteerUserId,
-        Guid communityId,
+        Guid? communityId,
         string? introduction = null,
         string? availabilityNote = null)
     {
@@ -45,11 +45,13 @@ public sealed class VolunteerProfile
 
     public Guid VolunteerUserId { get; private set; }
 
-    public Guid CommunityId { get; private set; }
+    public Guid? CommunityId { get; private set; }
 
     public string? Introduction { get; private set; }
 
     public string? AvailabilityNote { get; private set; }
+
+    internal void SetCommunity(Guid? communityId) => CommunityId = communityId;
 
     public void Update(Guid? communityId, string? introduction, string? availabilityNote)
     {
@@ -62,7 +64,8 @@ public sealed class VolunteerProfile
                     "A community is required for a volunteer profile.");
             }
 
-            CommunityId = resolvedCommunityId;
+            if (resolvedCommunityId != CommunityId)
+                throw new DomainException("USER_MEMBERSHIP_ADMIN_REQUIRED", "Membership is managed by administrators.");
         }
 
         if (introduction is not null)

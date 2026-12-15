@@ -46,7 +46,7 @@ public sealed record UserProfileDto(
             user.Status,
             user.ParishId,
             user.Role?.Code ?? string.Empty,
-            profile?.CommunityId,
+            user.CommunityId,
             profile?.Introduction,
             user.VolunteerSkills
                 .Select(link => link.SkillId)

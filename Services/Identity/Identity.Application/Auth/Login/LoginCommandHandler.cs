@@ -69,7 +69,7 @@ public sealed class LoginCommandHandler(
             await userAccountStore.SaveChangesAsync(cancellationToken);
         }
 
-        var accessToken = tokenService.IssueAccessToken(user, user.VolunteerProfile?.CommunityId);
+        var accessToken = tokenService.IssueAccessToken(user, user.CommunityId);
         var refreshToken = tokenService.IssueRefreshToken(user.UserId);
 
         refreshTokenStore.Add(refreshToken.Token);

@@ -13,6 +13,7 @@ public sealed class ParishReturnConfiguration : IEntityTypeConfiguration<ParishR
         builder.ToTable("parish_return");
         builder.HasKey(parishReturn => parishReturn.ParishReturnId);
         builder.Property(parishReturn => parishReturn.ParishReturnId).HasColumnName("parish_return_id").ValueGeneratedNever();
+        builder.Property(parishReturn => parishReturn.CommunityId).HasColumnName("community_id");
         builder.Property(parishReturn => parishReturn.ParishId).HasColumnName("parish_id").IsRequired();
         builder.Property(parishReturn => parishReturn.SeasonId).HasColumnName("season_id").IsRequired();
         builder.Property(parishReturn => parishReturn.SourceWorkAreaId).HasColumnName("source_work_area_id").IsRequired();

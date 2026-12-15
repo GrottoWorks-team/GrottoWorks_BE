@@ -28,7 +28,7 @@ public sealed record ParishReturnDto(
     string? Note,
     string? CancelReason,
     IReadOnlyList<ParishReturnItemDto> Items,
-    long Version)
+    long Version, Guid? CommunityId = null)
 {
     public static ParishReturnDto From(
         ParishReturn parishReturn,
@@ -51,7 +51,7 @@ public sealed record ParishReturnDto(
                     item.ReturnedQuantity, item.ReceivedUsableQuantity, item.ReceivedUnusableQuantity)
                 : new ParishReturnItemDto(item.ParishReturnItemId, item.MaterialId, string.Empty, string.Empty, string.Empty,
                     item.ReturnedQuantity, item.ReceivedUsableQuantity, item.ReceivedUnusableQuantity)).ToList(),
-            parishReturn.Version);
+            parishReturn.Version, parishReturn.CommunityId);
 }
 
 public sealed record ParishReturnSearch(
@@ -60,7 +60,7 @@ public sealed record ParishReturnSearch(
     IReadOnlyCollection<Guid>? WorkAreaIds,
     ParishReturnStatus? Status,
     int Page,
-    int Size);
+    int Size, Guid? CommunityId = null);
 
 /// <summary>Store for returns of unused stock to the parish warehouse (F-RES-23).</summary>
 public interface IParishReturnStore
@@ -69,7 +69,7 @@ public interface IParishReturnStore
     Task<T> InTransactionAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default);
 
     /// <summary>Tracked, items included.</summary>
-    Task<ParishReturn?> GetAsync(Guid parishReturnId, CancellationToken cancellationToken = default);
+    Task<ParishReturn?> GetAsync(Guid parishReturnId, CancellationToken cancellationToken = default, Guid? communityId = null);
 
     Task<PagedResult<ParishReturn>> SearchAsync(ParishReturnSearch search, CancellationToken cancellationToken = default);
 

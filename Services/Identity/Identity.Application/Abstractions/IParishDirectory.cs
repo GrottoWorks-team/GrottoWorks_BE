@@ -8,6 +8,9 @@ namespace Identity.Application.Abstractions;
 /// </summary>
 public interface IParishDirectory
 {
+    Task<bool> HasWorkAreaResponsibilitiesAsync(Guid userId, CancellationToken cancellationToken = default)
+        => throw new Identity.Domain.DomainException("PARISH_DIRECTORY_UNAVAILABLE", "Responsibility verification is unavailable.");
+
     Task<bool> CommunityBelongsToParishAsync(
         Guid communityId,
         Guid parishId,

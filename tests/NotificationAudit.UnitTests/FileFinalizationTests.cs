@@ -121,7 +121,7 @@ public sealed class FileFinalizationTests
     {
         public Guid UserId { get; } = Guid.NewGuid();
         public bool IsAuthenticated => true;
-        public string Role => "VOLUNTEER";
+        public string Role { get; init; } = "VOLUNTEER";
         public Guid? ParishId => null;
         public Guid? CommunityId => null;
     }

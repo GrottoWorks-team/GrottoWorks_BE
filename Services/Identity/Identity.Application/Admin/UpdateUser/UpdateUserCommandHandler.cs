@@ -20,7 +20,9 @@ public sealed record UpdateUserCommand(
     string? DisplayName,
     string? Phone,
     Guid? ParishId,
-    UserStatus? Status);
+    UserStatus? Status,
+    Guid? CommunityId = null,
+    bool CommunityIdSpecified = false);
 
 /// <summary>F-IDN-08 <c>updateUser</c> (ADMIN).</summary>
 public sealed class UpdateUserCommandHandler(
@@ -38,6 +40,15 @@ public sealed class UpdateUserCommandHandler(
         user.EnsureVersion(command.Version);
         var previousParish = user.ParishId;
         var previousStatus = user.Status;
+        var previousCommunity = user.CommunityId;
+        var resultingParish = command.ParishId ?? user.ParishId;
+        var resultingCommunity = command.CommunityIdSpecified ? command.CommunityId : user.CommunityId;
+        if (resultingParish != user.ParishId || resultingCommunity != user.CommunityId)
+        {
+            AdminGuards.EnsureNotSelf(currentUser, user.UserId, "USER_MEMBERSHIP_ADMIN_REQUIRED", "You cannot change your own membership.");
+            await MembershipRules.ValidateAsync(parishDirectory, resultingParish, resultingCommunity, user.Role!.Code, cancellationToken);
+        }
+        await MembershipRules.CheckTransferAsync(parishDirectory, user, resultingParish, resultingCommunity, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
 
@@ -64,10 +75,12 @@ public sealed class UpdateUserCommandHandler(
 
         if (command.ParishId is { } parishId && parishId != user.ParishId)
         {
-            await ChangeParishAsync(user, parishId, now, cancellationToken);
+            await AdminGuards.EnsureParishExistsAsync(parishDirectory, parishId, cancellationToken);
+            user.ChangeParish(parishId, now);
         }
 
-        var revokeSessions = false;
+        user.ChangeCommunity(resultingCommunity, now);
+        var revokeSessions = previousParish != user.ParishId || previousCommunity != user.CommunityId;
         switch (command.Status)
         {
             case null:
@@ -99,7 +112,7 @@ public sealed class UpdateUserCommandHandler(
                 cancellationToken);
         }
 
-        if (previousParish != user.ParishId || previousStatus != user.Status)
+        if (previousParish != user.ParishId || previousCommunity != user.CommunityId || previousStatus != user.Status)
         {
             await eventPublisher.PublishAsync(IdentityUserEligibilityChanged.EventType,
                 IdentityUserEligibilityChanged.Version, new IdentityUserEligibilityChanged(user.UserId),
@@ -111,24 +124,4 @@ public sealed class UpdateUserCommandHandler(
         return AdminUserDto.From(user);
     }
 
-    private async Task ChangeParishAsync(
-        AppUser user,
-        Guid parishId,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        await AdminGuards.EnsureParishExistsAsync(parishDirectory, parishId, cancellationToken);
-
-        // The volunteer profile keeps a community of the old parish; moving the account would put a
-        // foreign community into its JWT communityId claim (Contract 1: no scope expansion).
-        if (user.VolunteerProfile is { } profile &&
-            !await parishDirectory.CommunityBelongsToParishAsync(profile.CommunityId, parishId, cancellationToken))
-        {
-            throw new DomainException(
-                "USER_COMMUNITY_OUTSIDE_PARISH",
-                "The user's community does not belong to the new parish. Update the community first.");
-        }
-
-        user.ChangeParish(parishId, now);
-    }
 }

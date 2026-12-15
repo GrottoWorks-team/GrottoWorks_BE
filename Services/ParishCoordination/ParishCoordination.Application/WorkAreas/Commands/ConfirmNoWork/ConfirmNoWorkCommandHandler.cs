@@ -60,7 +60,7 @@ public sealed class ConfirmNoWorkCommandHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
-        EnsureCanConfirm();
+        WorkAreaAccess.EnsureCanManage(currentUser, workArea);
 
         if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
@@ -93,18 +93,5 @@ public sealed class ConfirmNoWorkCommandHandler(
         return ConfirmNoWorkResult.Success(WorkAreaDto.From(workArea));
     }
 
-    private void EnsureCanConfirm()
-    {
-        var isAdmin = string.Equals(currentUser.Role, GrottoWorksRoles.Admin, StringComparison.Ordinal);
-        var isParishUser = string.Equals(currentUser.Role, GrottoWorksRoles.Parish, StringComparison.Ordinal);
-        if (isAdmin || isParishUser)
-        {
-            return;
-        }
 
-        throw new DomainException(
-            "WORK_AREA_ACCESS_DENIED",
-            "Only parish coordinators can confirm that a work area raises no work.",
-            StatusCodes.Status403Forbidden);
-    }
 }

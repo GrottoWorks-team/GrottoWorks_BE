@@ -65,11 +65,13 @@ public sealed class DirectAssignmentTests
         rows.Should().ContainSingle().Which.VolunteerId.Should().Be(f.VolunteerId);
     }
 
-    [Fact]
-    public async Task Volunteer_cannot_read_the_assignment_list()
+    [Theory]
+    [InlineData("VOLUNTEER")]
+    [InlineData("COMMUNITY")]
+    public async Task Non_manager_cannot_read_the_assignment_list(string role)
     {
         var f = new AssignmentTestFixture();
-        f.User.Role = "VOLUNTEER";
+        f.User.Role = role;
 
         var act = () => f.Service.ListAsync(f.Task.Id);
 

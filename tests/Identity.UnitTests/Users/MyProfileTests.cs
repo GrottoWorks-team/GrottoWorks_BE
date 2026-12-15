@@ -55,6 +55,7 @@ public sealed class MyProfileTests
     {
         var users = new FakeUserStore();
         var user = CreateOwnUser();
+        user.ChangeCommunity(CommunityId, DateTimeOffset.UtcNow);
         users.Seed(user);
 
         var profile = await new UpdateMyProfileCommandHandler(
@@ -76,6 +77,7 @@ public sealed class MyProfileTests
         var users = new FakeUserStore();
         var user = CreateOwnUser();
         users.Seed(user);
+        user.ChangeCommunity(CommunityId, DateTimeOffset.UtcNow);
         var currentUser = new FakeCurrentUser(user.UserId);
 
         await new UpdateMyProfileCommandHandler(currentUser, users, new FakeParishDirectory()).HandleAsync(
@@ -90,21 +92,15 @@ public sealed class MyProfileTests
     }
 
     [Fact]
-    public async Task UpdateMyProfile_requires_a_community_before_an_introduction()
+    public async Task UpdateMyProfile_allows_introduction_without_membership()
     {
         var users = new FakeUserStore();
         var user = CreateOwnUser();
         users.Seed(user);
-
-        var act = async () => await new UpdateMyProfileCommandHandler(
-            new FakeCurrentUser(user.UserId),
-            users,
-            new FakeParishDirectory()).HandleAsync(
-                new UpdateMyProfileCommand(null, null, "Gioi thieu", null),
-                CancellationToken.None);
-
-        await act.Should().ThrowAsync<DomainException>()
-            .Where(exception => exception.Code == "PROFILE_COMMUNITY_REQUIRED");
+        var result = await new UpdateMyProfileCommandHandler(new FakeCurrentUser(user.UserId), users,
+            new FakeParishDirectory()).HandleAsync(new(null, null, "Introduction", null));
+        result.CommunityId.Should().BeNull();
+        result.Introduction.Should().Be("Introduction");
     }
 
     [Fact]
@@ -123,8 +119,8 @@ public sealed class MyProfileTests
                 CancellationToken.None);
 
         await act.Should().ThrowAsync<DomainException>()
-            .Where(exception => exception.Code == "PROFILE_COMMUNITY_NOT_IN_PARISH");
-        directory.Checks.Should().ContainSingle().Which.Should().Be((CommunityId, ParishId));
+            .Where(exception => exception.Code == "USER_MEMBERSHIP_ADMIN_REQUIRED");
+        directory.Checks.Should().BeEmpty();
         user.VolunteerProfile.Should().BeNull();
         users.SaveChangesCount.Should().Be(0);
     }

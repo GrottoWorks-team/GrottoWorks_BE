@@ -16,6 +16,8 @@ public sealed class ParishMaterialTransaction
 
     public Guid ParishId { get; private set; }
 
+    public Guid? CommunityId { get; private set; }
+
     public Guid SeasonId { get; private set; }
 
     public Guid MaterialId { get; private set; }
@@ -67,7 +69,8 @@ public sealed class ParishMaterialTransaction
         Guid? createdByUserId,
         string? note,
         TransactionReferenceType? referenceType = null,
-        Guid? referenceId = null)
+        Guid? referenceId = null,
+        Guid? communityId = null)
     {
         if (parishId == Guid.Empty || seasonId == Guid.Empty || materialId == Guid.Empty)
         {
@@ -99,6 +102,7 @@ public sealed class ParishMaterialTransaction
         {
             ParishMaterialTransactionId = Guid.NewGuid(),
             ParishId = parishId,
+            CommunityId = communityId,
             SeasonId = seasonId,
             MaterialId = materialId,
             Type = type,

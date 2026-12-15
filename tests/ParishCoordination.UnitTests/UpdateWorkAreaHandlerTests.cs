@@ -117,17 +117,21 @@ public sealed class UpdateWorkAreaHandlerTests
         workAreas.SaveChangesCount.Should().Be(1);
     }
 
-    [Fact]
-    public async Task Partial_update_preserves_omitted_fields_and_can_clear_description()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Partial_update_preserves_omitted_fields_and_can_clear_description(bool hasCommunity)
     {
         var originalCategoryId = Guid.NewGuid();
-        var workArea = BuildWorkArea(categoryId: originalCategoryId);
+        var workArea = BuildWorkArea(categoryId: originalCategoryId,
+            communityId: hasCommunity ? Guid.NewGuid() : null);
+        var originalCommunityId = workArea.CommunityId;
         var workAreas = WorkAreas(workArea);
         var handler = Handler(
             workAreas,
             Seasons(BuildSeason()),
             Categories(),
-            User(GrottoWorksRoles.Parish, ParishNorth));
+            User(hasCommunity ? GrottoWorksRoles.Admin : GrottoWorksRoles.Parish, ParishNorth));
 
         var result = await handler.HandleAsync(new UpdateWorkAreaCommand(
             WorkAreaId,
@@ -145,7 +149,7 @@ public sealed class UpdateWorkAreaHandlerTests
         workArea.WorkAreaCategoryId.Should().Be(originalCategoryId);
         workArea.StartDate.Should().Be(new DateOnly(2026, 10, 10));
         workArea.Deadline.Should().Be(new DateOnly(2026, 12, 10));
-        workArea.CommunityId.Should().NotBeNull();
+        workArea.CommunityId.Should().Be(originalCommunityId);
         workArea.LeaderUserId.Should().Be(LeaderId);
         workArea.Status.Should().Be(WorkAreaStatus.Planned);
     }
@@ -431,11 +435,12 @@ public sealed class UpdateWorkAreaHandlerTests
 
     private static WorkArea BuildWorkArea(
         Guid? categoryId = null,
-        Guid? leaderId = null) =>
+        Guid? leaderId = null,
+        Guid? communityId = null) =>
         WorkArea.Create(
             WorkAreaId,
             SeasonId,
-            Guid.NewGuid(),
+            communityId,
             categoryId,
             leaderId ?? LeaderId,
             Guid.NewGuid(),

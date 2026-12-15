@@ -82,7 +82,7 @@ public sealed class RecordParishOpeningStockCommandHandler(
             throw DomainRuleException.Validation("TRANSACTION_DATE_IN_FUTURE", "Opening stock cannot be dated in the future.");
         }
 
-        if (await inventory.OpeningStockExistsAsync(parishId, command.SeasonId, command.MaterialId, cancellationToken))
+        if (await inventory.OpeningStockExistsAsync(parishId, command.SeasonId, command.MaterialId, cancellationToken, communityId: null))
         {
             throw new DomainRuleException(
                 "PARISH_OPENING_STOCK_ALREADY_RECORDED",
@@ -100,7 +100,7 @@ public sealed class RecordParishOpeningStockCommandHandler(
 
     internal async Task PublishStockAsync(Guid parishId, Guid seasonId, Material material, CancellationToken cancellationToken)
     {
-        var available = Math.Max(0, (await inventory.GetTotalsAsync(parishId, seasonId, material.MaterialId, cancellationToken))
+        var available = Math.Max(0, (await inventory.GetTotalsAsync(parishId, seasonId, material.MaterialId, cancellationToken, communityId: null))
             .Sum(row => row.Quantity));
         await publisher.PublishAsync(
             ParishMaterialStockChanged.EventType,
@@ -126,7 +126,7 @@ public sealed class ListParishInventoryQueryHandler(
         var parishId = access.RequireReadParish(query.ParishId);
         await access.RequireReadableSeasonAsync(query.SeasonId, parishId, cancellationToken);
 
-        var totals = await inventory.GetTotalsAsync(parishId, query.SeasonId, query.MaterialId, cancellationToken);
+        var totals = await inventory.GetTotalsAsync(parishId, query.SeasonId, query.MaterialId, cancellationToken, communityId: null);
         var materials = (await catalog.GetMaterialsAsync(totals.Select(row => row.MaterialId).Distinct().ToList(), cancellationToken))
             .ToDictionary(material => material.MaterialId);
 
@@ -222,9 +222,9 @@ public sealed class CreateParishAdjustmentCommandHandler(
             parishId, command.SeasonId, material.MaterialId, ToType(command.Kind), command.Quantity, date, currentUser.UserId, reason,
             TransactionReferenceType.InventoryAdjustment, Guid.NewGuid());
 
-        await using (var lease = await stockLock.AcquireAsync(parishId, command.SeasonId, cancellationToken))
+        await using (var lease = await stockLock.AcquireAsync(parishId, command.SeasonId, cancellationToken, communityId: null))
         {
-            var available = (await inventory.GetTotalsAsync(parishId, command.SeasonId, material.MaterialId, cancellationToken))
+            var available = (await inventory.GetTotalsAsync(parishId, command.SeasonId, material.MaterialId, cancellationToken, communityId: null))
                 .Sum(row => row.Quantity);
             if (command.Quantity > available)
             {
@@ -238,7 +238,7 @@ public sealed class CreateParishAdjustmentCommandHandler(
             await lease.CommitAsync(cancellationToken);
         }
 
-        var remaining = Math.Max(0, (await inventory.GetTotalsAsync(parishId, command.SeasonId, material.MaterialId, cancellationToken))
+        var remaining = Math.Max(0, (await inventory.GetTotalsAsync(parishId, command.SeasonId, material.MaterialId, cancellationToken, communityId: null))
             .Sum(row => row.Quantity));
         await publisher.PublishAsync(
             ParishMaterialStockChanged.EventType,

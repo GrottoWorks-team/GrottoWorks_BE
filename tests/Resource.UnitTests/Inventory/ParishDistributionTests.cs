@@ -92,6 +92,51 @@ public sealed class ParishDistributionTests
     private static async Task<DomainRuleException> Fails(Func<Task> act) =>
         (await act.Should().ThrowAsync<DomainRuleException>()).Which;
 
+    private void AssignCommunityToArea()
+    {
+        _area.Apply(new WorkAreaSnapshot(_area.WorkAreaId, _seasonId, Parish, _area.Name,
+            WorkAreaStatus.InProgress, SeasonStatus.Active, Guid.NewGuid(), _leader, _officer, 2), DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
+    public async Task Parish_distribution_rejects_a_community_target_before_stock_changes()
+    {
+        AssignCommunityToArea();
+        var exception = await Fails(() => Create().HandleAsync(Initial((_cable.MaterialId, 5))));
+        exception.Code.Should().Be("PARISH_WAREHOUSE_AREA_REQUIRED");
+        _distributions.Distributions.Should().BeEmpty();
+        _parishInventory.Ledger.Should().HaveCount(2);
+        _parishLock.Acquired.Should().Be(0);
+        _events.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Direct_parish_issuer_rejects_a_community_target()
+    {
+        AssignCommunityToArea();
+        var user = new FakeCurrentUser(_parishUser, GrottoWorksRoles.Parish, Parish);
+        var issuer = new ParishDistributionIssuer(_parishInventory, _distributions, _parishLock, _catalog, _scopes, _events, user);
+        var exception = await Fails(() => issuer.IssueAsync(Parish, _seasonId, _area.WorkAreaId,
+            [new DistributionLineInput(_cable.MaterialId, 5)], ParishDistributionOrigin.Manual, null,
+            ParishDistributionKind.Initial));
+        exception.Code.Should().Be("PARISH_WAREHOUSE_AREA_REQUIRED");
+        _distributions.Distributions.Should().BeEmpty();
+        _parishInventory.Ledger.Should().HaveCount(2);
+        _parishLock.Acquired.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Parish_receipt_rejects_a_target_reassigned_to_a_community()
+    {
+        var distribution = await Create().HandleAsync(Initial((_cable.MaterialId, 5)));
+        AssignCommunityToArea();
+        var exception = await Fails(() => Confirm().HandleAsync(new ConfirmParishDistributionCommand(
+            distribution.Id, null, [new DistributionReceiptLineInput(distribution.Items[0].Id, 5, 0)], null)));
+        exception.Code.Should().Be("PARISH_WAREHOUSE_AREA_REQUIRED");
+        _inventory.Ledger.Should().BeEmpty();
+        _distributions.Distributions.Single().Status.Should().Be(ParishDistributionStatus.InTransit);
+    }
+
     [Fact]
     public async Task Initial_issue_follows_the_material_estimate()
     {

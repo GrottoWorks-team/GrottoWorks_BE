@@ -70,6 +70,28 @@ public sealed class ParishReturnTests
     private static async Task<DomainRuleException> Fails(Func<Task> act) =>
         (await act.Should().ThrowAsync<DomainRuleException>()).Which;
 
+    private void AssignCommunityToArea()
+    {
+        _area.Apply(new WorkAreaSnapshot(_area.WorkAreaId, _seasonId, Parish, _area.Name,
+            WorkAreaStatus.InProgress, SeasonStatus.Active, Guid.NewGuid(), null, _officer, 2), DateTimeOffset.UtcNow);
+    }
+
+    [Theory]
+    [InlineData(GrottoWorksRoles.MaterialOfficer)]
+    [InlineData(GrottoWorksRoles.Parish)]
+    public async Task Parish_return_rejects_a_community_source_before_stock_changes(string role)
+    {
+        AssignCommunityToArea();
+        var userId = role == GrottoWorksRoles.MaterialOfficer ? _officer : _parishUser;
+        var exception = await Fails(() => For(userId, role).Create.HandleAsync(Send()));
+        exception.Code.Should().Be("PARISH_WAREHOUSE_AREA_REQUIRED");
+        _returns.Returns.Should().BeEmpty();
+        _inventory.Ledger.Should().ContainSingle();
+        _parishInventory.Ledger.Should().BeEmpty();
+        _areaLock.Acquired.Should().Be(0);
+        _events.Events.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Officer_sends_stock_back_and_it_leaves_the_area_ledger()
     {

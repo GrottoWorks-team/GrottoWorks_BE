@@ -50,7 +50,7 @@ public sealed class FakeUserStore : IUserAccountStore
         if (criteria.ParishId is { } parishId) query = query.Where(user => user.ParishId == parishId);
         if (criteria.RoleCode is { } role) query = query.Where(user => user.Role?.Code == role);
         if (criteria.Status is { } status) query = query.Where(user => user.Status == status);
-        if (criteria.CommunityId is { } communityId) query = query.Where(user => user.VolunteerProfile?.CommunityId == communityId);
+        if (criteria.CommunityId is { } communityId) query = query.Where(user => user.CommunityId == communityId);
         if (criteria.SkillId is { } skillId) query = query.Where(user => user.VolunteerSkills.Any(link => link.SkillId == skillId));
         if (criteria.Search is { } search)
         {
@@ -267,6 +267,9 @@ public sealed class FakePasswordHasher : IPasswordHasher
 /// <summary>Allows every community unless <see cref="Allow"/> is false; every parish unless <see cref="ParishExists"/> is false.</summary>
 public sealed class FakeParishDirectory(bool allow = true, bool parishExists = true) : IParishDirectory
 {
+    public bool HasResponsibilities { get; set; }
+    public Task<bool> HasWorkAreaResponsibilitiesAsync(Guid userId, CancellationToken cancellationToken = default) => Task.FromResult(HasResponsibilities);
+
     public bool Allow { get; } = allow;
 
     public bool ParishExists { get; } = parishExists;

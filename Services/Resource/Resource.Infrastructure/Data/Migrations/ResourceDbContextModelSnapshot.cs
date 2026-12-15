@@ -821,6 +821,10 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("cancel_reason");
 
+                    b.Property<Guid?>("CommunityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("community_id");
+
                     b.Property<DateTimeOffset>("IssuedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("issued_at");
@@ -944,6 +948,10 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("parish_material_transaction_id");
 
+                    b.Property<Guid?>("CommunityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("community_id");
+
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
@@ -996,11 +1004,22 @@ namespace Resource.Infrastructure.Data.Migrations
                     b.HasIndex("ParishId", "SeasonId", "MaterialId")
                         .IsUnique()
                         .HasDatabaseName("ux_parish_material_transaction_opening_stock")
-                        .HasFilter("\"transaction_type\" = 'OPENING_STOCK'");
+                        .HasFilter("\"transaction_type\" = 'OPENING_STOCK' AND community_id IS NULL");
 
                     b.HasIndex("ReferenceType", "ReferenceId", "Type")
                         .IsUnique()
-                        .HasDatabaseName("ux_parish_material_transaction_reference");
+                        .HasDatabaseName("ux_parish_material_transaction_reference")
+                        .HasFilter("community_id IS NULL");
+
+                    b.HasIndex("CommunityId", "ParishId", "SeasonId", "MaterialId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_community_opening_stock")
+                        .HasFilter("transaction_type = 'OPENING_STOCK' AND community_id IS NOT NULL");
+
+                    b.HasIndex("CommunityId", "ReferenceType", "ReferenceId", "Type")
+                        .IsUnique()
+                        .HasDatabaseName("ux_community_transaction_reference")
+                        .HasFilter("community_id IS NOT NULL");
 
                     b.HasIndex(new[] { "ParishId", "SeasonId", "MaterialId" }, "ix_parish_material_transaction_parish_season_material");
 
@@ -1127,6 +1146,10 @@ namespace Resource.Infrastructure.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("cancel_reason");
+
+                    b.Property<Guid?>("CommunityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("community_id");
 
                     b.Property<DateTimeOffset>("IssuedAt")
                         .HasColumnType("timestamp with time zone")

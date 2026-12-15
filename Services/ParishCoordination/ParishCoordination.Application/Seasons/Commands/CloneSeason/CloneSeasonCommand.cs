@@ -57,6 +57,7 @@ public sealed class CloneSeasonCommandHandler(
             ?? throw new DomainException("SOURCE_SEASON_NOT_FOUND", "The source season does not exist.",
                 StatusCodes.Status404NotFound);
         ParishAccess.EnsureSameParish(currentUser, source.ParishId);
+        ParishCoordination.Application.WorkAreas.WorkAreaAccess.EnsureSeasonManagement(currentUser);
 
         if (command.StartDate >= command.EndDate)
         {

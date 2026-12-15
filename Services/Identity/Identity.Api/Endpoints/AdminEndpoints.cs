@@ -105,7 +105,7 @@ public static class AdminEndpoints
                 CleanOptionalText(request.Phone),
                 request.Role!.Trim(),
                 request.ParishId,
-                string.IsNullOrEmpty(request.Password) ? null : request.Password),
+                string.IsNullOrEmpty(request.Password) ? null : request.Password, request.CommunityId),
             cancellationToken);
 
         return Results.Json(ApiResults.Ok(user, httpContext), statusCode: StatusCodes.Status201Created);
@@ -126,7 +126,7 @@ public static class AdminEndpoints
                 CleanOptionalText(request.DisplayName),
                 CleanOptionalText(request.Phone),
                 request.ParishId,
-                request.Status),
+                request.Status, request.CommunityId, request.CommunityIdSpecified),
             cancellationToken);
 
         return Results.Ok(ApiResults.Ok(user, httpContext));
@@ -168,7 +168,7 @@ public static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var user = await handler.HandleAsync(
-            new AssignUserRoleCommand(userId, ResolveVersion(request.Version, httpContext), request.Role!.Trim(), request.ParishId),
+            new AssignUserRoleCommand(userId, ResolveVersion(request.Version, httpContext), request.Role!.Trim(), request.ParishId, request.CommunityId, request.CommunityIdSpecified),
             cancellationToken);
 
         return Results.Ok(ApiResults.Ok(user, httpContext));

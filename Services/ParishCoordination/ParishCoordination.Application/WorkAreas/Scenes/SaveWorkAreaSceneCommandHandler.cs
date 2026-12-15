@@ -75,7 +75,7 @@ public sealed class SaveWorkAreaSceneCommandHandler(
             ?? throw new DomainException("SEASON_NOT_FOUND", "The season does not exist.", StatusCodes.Status404NotFound);
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
-        EnsureCanEditScene(workArea.LeaderUserId);
+        WorkAreaAccess.EnsureCanManage(currentUser, workArea, allowAssignedLeader: true);
 
         if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
@@ -157,26 +157,7 @@ public sealed class SaveWorkAreaSceneCommandHandler(
         return SaveWorkAreaSceneResult.Success(WorkAreaSceneDto.From(existing), versionCreated: true);
     }
 
-    private void EnsureCanEditScene(Guid? leaderUserId)
-    {
-        var role = currentUser.Role;
-        if (string.Equals(role, GrottoWorksRoles.Admin, StringComparison.Ordinal) ||
-            string.Equals(role, GrottoWorksRoles.Parish, StringComparison.Ordinal))
-        {
-            return;
-        }
 
-        if (string.Equals(role, GrottoWorksRoles.Leader, StringComparison.Ordinal) &&
-            leaderUserId == currentUser.UserId)
-        {
-            return;
-        }
-
-        throw new DomainException(
-            "WORK_AREA_ACCESS_DENIED",
-            "Only the assigned leader can edit this work area's design.",
-            StatusCodes.Status403Forbidden);
-    }
 
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();

@@ -36,6 +36,26 @@ public static class DependencyInjection
         services.AddScoped<TaskMaterialEventIngestion>();
         services.AddScoped<ApplyTaskEventHandler>();
         services.AddScoped<WorkAreaAccess>();
+        services.AddScoped<CommunityDistributionIssuer>();
+        services.AddScoped<CreateCommunityDistributionCommandHandler>();
+        services.AddScoped<CommunityDistributionLimits>();
+        services.AddScoped<ListCommunityDistributionsQueryHandler>();
+        services.AddScoped<GetCommunityDistributionQueryHandler>();
+        services.AddScoped<ConfirmCommunityDistributionCommandHandler>();
+        services.AddScoped<CancelCommunityDistributionCommandHandler>();
+        services.AddScoped<CommunityDistributionProjector>();
+        services.AddScoped<CommunityReturnAccess>();
+        services.AddScoped<CreateCommunityReturnCommandHandler>();
+        services.AddScoped<ConfirmCommunityReturnCommandHandler>();
+        services.AddScoped<CancelCommunityReturnCommandHandler>();
+        services.AddScoped<ListCommunityReturnsQueryHandler>();
+        services.AddScoped<GetCommunityReturnQueryHandler>();
+        services.AddScoped<RecordCommunityReceiptCommandHandler>();
+        services.AddScoped<CommunityWarehouseAccess>();
+        services.AddScoped<RecordCommunityOpeningStockCommandHandler>();
+        services.AddScoped<ListCommunityInventoryQueryHandler>();
+        services.AddScoped<GetCommunityMaterialHistoryQueryHandler>();
+        services.AddScoped<CreateCommunityAdjustmentCommandHandler>();
         services.AddScoped<ParishWarehouseAccess>();
 
         // F-RES-03 material requirements

@@ -45,6 +45,7 @@ public sealed class SettleSeasonCommandHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        ParishCoordination.Application.WorkAreas.WorkAreaAccess.EnsureSeasonManagement(currentUser);
         EnsureCanSettle();
 
         if (season.Status is not SeasonStatus.Completed)

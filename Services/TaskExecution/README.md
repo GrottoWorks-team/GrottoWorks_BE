@@ -186,3 +186,12 @@ consent. Broker checks covered duplicate/stale/equal-version snapshots and recov
 after Task/RabbitMQ outages. See the root `INTEGRATION.md` and
 `tools/Verification/README.md` for configuration and administrative .NET model,
 migration and recovery checks.
+
+## Community ownership
+
+`COMMUNITY` manages personnel, work areas and warehouse stock of its own community;
+it does not inherit the `LEADER` role. Task creation, start, attendance review and
+assignment decisions still belong to the assigned work-area leader. Personnel
+ownership (`communityId`, or null for parish personnel) does not replace the
+existing task recruitment and manpower-support rules. Cross-community recruitment
+continues through the existing permitted support flow.

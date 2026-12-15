@@ -11,7 +11,8 @@ public sealed record IdentityUser(
     Guid UserId,
     IdentityUserStatus Status,
     string Role,
-    Guid? ParishId);
+    Guid? ParishId,
+    Guid? CommunityId = null);
 
 public interface IIdentityUserLookup
 {

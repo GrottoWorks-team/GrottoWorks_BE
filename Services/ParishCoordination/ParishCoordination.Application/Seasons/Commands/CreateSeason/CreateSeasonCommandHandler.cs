@@ -48,6 +48,7 @@ public sealed class CreateSeasonCommandHandler(
             : currentUser.ParishId;
 
         ParishAccess.EnsureSameParish(currentUser, targetParishId);
+        ParishCoordination.Application.WorkAreas.WorkAreaAccess.EnsureSeasonManagement(currentUser);
 
         var parishId = targetParishId!.Value;
         if (!await parishRepository.ExistsAsync(parishId, cancellationToken))

@@ -63,6 +63,14 @@ public sealed class ParishDistributionIssuer(
         Guid? purchaseRequestId = null,
         CancellationToken cancellationToken = default)
     {
+        var targetScope = await scopes.GetAsync(targetWorkAreaId, cancellationToken);
+        if (targetScope?.CommunityId is not null)
+        {
+            throw DomainRuleException.Forbidden(
+                "PARISH_WAREHOUSE_AREA_REQUIRED",
+                "Parish stock cannot be issued to a community work area.");
+        }
+
         var materials = (await catalog.GetMaterialsAsync(lines.Select(line => line.MaterialId).Distinct().ToList(), cancellationToken))
             .ToDictionary(material => material.MaterialId);
         if (lines.FirstOrDefault(line => !materials.ContainsKey(line.MaterialId)) is { } unknown)
@@ -79,9 +87,9 @@ public sealed class ParishDistributionIssuer(
         var distribution = ParishDistribution.Issue(
             parishId, seasonId, targetWorkAreaId, lines, origin, kind, purchaseRequestId, note, currentUser.UserId, now);
 
-        await using (var lease = await stockLock.AcquireAsync(parishId, seasonId, cancellationToken))
+        await using (var lease = await stockLock.AcquireAsync(parishId, seasonId, cancellationToken, communityId: null))
         {
-            var balances = (await inventory.GetTotalsAsync(parishId, seasonId, null, cancellationToken))
+            var balances = (await inventory.GetTotalsAsync(parishId, seasonId, null, cancellationToken, communityId: null))
                 .ToDictionary(row => row.MaterialId, row => row.Quantity);
             foreach (var item in distribution.Items)
             {
@@ -116,7 +124,7 @@ public sealed class ParishDistributionIssuer(
 
         foreach (var material in materials.Values)
         {
-            var remaining = Math.Max(0, (await inventory.GetTotalsAsync(parishId, seasonId, material.MaterialId, cancellationToken))
+            var remaining = Math.Max(0, (await inventory.GetTotalsAsync(parishId, seasonId, material.MaterialId, cancellationToken, communityId: null))
                 .Sum(row => row.Quantity));
             await publisher.PublishAsync(
                 ParishMaterialStockChanged.EventType,
@@ -190,7 +198,7 @@ public sealed class ParishDistributionLimits(
         IReadOnlyCollection<DistributionLineInput> lines,
         CancellationToken cancellationToken)
     {
-        if (await distributions.ExistsAsync(targetWorkAreaId, seasonId, ParishDistributionKind.Initial, cancellationToken))
+        if (await distributions.ExistsAsync(targetWorkAreaId, seasonId, ParishDistributionKind.Initial, cancellationToken, communityId: null))
         {
             throw DomainRuleException.Validation(
                 "PARISH_DISTRIBUTION_INITIAL_ALREADY_ISSUED",
@@ -201,7 +209,7 @@ public sealed class ParishDistributionLimits(
             .Where(requirement => requirement.Status == RequirementStatus.Active)
             .ToDictionary(requirement => requirement.MaterialId, requirement => requirement.RequiredQuantity);
         var issued = (await distributions.GetIssuedQuantitiesAsync(
-                targetWorkAreaId, seasonId, ParishDistributionKind.Initial, null, cancellationToken))
+                targetWorkAreaId, seasonId, ParishDistributionKind.Initial, null, cancellationToken, communityId: null))
             .ToDictionary(row => row.MaterialId, row => row.Quantity);
 
         foreach (var line in lines)
@@ -255,7 +263,7 @@ public sealed class ParishDistributionLimits(
 
         var requested = request.Items.ToDictionary(item => item.MaterialId, item => item.RequestedQuantity);
         var issued = (await distributions.GetIssuedQuantitiesAsync(
-                targetWorkAreaId, seasonId, ParishDistributionKind.Supplement, purchaseRequestId, cancellationToken))
+                targetWorkAreaId, seasonId, ParishDistributionKind.Supplement, purchaseRequestId, cancellationToken, communityId: null))
             .ToDictionary(row => row.MaterialId, row => row.Quantity);
 
         foreach (var line in lines)
@@ -329,7 +337,7 @@ public sealed class ListParishDistributionsQueryHandler(
         }
 
         var page = await store.SearchAsync(
-            new ParishDistributionSearch(parishId, filter.SeasonId, workAreaIds, filter.Status, filter.Page, filter.Size),
+            new ParishDistributionSearch(parishId, filter.SeasonId, workAreaIds, filter.Status, filter.Page, filter.Size, CommunityId: null),
             cancellationToken);
         return new PagedResult<ParishDistributionDto>(await projector.ToDtosAsync(page.Items, cancellationToken), page.TotalItems);
     }
@@ -344,7 +352,7 @@ public sealed class GetParishDistributionQueryHandler(
 {
     public async Task<ParishDistributionDto> HandleAsync(Guid distributionId, CancellationToken cancellationToken = default)
     {
-        var distribution = await store.GetAsync(distributionId, cancellationToken) ?? throw NotFound();
+        var distribution = await store.GetAsync(distributionId, cancellationToken, communityId: null) ?? throw NotFound();
         var target = await scopes.GetAsync(distribution.TargetWorkAreaId, cancellationToken);
         var visible = currentUser.Role switch
         {
@@ -389,7 +397,7 @@ public sealed class ConfirmParishDistributionCommandHandler(
         ConfirmParishDistributionCommand command,
         CancellationToken cancellationToken)
     {
-        var distribution = await store.GetAsync(command.DistributionId, cancellationToken)
+        var distribution = await store.GetAsync(command.DistributionId, cancellationToken, communityId: null)
             ?? throw GetParishDistributionQueryHandler.NotFound();
 
         WorkAreaScope target;
@@ -400,6 +408,13 @@ public sealed class ConfirmParishDistributionCommandHandler(
         catch (DomainRuleException exception) when (exception.Kind is DomainErrorKind.NotFound or DomainErrorKind.Forbidden)
         {
             throw GetParishDistributionQueryHandler.NotFound();
+        }
+
+        if (target.CommunityId is not null)
+        {
+            throw DomainRuleException.Forbidden(
+                "PARISH_WAREHOUSE_AREA_REQUIRED",
+                "Parish stock cannot be received by a community work area.");
         }
 
         distribution.EnsureVersion(command.Version);
@@ -457,7 +472,7 @@ public sealed class ConfirmParishDistributionCommandHandler(
             return;
         }
 
-        var usable = (await store.GetReceivedUsableQuantitiesAsync(requestId, cancellationToken))
+        var usable = (await store.GetReceivedUsableQuantitiesAsync(requestId, cancellationToken, communityId: null))
             .ToDictionary(row => row.MaterialId, row => row.Quantity);
         request.MarkDelivered(
             request.Items.ToDictionary(item => item.PurchaseRequestItemId, item => usable.GetValueOrDefault(item.MaterialId)),
@@ -486,7 +501,7 @@ public sealed class CancelParishDistributionCommandHandler(
         CancelParishDistributionCommand command,
         CancellationToken cancellationToken)
     {
-        var distribution = await store.GetAsync(command.DistributionId, cancellationToken)
+        var distribution = await store.GetAsync(command.DistributionId, cancellationToken, communityId: null)
             ?? throw GetParishDistributionQueryHandler.NotFound();
         var parishId = access.RequireWriteParish();
         if (distribution.ParishId != parishId)
@@ -512,7 +527,7 @@ public sealed class CancelParishDistributionCommandHandler(
         foreach (var material in materials.Values)
         {
             var available = Math.Max(0, (await inventory.GetTotalsAsync(distribution.ParishId, distribution.SeasonId,
-                material.MaterialId, cancellationToken)).Sum(row => row.Quantity));
+                material.MaterialId, cancellationToken, communityId: null)).Sum(row => row.Quantity));
             await publisher.PublishAsync(
                 ParishMaterialStockChanged.EventType,
                 ParishMaterialStockChanged.Version,
@@ -572,5 +587,5 @@ public sealed class ParishDistributionProjector(
                 })
                 .OrderBy(item => item.MaterialName, StringComparer.CurrentCulture)
                 .ToList(),
-            distribution.Version);
+            distribution.Version, distribution.CommunityId);
 }

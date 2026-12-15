@@ -8,6 +8,16 @@ public static class InternalNotificationAudienceEndpoints
 {
     public static void MapInternalNotificationAudienceEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/internal/users/{userId:guid}/work-area-responsibilities", async (
+            Guid userId, IWorkAreaRepository workAreas, HttpContext context, CancellationToken ct) =>
+        {
+            if (userId == Guid.Empty)
+                return Results.Problem(statusCode: 400, title: "A non-empty userId is required.");
+            var hasResponsibilities = await workAreas.HasUserResponsibilitiesAsync(userId, ct);
+            return Results.Ok(ApiResults.Ok(new { hasResponsibilities }, context));
+        }).WithName("internalGetUserWorkAreaResponsibilities")
+            .AllowAnonymous().AddEndpointFilter<InternalApiKeyFilter>().ExcludeFromDescription();
+
         app.MapGet("/internal/notification-audience", async (Guid parishId, Guid seasonId,
             INotificationAudienceQuery query, HttpContext context, CancellationToken ct) =>
         {

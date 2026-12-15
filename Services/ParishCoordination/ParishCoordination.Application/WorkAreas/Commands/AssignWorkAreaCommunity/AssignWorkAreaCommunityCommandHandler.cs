@@ -77,6 +77,13 @@ public sealed class AssignWorkAreaCommunityCommandHandler(
             }
         }
 
+        if (command.CommunityId != workArea.CommunityId)
+        {
+            throw new DomainException("WORK_AREA_TRANSFER_SAFETY_UNAVAILABLE",
+                "Ownership transfer requires TaskExecution and material dependency safety checks. These checks are unavailable; ownership and assignments were preserved.",
+                StatusCodes.Status503ServiceUnavailable);
+        }
+
         var assignmentChanged = workArea.AssignCommunity(
             command.CommunityId,
             DateTimeOffset.UtcNow);
@@ -104,19 +111,15 @@ public sealed class AssignWorkAreaCommunityCommandHandler(
             currentUser.Role,
             GrottoWorksRoles.Admin,
             StringComparison.Ordinal);
-        var isParishUser = string.Equals(
-            currentUser.Role,
-            GrottoWorksRoles.Parish,
-            StringComparison.Ordinal);
 
-        if (isAdmin || isParishUser)
+        if (isAdmin)
         {
             return;
         }
 
         throw new DomainException(
             "WORK_AREA_ACCESS_DENIED",
-            "Only parish coordinators can assign a work area community.",
+            "Only ADMIN can change work area ownership.",
             StatusCodes.Status403Forbidden);
     }
 }

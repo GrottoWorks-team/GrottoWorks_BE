@@ -31,7 +31,7 @@ public sealed record AdminUserDto(
             user.Status,
             user.ParishId,
             user.Role?.Code ?? string.Empty,
-            user.VolunteerProfile?.CommunityId,
+            user.CommunityId,
             user.PasswordHash is not null,
             user.CreatedAt,
             user.UpdatedAt,

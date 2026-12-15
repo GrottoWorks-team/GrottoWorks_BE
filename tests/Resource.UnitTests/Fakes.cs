@@ -97,7 +97,7 @@ public sealed class FakeIntegrationEventPublisher : IIntegrationEventPublisher
     }
 }
 
-public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = null) : ICurrentUser
+public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = null, Guid? communityId = null) : ICurrentUser
 {
     public bool IsAuthenticated => true;
 
@@ -107,7 +107,7 @@ public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = n
 
     public Guid? ParishId { get; } = parishId;
 
-    public Guid? CommunityId => null;
+    public Guid? CommunityId => communityId;
 }
 
 public sealed class FakeScopeStore : Resource.Application.Scope.IWorkAreaScopeStore
@@ -540,15 +540,15 @@ public sealed class FakeParishReturnStore : Resource.Application.Inventory.IPari
 
     public Task<T> InTransactionAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default) => operation();
 
-    public Task<Resource.Domain.Inventory.ParishReturn?> GetAsync(Guid parishReturnId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Returns.FirstOrDefault(parishReturn => parishReturn.ParishReturnId == parishReturnId));
+    public Task<Resource.Domain.Inventory.ParishReturn?> GetAsync(Guid parishReturnId, CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult(Returns.FirstOrDefault(parishReturn => parishReturn.CommunityId == communityId && parishReturn.ParishReturnId == parishReturnId));
 
     public Task<PagedResult<Resource.Domain.Inventory.ParishReturn>> SearchAsync(
         Resource.Application.Inventory.ParishReturnSearch search,
         CancellationToken cancellationToken = default)
     {
         var rows = Returns
-            .Where(parishReturn => parishReturn.ParishId == search.ParishId &&
+            .Where(parishReturn => parishReturn.CommunityId == search.CommunityId && parishReturn.ParishId == search.ParishId &&
                                    (search.SeasonId is null || parishReturn.SeasonId == search.SeasonId) &&
                                    (search.WorkAreaIds is null || search.WorkAreaIds.Contains(parishReturn.SourceWorkAreaId)) &&
                                    (search.Status is null || parishReturn.Status == search.Status))
@@ -906,8 +906,8 @@ public sealed class FakeParishInventoryStore : Resource.Application.Inventory.IP
 
     public void Append(Resource.Domain.Inventory.ParishMaterialTransaction transaction) => Ledger.Add(transaction);
 
-    public Task<bool> OpeningStockExistsAsync(Guid parishId, Guid seasonId, Guid materialId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Ledger.Any(transaction => transaction.ParishId == parishId && transaction.SeasonId == seasonId &&
+    public Task<bool> OpeningStockExistsAsync(Guid parishId, Guid seasonId, Guid materialId, CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult(Ledger.Any(transaction => transaction.CommunityId == communityId && transaction.ParishId == parishId && transaction.SeasonId == seasonId &&
                                                   transaction.MaterialId == materialId &&
                                                   transaction.Type == Resource.Domain.Inventory.TransactionType.OpeningStock));
 
@@ -915,9 +915,9 @@ public sealed class FakeParishInventoryStore : Resource.Application.Inventory.IP
         Guid parishId,
         Guid seasonId,
         Guid? materialId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
         Task.FromResult<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>>(Ledger
-            .Where(transaction => transaction.ParishId == parishId && transaction.SeasonId == seasonId &&
+            .Where(transaction => transaction.CommunityId == communityId && transaction.ParishId == parishId && transaction.SeasonId == seasonId &&
                                   (materialId is null || transaction.MaterialId == materialId))
             .GroupBy(transaction => transaction.MaterialId)
             .Select(group => new Resource.Application.Inventory.ParishQuantityByMaterial(group.Key, group.Sum(transaction => transaction.Quantity)))
@@ -927,7 +927,7 @@ public sealed class FakeParishInventoryStore : Resource.Application.Inventory.IP
         Resource.Application.Inventory.ParishTransactionQuery query,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.ParishMaterialTransaction>>(Ledger
-            .Where(transaction => transaction.ParishId == query.ParishId && transaction.SeasonId == query.SeasonId &&
+            .Where(transaction => transaction.CommunityId == query.CommunityId && transaction.ParishId == query.ParishId && transaction.SeasonId == query.SeasonId &&
                                   transaction.MaterialId == query.MaterialId &&
                                   (query.From is null || transaction.TransactionDate >= query.From) &&
                                   (query.To is null || transaction.TransactionDate <= query.To))
@@ -951,15 +951,15 @@ public sealed class FakeParishDistributionStore : Resource.Application.Inventory
 
     public Task<T> InTransactionAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default) => operation();
 
-    public Task<Resource.Domain.Inventory.ParishDistribution?> GetAsync(Guid distributionId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Distributions.FirstOrDefault(distribution => distribution.ParishDistributionId == distributionId));
+    public Task<Resource.Domain.Inventory.ParishDistribution?> GetAsync(Guid distributionId, CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult(Distributions.FirstOrDefault(distribution => distribution.CommunityId == communityId && distribution.ParishDistributionId == distributionId));
 
     public Task<PagedResult<Resource.Domain.Inventory.ParishDistribution>> SearchAsync(
         Resource.Application.Inventory.ParishDistributionSearch search,
         CancellationToken cancellationToken = default)
     {
         var rows = Distributions
-            .Where(distribution => distribution.ParishId == search.ParishId &&
+            .Where(distribution => distribution.CommunityId == search.CommunityId && distribution.ParishId == search.ParishId &&
                                    (search.SeasonId is null || distribution.SeasonId == search.SeasonId) &&
                                    (search.WorkAreaIds is null || search.WorkAreaIds.Contains(distribution.TargetWorkAreaId)) &&
                                    (search.Status is null || distribution.Status == search.Status))
@@ -975,8 +975,8 @@ public sealed class FakeParishDistributionStore : Resource.Application.Inventory
         Guid targetWorkAreaId,
         Guid seasonId,
         Resource.Domain.Inventory.ParishDistributionKind kind,
-        CancellationToken cancellationToken = default) =>
-        Task.FromResult(Distributions.Any(distribution => distribution.TargetWorkAreaId == targetWorkAreaId &&
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult(Distributions.Any(distribution => distribution.CommunityId == communityId && distribution.TargetWorkAreaId == targetWorkAreaId &&
                                                           distribution.SeasonId == seasonId &&
                                                           distribution.Kind == kind &&
                                                           distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled));
@@ -986,9 +986,9 @@ public sealed class FakeParishDistributionStore : Resource.Application.Inventory
         Guid seasonId,
         Resource.Domain.Inventory.ParishDistributionKind? kind,
         Guid? purchaseRequestId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
         Task.FromResult<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>>(Distributions
-            .Where(distribution => distribution.TargetWorkAreaId == targetWorkAreaId &&
+            .Where(distribution => distribution.CommunityId == communityId && distribution.TargetWorkAreaId == targetWorkAreaId &&
                                    distribution.SeasonId == seasonId &&
                                    distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled &&
                                    (kind is null || distribution.Kind == kind) &&
@@ -1001,9 +1001,9 @@ public sealed class FakeParishDistributionStore : Resource.Application.Inventory
 
     public Task<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>> GetReceivedUsableQuantitiesAsync(
         Guid purchaseRequestId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
         Task.FromResult<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>>(Distributions
-            .Where(distribution => distribution.PurchaseRequestId == purchaseRequestId &&
+            .Where(distribution => distribution.CommunityId == communityId && distribution.PurchaseRequestId == purchaseRequestId &&
                                    distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled)
             .SelectMany(distribution => distribution.Items)
             .Where(item => item.ReceivedUsableQuantity is not null)
@@ -1028,7 +1028,7 @@ public sealed class FakeParishStockLock : Resource.Application.Inventory.IParish
     public Task<Resource.Application.Abstractions.IStockLease> AcquireAsync(
         Guid parishId,
         Guid seasonId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Guid? communityId = null)
     {
         Acquired++;
         return Task.FromResult<Resource.Application.Abstractions.IStockLease>(new Lease(this));

@@ -8,10 +8,12 @@ namespace NotificationAudit.UnitTests;
 
 public sealed class NotificationReadHandlerTests
 {
-    [Fact]
-    public async Task Read_uses_the_current_users_identity_and_unknown_or_foreign_id_is_not_found()
+    [Theory]
+    [InlineData("VOLUNTEER")]
+    [InlineData("COMMUNITY")]
+    public async Task Read_uses_the_current_users_identity_and_unknown_or_foreign_id_is_not_found(string role)
     {
-        var user = new FileFinalizationTests.User();
+        var user = new FileFinalizationTests.User { Role = role };
         var store = new Notifications { Exists = true };
         var id = Guid.NewGuid();
         var handler = new MarkNotificationReadHandler(user, store, TimeProvider.System);

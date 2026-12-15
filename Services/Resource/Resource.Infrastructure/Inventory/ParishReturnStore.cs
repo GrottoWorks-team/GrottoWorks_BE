@@ -30,10 +30,10 @@ public sealed class ParishReturnStore(ResourceDbContext dbContext) : IParishRetu
         }
     }
 
-    public Task<ParishReturn?> GetAsync(Guid parishReturnId, CancellationToken cancellationToken = default) =>
+    public Task<ParishReturn?> GetAsync(Guid parishReturnId, CancellationToken cancellationToken = default, Guid? communityId = null) =>
         dbContext.ParishReturns
             .Include(parishReturn => parishReturn.Items)
-            .FirstOrDefaultAsync(parishReturn => parishReturn.ParishReturnId == parishReturnId, cancellationToken);
+            .FirstOrDefaultAsync(parishReturn => parishReturn.CommunityId == communityId && parishReturn.ParishReturnId == parishReturnId, cancellationToken);
 
     public async Task<PagedResult<ParishReturn>> SearchAsync(
         ParishReturnSearch search,
@@ -41,7 +41,7 @@ public sealed class ParishReturnStore(ResourceDbContext dbContext) : IParishRetu
     {
         var query = dbContext.ParishReturns.AsNoTracking()
             .Include(parishReturn => parishReturn.Items)
-            .Where(parishReturn => parishReturn.ParishId == search.ParishId);
+            .Where(parishReturn => parishReturn.CommunityId == search.CommunityId && parishReturn.ParishId == search.ParishId);
         if (search.SeasonId is { } seasonId)
         {
             query = query.Where(parishReturn => parishReturn.SeasonId == seasonId);

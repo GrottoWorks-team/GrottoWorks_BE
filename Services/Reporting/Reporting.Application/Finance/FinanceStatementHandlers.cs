@@ -87,7 +87,7 @@ public sealed class FinanceFiguresBuilder(
 internal static class FinanceStatementAccess
 {
     private static readonly string[] Readers =
-        [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer];
+        [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Volunteer];
 
     public static Guid RequireReader(ICurrentUser currentUser)
     {
@@ -133,6 +133,17 @@ public sealed class GetFinanceStatementQueryHandler(
     {
         var parishId = FinanceStatementAccess.RequireReader(currentUser);
         var statement = await store.GetAsync(parishId, seasonId, cancellationToken);
+
+        // 07/12/2026: TNV chỉ thấy bản quyết toán ĐÃ CÔNG BỐ (không xem bản nháp / bản xem trước của ban hành giáo).
+        if (currentUser.Role == GrottoWorksRoles.Volunteer &&
+            (statement is null || statement.Status != FinanceStatementStatus.Published))
+        {
+            throw new DomainRuleException(
+                "FINANCE_STATEMENT_NOT_PUBLISHED",
+                "The finance statement has not been published for this season yet.",
+                DomainErrorKind.Forbidden);
+        }
+
         if (statement is not null)
         {
             return FinanceStatementProjection.ToDto(statement);

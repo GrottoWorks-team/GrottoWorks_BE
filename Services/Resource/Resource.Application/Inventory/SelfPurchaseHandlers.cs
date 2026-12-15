@@ -155,9 +155,9 @@ public sealed class ListSelfPurchaseReceiptsQueryHandler(
 /// <summary>
 /// Emergency purchase during a task (26/11/2026, rule change): a volunteer with an ACCEPTED assignment on a running task
 /// may buy materials themselves ONLY when the goods cost less than <see cref="SelfPurchaseReceipt.EmergencyPurchaseLimit"/>.
-/// The invoice photo is mandatory, the stock enters the work-area ledger immediately, and the receipt is flagged
-/// <c>VOLUNTEER_EMERGENCY</c> so the material officer/parish can review it later. Larger shortages never take this path —
-/// the material officer raises a supplementary supply request to the parish.
+/// The invoice photo is mandatory and the receipt is flagged <c>VOLUNTEER_EMERGENCY</c>. It is direct-to-task material,
+/// not work-area stock; verified leftovers enter stock only through the task material report. Larger shortages go through
+/// a supplementary supply request to the parish. MO uses the same receipt flow for a task leader's reimbursement.
 /// </summary>
 public sealed record RecordEmergencyPurchaseCommand(
     Guid TaskId,
@@ -166,15 +166,14 @@ public sealed record RecordEmergencyPurchaseCommand(
     DateOnly? PurchaseDate,
     IReadOnlyCollection<SelfPurchaseLineInput> Lines,
     IReadOnlyCollection<Guid> InvoiceFileIds,
-    string? Note);
+    string? Note,
+    Guid? PayeeUserId = null);
 
 public sealed class RecordEmergencyPurchaseCommandHandler(
     WorkAreaAccess access,
     ITaskProjectionStore tasks,
     IMaterialCatalogStore catalog,
     ISelfPurchaseStore store,
-    IInventoryStore inventory,
-    ShortageTracker shortages,
     IFileVerifier files,
     ICurrentUser currentUser,
     IUnitOfWork unitOfWork)
@@ -183,10 +182,9 @@ public sealed class RecordEmergencyPurchaseCommandHandler(
         unitOfWork.ExecuteAsync(() => HandleInTransactionAsync(command, leaderReimbursement: false, cancellationToken), cancellationToken);
 
     /// <summary>
-    /// 02/12/2026: trưởng nhóm nhiệm vụ tự bỏ tiền mua vật tư thiếu, mang hoá đơn về cho MO nhập — cùng bảng nhưng source
-    /// <see cref="SelfPurchaseReceipt.SourceTaskLeaderReimbursement"/> và người nhận hoàn tiền là người gửi.
+    /// MO records an expense the task leader already paid; only parish approval posts the expense to Finance.
     /// </summary>
-    public Task<SelfPurchaseReceiptDto> HandleLeaderReimbursementAsync(
+    public Task<SelfPurchaseReceiptDto> HandleTaskLeaderReimbursementAsync(
         RecordEmergencyPurchaseCommand command,
         CancellationToken cancellationToken = default) =>
         unitOfWork.ExecuteAsync(() => HandleInTransactionAsync(command, leaderReimbursement: true, cancellationToken), cancellationToken);
@@ -196,13 +194,17 @@ public sealed class RecordEmergencyPurchaseCommandHandler(
     {
         var task = await tasks.GetAsync(command.TaskId, cancellationToken)
             ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
-        var isAssignee = task.AssigneeUserIds.Contains(currentUser.UserId);
-        // 02/12/2026: trưởng nhóm nhiệm vụ (người lập việc) cũng được gửi hoá đơn hoàn tiền, không bắt buộc là người nhận việc.
-        var isTaskLeader = leaderReimbursement && task.CreatedByUserId == currentUser.UserId;
-        if (!isAssignee && !isTaskLeader)
+        if (leaderReimbursement && currentUser.Role != GrottoWorksRoles.MaterialOfficer)
+        {
+            throw DomainRuleException.Forbidden("TASK_REIMBURSEMENT_MO_REQUIRED",
+                "Only the material officer can record a task leader reimbursement.");
+        }
+
+        if (!leaderReimbursement &&
+            (currentUser.Role != GrottoWorksRoles.Volunteer || !task.AssigneeUserIds.Contains(currentUser.UserId)))
         {
             throw DomainRuleException.Forbidden("EMERGENCY_PURCHASE_NOT_ASSIGNEE",
-                "Only a volunteer assigned to this task or its leader can record this purchase.");
+                "Only a volunteer assigned to this task can record an emergency purchase.");
         }
 
         if (task.Status != ProjectedTaskStatus.InProgress)
@@ -211,8 +213,25 @@ public sealed class RecordEmergencyPurchaseCommandHandler(
                 "An emergency purchase can only be recorded while the task is in progress.");
         }
 
-        var scope = await access.ForReadAsync(task.WorkAreaId, cancellationToken);
+        var scope = leaderReimbursement
+            ? await access.ForMaterialOfficerWriteAsync(task.WorkAreaId, cancellationToken)
+            : await access.ForReadAsync(task.WorkAreaId, cancellationToken);
         WorkAreaAccess.EnsureWritable(scope);
+
+        // 08/12/2026: MO records the expense for whoever actually paid — the task leader by default, or a volunteer
+        // of the task (the person who bought the goods and still holds the invoice).
+        var payeeUserId = currentUser.UserId;
+        if (leaderReimbursement)
+        {
+            payeeUserId = command.PayeeUserId ?? task.CreatedByUserId
+                ?? throw new DomainRuleException("TASK_LEADER_NOT_FOUND", "This task has no leader to reimburse.");
+            if (payeeUserId != task.CreatedByUserId && !task.AssigneeUserIds.Contains(payeeUserId))
+            {
+                throw DomainRuleException.Validation(
+                    "TASK_REIMBURSEMENT_PAYEE_INVALID",
+                    "The person receiving the reimbursement must be the task leader or a volunteer assigned to the task.");
+            }
+        }
 
         var materials = (await catalog.GetMaterialsAsync(command.Lines.Select(line => line.MaterialId).Distinct().ToList(), cancellationToken))
             .ToDictionary(material => material.MaterialId);
@@ -236,27 +255,13 @@ public sealed class RecordEmergencyPurchaseCommandHandler(
             command.BuyerName, command.SupplierName, command.PurchaseDate ?? today,
             command.Lines, command.InvoiceFileIds, command.Note, today, now,
             task.TaskId, leaderReimbursement ? SelfPurchaseReceipt.SourceTaskLeaderReimbursement : SelfPurchaseReceipt.SourceVolunteerEmergency,
-            currentUser.UserId);
+            payeeUserId);
 
         await using var reservation = await files.ReserveAsync(
             receipt.InvoiceFileIds, FilePurposes.PurchaseReceipt, currentUser.UserId, receipt.SelfPurchaseReceiptId, cancellationToken);
 
-        var before = new List<ShortageTracker.Snapshot>();
-        foreach (var item in receipt.Items)
-        {
-            before.Add(await shortages.CaptureAsync(scope, item.MaterialId, cancellationToken));
-            inventory.Append(MaterialTransaction.Post(
-                scope.WorkAreaId, item.MaterialId, TransactionType.PurchaseDelivery, item.Quantity, now, currentUser.UserId,
-                $"Mua khẩn cấp trong task {task.Name}", TransactionReferenceType.SelfPurchaseItem, item.SelfPurchaseItemId));
-        }
-
         store.Add(receipt);
         await store.SaveChangesAsync(cancellationToken);
-
-        foreach (var snapshot in before)
-        {
-            await shortages.PublishIfChangedAsync(snapshot, cancellationToken);
-        }
 
         return SelfPurchaseReceiptDto.From(receipt, materials);
     }

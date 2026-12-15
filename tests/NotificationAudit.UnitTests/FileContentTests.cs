@@ -51,4 +51,22 @@ public sealed class FileContentTests
         (await act.Should().ThrowAsync<DomainException>()).Which.Code.Should().Be("FILE_NOT_FOUND");
         fixture.Storage.Downloaded.Should().BeEmpty();
     }
+
+    /// <summary>
+    /// 07/12/2026: row `file_object` còn nhưng object đã mất khỏi bucket (seed giữ metadata, bucket bị dời/xoá).
+    /// Phải là 404 (lỗi dữ liệu) chứ không phải 503 (storage sập) để FE hiện "file không tồn tại" thay vì thử lại.
+    /// </summary>
+    [Fact]
+    public async Task A_file_whose_object_vanished_returns_not_found_not_storage_unavailable()
+    {
+        var fixture = new FileFinalizationTests.Fixture("model/gltf-binary", 1540, FilePurpose.DesignAsset);
+        fixture.File.Complete("completed/catalog", new string('d', 64), DateTimeOffset.UtcNow);
+        fixture.Storage.MissingObject = true;
+
+        var act = () => Handler(fixture).HandleAsync(fixture.File.Id, default);
+
+        var error = (await act.Should().ThrowAsync<DomainException>()).Which;
+        error.Code.Should().Be("FILE_NOT_FOUND");
+        error.StatusCode.Should().Be(404);
+    }
 }

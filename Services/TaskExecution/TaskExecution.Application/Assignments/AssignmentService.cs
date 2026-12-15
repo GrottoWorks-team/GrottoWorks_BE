@@ -151,7 +151,8 @@ public sealed partial class AssignmentService(IAssignmentStore assignments, ITas
     public async Task<IReadOnlyList<AssignmentDto>> ListAsync(Guid taskId, CancellationToken cancellationToken = default)    {
         var task = await tasks.GetByIdAsync(taskId, cancellationToken)
             ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
-        await scopeAccess.GetWorkAreaForLeaderReadAsync(task.WorkAreaId, cancellationToken);
+        // 08/12/2026: MO của khu cũng đọc được để chọn người nhận tiền hoàn ứng (chỉ đọc).
+        await scopeAccess.GetWorkAreaForLeaderOrMaterialOfficerReadAsync(task.WorkAreaId, cancellationToken);
         return (await assignments.ListAsync(taskId, cancellationToken))
             .Where(row => row.Type is AssignmentType.Direct or AssignmentType.Support || row.Status != AssignmentStatus.Pending)
             .Select(row => AssignmentDto.From(row)).ToList();

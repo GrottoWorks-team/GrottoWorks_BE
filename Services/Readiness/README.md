@@ -62,6 +62,9 @@ Ngoài parish → 404; season ARCHIVED → 409 `SEASON_READ_ONLY`.
   trong cùng transaction với projection.
 - `confirmAreaReadiness`: work area phải ở `READINESS_REVIEW` (mọi task không CANCELLED đã COMPLETED — BA 9.2, BR-73), nếu
   không 409 `WORK_AREA_NOT_IN_READINESS_REVIEW`; mọi item bắt buộc PASSED, nếu không 409 `READINESS_MANDATORY_NOT_PASSED` (BR-52).
+  Từ 07/12/2026: khu đang `NEEDS_CORRECTION` do vừa reopen vẫn được xác nhận **khi `task_projection` không còn task mở**
+  (leader nộp lại checklist mà không lập corrective task) — trước đây kẹt vĩnh viễn ở 409. Task `DISMANTLE` đang chạy
+  không tính là task mở (thu dọn cuối mùa không phải điều kiện hoàn thành khu — F-TSK-24).
   `reopenReadinessCheck`: chỉ READY, lý do bắt buộc (BR-53).
 - Version của checklist bảo vệ mọi thay đổi item (DbContext đánh dấu checklist modified khi item đổi → `xmin` tăng);
   response item trả `checkVersion` để gửi `If-Match` lần sau.

@@ -76,7 +76,22 @@ Completion copies the pending upload to a fresh private key, then inspects that 
 
 Deletion commits a metadata tombstone before removing the object. Storage failures return `503`; retrying deletion retries removal even when the tombstone is already present. A failed database commit leaves the live object untouched.
 
-Private copies abandoned by failed metadata writes/validation and pending objects left by failed cleanup still need the storage-retention cleanup worker in the integration follow-up. They are never returned as completed file references.
+Storage cleanup is disabled by default (`SystemJobs:CleanupEnabled=false`). Docker maps
+`SYSTEM_JOBS_CLEANUP_ENABLED` and `SYSTEM_JOBS_CLEANUP_DRY_RUN` from `.env`; dry run defaults to
+`true`. Enabling the worker alone only logs eligible objects and never deletes objects or changes metadata.
+
+When deletion is explicitly enabled with dry run off, the worker only removes objects older than
+24 hours whose exact key matches a known file tombstone (`Deleted`), or a known completed system
+job artifact whose explicit retention has expired and whose file/reference match. Uploaded,
+attached, reserved and pending files remain protected. A missing row, a different key or an abandoned
+job attempt is retained for manual reconciliation, never treated as evidence of an orphan.
+The worker logs retained unknown keys, dry-run candidates, approved deletion reasons and successful deletions.
+
+Use separate buckets for local and deployed environments. Do not enable deletion while a database
+restore or seed reset is in progress; missing metadata after reset does not authorize deleting storage.
+Existing orphan/private copies require manual review. The upload completion path still removes only
+its own pending copy after the completed file's metadata commits. User-requested delete APIs keep
+their existing behavior. R2 lifecycle rules are independent and must be reviewed separately.
 
 ## Internal attachment protocol
 

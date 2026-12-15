@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using ParishCoordination.Application.WorkAreas;
 using ParishCoordination.Domain.Enums;
@@ -71,7 +72,7 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         {
             if (stored.WorkAreaId != incoming.WorkAreaId || stored.SeasonId != incoming.SeasonId ||
                 stored.ParishId != incoming.ParishId || stored.Kind != incoming.Kind ||
-                !SameEnvelope(stored.Envelope, incoming.Envelope))
+                !SameEnvelope(stored.Envelope, incoming.Envelope, stored.Kind == "task.snapshot"))
                 throw new FormatException("An event ID was reused for a different lifecycle message.");
             if (stored.ProcessedAt.HasValue) { await transaction.CommitAsync(cancellationToken); return; }
         }
@@ -82,13 +83,22 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private static bool SameEnvelope(string stored, string incoming)
+    private static bool SameEnvelope(string stored, string incoming, bool isTaskSnapshot)
     {
         // jsonb rewrites whitespace and object key order. Compare every JSON value, not its storage formatting.
         // Capture time, parent snapshots, unknown fields and array order remain part of the immutable envelope.
         using var storedJson = JsonDocument.Parse(stored);
         using var incomingJson = JsonDocument.Parse(incoming);
-        return JsonElement.DeepEquals(storedJson.RootElement, incomingJson.RootElement);
+        if (JsonElement.DeepEquals(storedJson.RootElement, incomingJson.RootElement)) return true;
+        if (!isTaskSnapshot) return false;
+
+        // This optional field was added after snapshots were already stored. Missing and null
+        // mean the same thing; an actual creator or any other changed value remains immutable.
+        var storedObject = JsonNode.Parse(stored)!.AsObject();
+        var incomingObject = JsonNode.Parse(incoming)!.AsObject();
+        if (storedObject["createdByUserId"] is null) storedObject.Remove("createdByUserId");
+        if (incomingObject["createdByUserId"] is null) incomingObject.Remove("createdByUserId");
+        return JsonNode.DeepEquals(storedObject, incomingObject);
     }
 
     public async Task RecoverAreaAsync(Guid areaId, CancellationToken cancellationToken)

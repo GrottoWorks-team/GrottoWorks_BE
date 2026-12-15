@@ -81,6 +81,18 @@ public static class StocktakeEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // 07/12/2026: kho tổng "lưu thật" thẳng từ bản nháp (không cần bước duyệt của người thứ hai).
+        group.MapPost("/{stocktakeId:guid}/finalize", FinalizeAsync)
+            .WithName("finalizeStocktake")
+            .RequireAuthorization(policy => policy.RequireRole(Writers))
+            .Accepts<VersionedCommandRequest>("application/json")
+            .Produces<ApiResponse<StocktakeDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/{stocktakeId:guid}/approve", ApproveAsync)
             .WithName("approveStocktake")
             .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish))
@@ -170,6 +182,21 @@ public static class StocktakeEndpoints
         CancellationToken cancellationToken) =>        Results.Ok(ApiResults.Ok(
             await handler.HandleAsync(
                 new SubmitStocktakeCommand(
+                    stocktakeId,
+                    VersionHeader.Resolve(request.Version, httpContext, "STOCKTAKE_VERSION_MISMATCH")),
+                cancellationToken),
+            httpContext));
+
+    /// <summary>07/12/2026: kho tổng "lưu thật" một phiên đang nháp — khoá số + ghi điều chỉnh sổ kho.</summary>
+    private static async Task<IResult> FinalizeAsync(
+        Guid stocktakeId,
+        VersionedCommandRequest request,
+        HttpContext httpContext,
+        FinalizeStocktakeCommandHandler handler,
+        CancellationToken cancellationToken) =>
+        Results.Ok(ApiResults.Ok(
+            await handler.HandleAsync(
+                new FinalizeStocktakeCommand(
                     stocktakeId,
                     VersionHeader.Resolve(request.Version, httpContext, "STOCKTAKE_VERSION_MISMATCH")),
                 cancellationToken),

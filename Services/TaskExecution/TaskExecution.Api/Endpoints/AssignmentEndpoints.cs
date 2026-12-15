@@ -34,7 +34,7 @@ public static class AssignmentEndpoints
             .Produces<ProblemDetails>(403).Produces<ProblemDetails>(404).Produces<ProblemDetails>(409)
             .Produces<ProblemDetails>(412).Produces<ProblemDetails>(422).Produces<ProblemDetails>(503);
         group.MapGet("/tasks/{taskId:guid}/assignments", ListAsync).WithName("listTaskAssignments")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer))
             .Produces<ApiResponse<IReadOnlyList<AssignmentDto>>>().Produces<ProblemDetails>(400)
             .Produces<ProblemDetails>(401).Produces<ProblemDetails>(403).Produces<ProblemDetails>(404);
         group.MapGet("/users/me/assignments", MyAssignmentsAsync).WithName("listMyAssignments")

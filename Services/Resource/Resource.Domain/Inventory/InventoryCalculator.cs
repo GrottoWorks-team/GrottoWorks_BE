@@ -13,7 +13,8 @@ public sealed record InventoryFigures(
 
 public static class InventoryCalculator
 {
-    /// <param name="required">Sum of ACTIVE requirements (0 when the material is not required).</param>
+    /// <param name="required">Nhu cầu thực của các nhiệm vụ trong khu (task material plan). Ước lượng ban đầu của
+    /// giáo xứ chỉ là trần phân bổ, không gộp vào đây (0 khi vật tư không được nhiệm vụ nào khai).</param>
     /// <param name="ledgerTotal">SUM(transaction_quantity) of the ledger — confirmed available quantity.</param>
     /// <param name="activeAllocated">Allocated quantity (F-RES-15); usable task returns come back through the ledger.</param>
     /// <param name="taskReturned">Part of <paramref name="ledgerTotal"/> posted as <c>TASK_RETURN</c>. Allocations are never

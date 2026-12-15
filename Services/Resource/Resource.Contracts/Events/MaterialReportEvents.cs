@@ -3,12 +3,13 @@ namespace Resource.Contracts.Events;
 /// <summary>One allocation item in a material report. Verified fields are null until the officer verified.</summary>
 public sealed record MaterialReportLine(
     Guid ReportItemId,
-    Guid MaterialAllocationItemId,
+    Guid? MaterialAllocationItemId,
     Guid MaterialId,
     decimal AllocatedQuantity,
     decimal Remaining,
     decimal Damaged,
-    decimal Lost);
+    decimal Lost,
+    Guid? SelfPurchaseItemId = null);
 
 /// <summary>
 /// <c>material-report.submitted</c> (API Contract v1.3.2 §8) — publisher Resource (Vũ), consumers NotificationAudit

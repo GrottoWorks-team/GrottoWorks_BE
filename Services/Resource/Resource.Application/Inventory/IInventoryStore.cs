@@ -40,7 +40,11 @@ public interface IInventoryStore
         Guid? materialId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Required quantity of ACTIVE requirements per (work area, material).</summary>
+    /// <summary>
+    /// Required quantity per (work area, material): the actual need declared by the area's tasks
+    /// (<c>task_material_plan</c>). The parish's initial estimate is only the cap for the initial hand-down and is
+    /// used here just for an area that has no task plan rows yet (legacy/seed data).
+    /// </summary>
     Task<IReadOnlyList<QuantityByMaterial>> GetRequiredTotalsAsync(
         IReadOnlyCollection<Guid> workAreaIds,
         Guid? materialId,

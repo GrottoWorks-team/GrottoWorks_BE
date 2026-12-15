@@ -22,6 +22,7 @@ public sealed class MaterialReportTests
     private readonly FakeInventoryStore _inventory;
     private readonly FakeTaskProjectionStore _tasks = new();
     private readonly FakeTaskMaterialReportStore _reports = new();
+    private readonly FakeSelfPurchaseStore _selfPurchases = new();
     private readonly FakeIntegrationEventPublisher _events = new();
     private readonly WorkAreaScope _area;
     private readonly Material _cable;
@@ -49,7 +50,7 @@ public sealed class MaterialReportTests
     private FakeCurrentUser Officer(Guid? id = null) => new(id ?? _officer, GrottoWorksRoles.MaterialOfficer, Parish);
 
     private MaterialReportContext Context(FakeCurrentUser user) =>
-        new(_tasks, new FakeAllocationStore(_inventory), _reports, _catalog, new WorkAreaAccess(_scopes, user));
+        new(_tasks, new FakeAllocationStore(_inventory), _selfPurchases, _reports, _catalog, new WorkAreaAccess(_scopes, user));
 
     private SubmitMaterialReportCommandHandler Submit(FakeCurrentUser? user = null)
     {
@@ -78,9 +79,30 @@ public sealed class MaterialReportTests
             "Xong việc");
 
     private VerifyMaterialReportCommand Verified(TaskMaterialReportDto report, decimal cableRemaining = 7, decimal cableDamaged = 2, decimal cableLost = 1) =>
-        new(report.Id, report.Version,
-            [new VerifiedLineInput(report.Items.Single(i => i.MaterialId == _cable.MaterialId).Id, cableRemaining, cableDamaged, cableLost),
-             new VerifiedLineInput(report.Items.Single(i => i.MaterialId == _bulb.MaterialId).Id, 0, 1, 0)]);
+        new(report.Id, report.Version, report.Items.Select(item =>
+        {
+            if (item.SelfPurchaseItemId is not null)
+            {
+                return new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, item.ReportedDamagedQuantity, item.ReportedLostQuantity);
+            }
+
+            return item.MaterialAllocationItemId == ItemOf(_cable)
+                ? new VerifiedLineInput(item.Id, cableRemaining, cableDamaged, cableLost)
+                : new VerifiedLineInput(item.Id, 0, 1, 0);
+        }).ToList());
+
+    private Resource.Domain.Purchases.SelfPurchaseReceipt AddTaskPurchase(decimal quantity = 3)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var receipt = Resource.Domain.Purchases.SelfPurchaseReceipt.Record(
+            _area.WorkAreaId, Parish, _area.SeasonId, _volunteer, "Task leader", "Supplier", today,
+            [new Resource.Domain.Purchases.SelfPurchaseLineInput(_cable.MaterialId, quantity, 10_000m)],
+            [Guid.NewGuid()], null, today, now, _task.TaskId,
+            Resource.Domain.Purchases.SelfPurchaseReceipt.SourceVolunteerEmergency, _volunteer);
+        _selfPurchases.Add(receipt);
+        return receipt;
+    }
 
     private static async Task<DomainRuleException> Fails(Func<Task> act) =>
         (await act.Should().ThrowAsync<DomainRuleException>()).Which;
@@ -101,6 +123,30 @@ public sealed class MaterialReportTests
         var payload = _events.Events.Single().Payload.Should().BeOfType<MaterialReportSubmitted>().Which;
         payload.MaterialOfficerUserId.Should().Be(_officer);
         payload.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Task_purchase_does_not_enter_stock_until_verified_remaining_is_returned()
+    {
+        var purchase = AddTaskPurchase();
+        _inventory.Ledger.Should().ContainSingle(); // Opening stock only; the task purchase is not a stock receipt.
+
+        var reportItems = Report().Items.Append(
+            new ReportedLineInput(null, 2, 0, 0, null, purchase.Items.Single().SelfPurchaseItemId)).ToList();
+        var report = await Submit().HandleAsync(new SubmitMaterialReportCommand(_task.TaskId, reportItems, "Task done"));
+        var purchaseLine = report.Items.Single(item => item.SelfPurchaseItemId == purchase.Items.Single().SelfPurchaseItemId);
+        purchaseLine.AllocatedQuantity.Should().Be(3);
+
+        var verification = new VerifyMaterialReportCommand(report.Id, report.Version,
+            report.Items.Select(item => new VerifiedLineInput(
+                item.Id,
+                item.SelfPurchaseItemId is null ? 0 : 2,
+                item.SelfPurchaseItemId is null ? 0 : 0,
+                item.SelfPurchaseItemId is null ? 0 : 1)).ToList());
+        await Verify().HandleAsync(verification);
+
+        _inventory.Ledger.Where(row => row.Type == TransactionType.TaskReturn)
+            .Should().ContainSingle(row => row.Quantity == 2 && row.MaterialId == _cable.MaterialId);
     }
 
     [Fact]
@@ -157,30 +203,98 @@ public sealed class MaterialReportTests
     }
 
     [Fact]
-    public async Task Verifying_a_dismantle_report_never_returns_the_same_material_twice()
+    public async Task Dismantle_report_reconciles_only_what_the_construction_task_left_on_site()
     {
-        // 06/12/2026: dòng đã về kho qua báo cáo của nhiệm vụ khác thì nghiệm thu báo cáo thu dọn KHÔNG cộng tồn nữa.
-        var first = await Submit().HandleAsync(Report());
-        await Verify().HandleAsync(Verified(first));
+        // 09/12/2026: nhiệm vụ xây dựng đã nghiệm thu phần dư (còn 10 m dây + 0 bóng, 1 bóng hỏng, mua 3 cây đã dùng hết)
+        // → báo cáo thu dọn chỉ còn 20 m dây và 9 bóng để đối chiếu, dòng mua không còn gì trên công trình.
+        var purchase = AddTaskPurchase();
+        var purchaseItemId = purchase.Items.Single().SelfPurchaseItemId;
+        var firstItems = Report(cableRemaining: 10, cableDamaged: 0, cableLost: 0).Items
+            .Append(new ReportedLineInput(null, 0, 3, 0, null, purchaseItemId))
+            .ToList();
+        var first = await Submit().HandleAsync(new SubmitMaterialReportCommand(_task.TaskId, firstItems, "Xong việc"));
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(first.Id, first.Version,
+            [
+                new VerifiedLineInput(first.Items.Single(i => i.MaterialAllocationItemId == ItemOf(_cable)).Id, 10, 0, 0),
+                new VerifiedLineInput(first.Items.Single(i => i.MaterialId == _bulb.MaterialId).Id, 0, 1, 0),
+                new VerifiedLineInput(first.Items.Single(i => i.SelfPurchaseItemId == purchaseItemId).Id, 0, 3, 0)
+            ]));
         var returnsAfterFirst = _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn);
 
         var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
-        var allocation = MaterialAllocation.Create(_area.WorkAreaId, dismantle.TaskId,
-            [new AllocationLineInput(_bulb.MaterialId, 4)], DateTimeOffset.UtcNow, null, _officer, DateTimeOffset.UtcNow);
-        _inventory.Allocations.Add(allocation);
-        var fresh = allocation.Items.Single(item => item.MaterialId == _bulb.MaterialId).MaterialAllocationItemId;
+        var user = Volunteer();
+        var lines = await new ListTaskAllocationLinesQueryHandler(Context(user), user).HandleAsync(dismantle.TaskId);
+
+        // Form chỉ đưa ra phần còn ở hiện trường: 30 − 10 = 20 m dây, 10 − 1 = 9 bóng; dòng mua đã dùng hết nên bị loại.
+        lines.Should().HaveCount(2);
+        lines.Single(line => line.MaterialId == _cable.MaterialId).ReportableQuantity.Should().Be(20);
+        lines.Single(line => line.MaterialId == _bulb.MaterialId).ReportableQuantity.Should().Be(9);
 
         var report = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
-            [
-                new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null),
-                new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null),
-                new ReportedLineInput(fresh, 4, 0, 0, null)
-            ], "Thu dọn"));
+            [new ReportedLineInput(ItemOf(_cable), 20, 0, 0, null), new ReportedLineInput(ItemOf(_bulb), 9, 0, 0, null)],
+            "Thu dọn"));
         await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
             report.Items.Select(item => new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, 0, 0)).ToList()));
 
-        // Chỉ dòng mới của việc thu dọn sinh bút toán TASK_RETURN; 2 dòng đã trả trước đó thì không.
-        _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn).Should().Be(returnsAfterFirst + 1);
+        // Cả hai dòng đều thực sự còn vật tư trên công trình nên đều cộng tồn khu.
+        _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn).Should().Be(returnsAfterFirst + 2);
+    }
+
+    [Fact]
+    public async Task Dismantle_report_cannot_exceed_the_material_left_on_site()
+    {
+        // 09/12/2026: 30 m đã cấp, xây dựng trả dư 10 m (nghiệm thu) → thu dọn báo 30 m là báo nhiều hơn thực tế.
+        var first = await Submit().HandleAsync(Report(cableRemaining: 10, cableDamaged: 0, cableLost: 0));
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(first.Id, first.Version,
+            [
+                new VerifiedLineInput(first.Items.Single(i => i.MaterialId == _cable.MaterialId).Id, 10, 0, 0),
+                new VerifiedLineInput(first.Items.Single(i => i.MaterialId == _bulb.MaterialId).Id, 0, 1, 0)
+            ]));
+
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+        var tooMuch = await Fails(() => Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [new ReportedLineInput(ItemOf(_cable), 20, 10, 0, null), new ReportedLineInput(ItemOf(_bulb), 9, 0, 0, null)],
+            "Thu dọn")));
+
+        tooMuch.Code.Should().Be("MATERIAL_REPORT_QUANTITY_INVALID");
+    }
+
+    [Fact]
+    public async Task Verified_values_of_a_later_report_cannot_return_more_than_is_left_on_site()
+    {
+        // 09/12/2026: nếu báo cáo thu dọn đã trả hết vật tư về kho thì báo cáo của nhiệm vụ xây dựng nghiệm thu sau
+        // không được cộng tồn nữa (trước đây dòng đó bị bỏ qua im lặng, nay MO nhận lỗi rõ ràng để đối chiếu lại).
+        var first = await Submit().HandleAsync(Report(cableRemaining: 10, cableDamaged: 0, cableLost: 0));
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+        var report = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null), new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null)],
+            "Thu dọn"));
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
+            report.Items.Select(item => new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, 0, 0)).ToList()));
+
+        var conflict = await Fails(() => Verify().HandleAsync(Verified(first)));
+
+        conflict.Code.Should().Be("MATERIAL_REPORT_VERIFIED_QUANTITY_INVALID");
+    }
+
+    [Fact]
+    public async Task Dismantle_report_returns_materials_whose_earlier_report_was_not_verified()
+    {
+        // 08/12/2026: báo cáo của nhiệm vụ thường mới SUBMITTED (MO chưa nghiệm thu) không được chặn việc nhập kho
+        // phần vật tư thu hồi được ở báo cáo thu dọn — trước đây các dòng này bị bỏ qua nên "trả về sau thu dọn"
+        // không bao giờ cộng vào kho.
+        await Submit().HandleAsync(Report());
+        var returnsBefore = _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn);
+
+        var dismantle = _tasks.SeedDismantle(_area.WorkAreaId, ProjectedTaskStatus.Submitted, _volunteer);
+        var report = await Submit().HandleAsync(new SubmitMaterialReportCommand(dismantle.TaskId,
+            [new ReportedLineInput(ItemOf(_cable), 30, 0, 0, null), new ReportedLineInput(ItemOf(_bulb), 10, 0, 0, null)],
+            "Thu dọn"));
+
+        await Verify().HandleAsync(new VerifyMaterialReportCommand(report.Id, report.Version,
+            report.Items.Select(item => new VerifiedLineInput(item.Id, item.ReportedRemainingQuantity, 0, 0)).ToList()));
+
+        _inventory.Ledger.Count(row => row.Type == TransactionType.TaskReturn).Should().Be(returnsBefore + 2);
     }
 
     [Fact]

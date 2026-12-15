@@ -23,6 +23,10 @@ public sealed class CreateUserRequest
 
     /// <summary>BR-67: required for every role except ADMIN.</summary>
     public Guid? ParishId { get; init; }
+    private Guid? communityId;
+    public Guid? CommunityId { get => communityId; init { communityId = value; CommunityIdSpecified = true; } }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CommunityIdSpecified { get; private set; }
 
     [StringLength(128, MinimumLength = 8, ErrorMessage = "Password must be 8-128 characters.")]
     public string? Password { get; init; }
@@ -44,6 +48,10 @@ public sealed class UpdateUserRequest
     public string? Phone { get; init; }
 
     public Guid? ParishId { get; init; }
+    private Guid? communityId;
+    public Guid? CommunityId { get => communityId; init { communityId = value; CommunityIdSpecified = true; } }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CommunityIdSpecified { get; private set; }
 
     public UserStatus? Status { get; init; }
 }
@@ -68,4 +76,8 @@ public sealed class RoleAssignmentRequest
     public string? Role { get; init; }
 
     public Guid? ParishId { get; init; }
+    private Guid? communityId;
+    public Guid? CommunityId { get => communityId; init { communityId = value; CommunityIdSpecified = true; } }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CommunityIdSpecified { get; private set; }
 }

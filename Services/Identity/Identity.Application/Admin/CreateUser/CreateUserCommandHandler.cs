@@ -17,7 +17,8 @@ public sealed record CreateUserCommand(
     string? Phone,
     string Role,
     Guid? ParishId,
-    string? Password);
+    string? Password,
+    Guid? CommunityId = null);
 
 /// <summary>
 /// F-IDN-08 <c>createUser</c> (ADMIN): creates an ACTIVE account with exactly one role.
@@ -51,6 +52,9 @@ public sealed class CreateUserCommandHandler(
         var user = AppUser.Create(command.DisplayName, email, command.Phone, command.ParishId, role, now);
 
         await AdminGuards.EnsureParishExistsAsync(parishDirectory, command.ParishId, cancellationToken);
+
+        await MembershipRules.ValidateAsync(parishDirectory, user.ParishId, command.CommunityId, role.Code, cancellationToken);
+        user.ChangeCommunity(command.CommunityId, now);
 
         if (command.Password is not null)
         {

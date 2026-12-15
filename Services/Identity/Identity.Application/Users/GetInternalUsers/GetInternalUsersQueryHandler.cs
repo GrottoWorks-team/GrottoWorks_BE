@@ -31,7 +31,7 @@ public sealed record InternalUserDto(
             user.Status,
             user.Role?.Code ?? string.Empty,
             user.ParishId,
-            user.VolunteerProfile?.CommunityId,
+            user.CommunityId,
             user.VolunteerSkills.Select(link => link.SkillId).OrderBy(id => id).ToList())
         {
             Skills = user.VolunteerSkills.OrderBy(skill => skill.SkillId)

@@ -35,7 +35,7 @@ public sealed class TokenService(IOptions<JwtOptions> options) : IAuthentication
             claims.Add(new Claim("parishId", parishId.ToString()));
         }
 
-        if (communityId is { } resolvedCommunityId)
+        if (user.CommunityId is { } resolvedCommunityId)
         {
             claims.Add(new Claim("communityId", resolvedCommunityId.ToString()));
         }

@@ -17,8 +17,7 @@ public sealed class VolunteerProfileConfiguration : IEntityTypeConfiguration<Vol
 
         // Cross-service reference to ParishCoordination — no FK (spec 2.1).
         builder.Property(profile => profile.CommunityId)
-            .HasColumnName("community_id")
-            .IsRequired();
+            .HasColumnName("community_id");
 
         builder.Property(profile => profile.Introduction)
             .HasColumnName("introduction");

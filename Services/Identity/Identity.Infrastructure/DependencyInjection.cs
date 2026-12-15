@@ -59,7 +59,7 @@ public static class DependencyInjection
         }
         services.AddScoped<IReadinessProbe, DatabaseReadinessProbe>();
         // INTERIM until ParishCoordination exposes communities (F-PAR-02) — see PendingParishDirectory.
-        services.AddScoped<IParishDirectory, PendingParishDirectory>();
+        services.AddHttpClient<IParishDirectory, PendingParishDirectory>(client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddScoped<IIdentityDataSeeder, IdentityDataSeeder>();
 
         // F-IDN-04 password reset.

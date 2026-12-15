@@ -26,7 +26,7 @@ public sealed record UserSummaryDto(
             user.Phone,
             user.Role?.Code ?? string.Empty,
             user.Status,
-            user.VolunteerProfile?.CommunityId,
+            user.CommunityId,
             user.VolunteerSkills.Select(link => link.SkillId).OrderBy(id => id).ToList());
     }
 }

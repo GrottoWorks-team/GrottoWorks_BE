@@ -35,6 +35,11 @@ public sealed class ExceptionHandlingMiddleware(
             ["INTERNAL_VOLUNTEER_FILTER_INVALID"] = (400, "Invalid volunteer filter"),
             ["INTERNAL_VOLUNTEER_PAGE_INVALID"] = (400, "Invalid volunteer pagination"),
             // 403 — outside data scope
+            ["PERSONNEL_SCOPE_FORBIDDEN"] = (403, "Personnel scope forbidden"),
+            ["PERSONNEL_CREDENTIALS_FORBIDDEN"] = (403, "Administrator required for credentials"),
+            ["PERSONNEL_ROLE_FORBIDDEN"] = (403, "Personnel role forbidden"),
+            ["USER_MEMBERSHIP_ADMIN_REQUIRED"] = (403, "Administrator required"),
+            ["PARISH_DIRECTORY_UNAVAILABLE"] = (503, "Parish directory unavailable"),
             ["USER_PARISH_SCOPE_REQUIRED"] = (403, "Parish scope required"),
             // 404 — not found
             ["USER_NOT_FOUND"] = (404, "User not found"),

@@ -13,6 +13,8 @@ public sealed class AppUserConfiguration : IEntityTypeConfiguration<AppUser>
         builder.Property(user => user.StatusVersion).HasColumnName("status_version").HasDefaultValue(1L);
 
         builder.HasKey(user => user.UserId);
+        builder.Property(user => user.CommunityId).HasColumnName("community_id");
+        builder.HasIndex(user => new { user.ParishId, user.CommunityId }).HasDatabaseName("ix_app_user_parish_community");
 
         builder.Property(user => user.UserId)
             .HasColumnName("user_id");

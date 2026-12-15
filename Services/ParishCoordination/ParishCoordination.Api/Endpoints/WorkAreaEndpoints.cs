@@ -47,7 +47,7 @@ public static class WorkAreaEndpoints
             .WithName("getWorkAreaProgress")
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
-                GrottoWorksRoles.Parish,
+                GrottoWorksRoles.Admin, GrottoWorksRoles.Parish, GrottoWorksRoles.Community,
                 GrottoWorksRoles.Leader))
             .Produces<ApiResponse<WorkAreaProgressDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -61,7 +61,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
@@ -75,7 +75,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish,
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community,
                 GrottoWorksRoles.Leader))
             .Accepts<UpdateWorkAreaRequest>("application/json")
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
@@ -90,9 +90,7 @@ public static class WorkAreaEndpoints
         app.MapPut("/api/v1/work-areas/{workAreaId}/community", AssignWorkAreaCommunityAsync)
             .WithName("assignWorkAreaCommunity")
             .WithTags("Parish")
-            .RequireAuthorization(policy => policy.RequireRole(
-                GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Admin))
             .Accepts<AssignWorkAreaCommunityRequest>("application/json")
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -108,7 +106,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Accepts<AssignUserRequest>("application/json")
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -125,7 +123,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Accepts<AssignUserRequest>("application/json")
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -143,7 +141,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status403Forbidden)

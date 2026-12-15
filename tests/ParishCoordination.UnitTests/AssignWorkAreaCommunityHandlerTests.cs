@@ -25,73 +25,36 @@ public sealed class AssignWorkAreaCommunityHandlerTests
         Guid.Parse("ffffffff-ffff-ffff-ffff-ffffffffffff");
 
     [Fact]
-    public async Task Parish_user_assigns_active_community_in_its_parish()
+    public async Task Parish_user_cannot_change_ownership()
     {
-        var workArea = BuildWorkArea();
-        var workAreas = WorkAreas(workArea);
-        var handler = Handler(
-            workAreas,
-            Seasons(BuildSeason()),
-            Communities(BuildCommunity(CommunityNorth, ParishNorth)),
-            User(GrottoWorksRoles.Parish, ParishNorth));
-
-        var result = await handler.HandleAsync(Command(CommunityNorth, expectedVersion: 1));
-
-        result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.Success);
-        workArea.CommunityId.Should().Be(CommunityNorth);
-        workArea.Version.Should().Be(2);
-        workArea.UpdatedAt.Should().NotBeNull();
-        result.WorkArea!.CommunityId.Should().Be(CommunityNorth);
-        result.WorkArea.Version.Should().Be(2);
-        workAreas.SaveChangesCount.Should().Be(1);
+        var areas = WorkAreas(BuildWorkArea());
+        var action = () => Handler(areas, Seasons(BuildSeason()), Communities(),
+            User(GrottoWorksRoles.Parish, ParishNorth)).HandleAsync(Command(CommunityNorth));
+        (await action.Should().ThrowAsync<DomainException>()).Which.Code.Should().Be("WORK_AREA_ACCESS_DENIED");
+        areas.SaveChangesCount.Should().Be(0);
     }
 
     [Fact]
     public async Task Assignment_preserves_unrelated_work_area_fields()
     {
-        var categoryId = Guid.NewGuid();
-        var leaderId = Guid.NewGuid();
-        var officerId = Guid.NewGuid();
-        var workArea = BuildWorkArea(
-            categoryId: categoryId,
-            leaderId: leaderId,
-            officerId: officerId);
-        var originalName = workArea.Name;
-        var originalDescription = workArea.Description;
-        var originalStartDate = workArea.StartDate;
-        var originalDeadline = workArea.Deadline;
-        var originalStatus = workArea.Status;
-
-        var result = await Handler(
-                WorkAreas(workArea),
-                Seasons(BuildSeason()),
-                Communities(BuildCommunity(CommunityNorth, ParishNorth)),
-                User(GrottoWorksRoles.Parish, ParishNorth))
-            .HandleAsync(Command(CommunityNorth));
-
-        result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.Success);
-        workArea.Name.Should().Be(originalName);
-        workArea.Description.Should().Be(originalDescription);
-        workArea.WorkAreaCategoryId.Should().Be(categoryId);
-        workArea.LeaderUserId.Should().Be(leaderId);
-        workArea.MaterialOfficerUserId.Should().Be(officerId);
-        workArea.StartDate.Should().Be(originalStartDate);
-        workArea.Deadline.Should().Be(originalDeadline);
-        workArea.Status.Should().Be(originalStatus);
+        var leader = Guid.NewGuid(); var officer = Guid.NewGuid();
+        var area = BuildWorkArea(communityId: CommunityNorth, leaderId: leader, officerId: officer);
+        var areas = WorkAreas(area);
+        var action = () => Handler(areas, Seasons(BuildSeason()), Communities(), User(GrottoWorksRoles.Admin))
+            .HandleAsync(Command(null));
+        (await action.Should().ThrowAsync<DomainException>()).Which.Code.Should().Be("WORK_AREA_TRANSFER_SAFETY_UNAVAILABLE");
+        area.CommunityId.Should().Be(CommunityNorth); area.LeaderUserId.Should().Be(leader);
+        area.MaterialOfficerUserId.Should().Be(officer); area.Version.Should().Be(1);
+        areas.SaveChangesCount.Should().Be(0);
     }
 
     [Fact]
-    public async Task Admin_can_assign_community_in_any_parish()
+    public async Task Admin_transfer_requires_dependency_safety_checks()
     {
-        var result = await Handler(
-                WorkAreas(BuildWorkArea()),
-                Seasons(BuildSeason(parishId: ParishSouth)),
-                Communities(BuildCommunity(CommunitySouth, ParishSouth)),
-                User(GrottoWorksRoles.Admin))
+        var action = () => Handler(WorkAreas(BuildWorkArea()), Seasons(BuildSeason(parishId: ParishSouth)),
+            Communities(BuildCommunity(CommunitySouth, ParishSouth)), User(GrottoWorksRoles.Admin))
             .HandleAsync(Command(CommunitySouth));
-
-        result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.Success);
-        result.WorkArea!.CommunityId.Should().Be(CommunitySouth);
+        (await action.Should().ThrowAsync<DomainException>()).Which.Code.Should().Be("WORK_AREA_TRANSFER_SAFETY_UNAVAILABLE");
     }
 
     [Fact]
@@ -190,7 +153,7 @@ public sealed class AssignWorkAreaCommunityHandlerTests
                     CommunityNorth,
                     ParishNorth,
                     CommunityStatus.Inactive)),
-                User(GrottoWorksRoles.Parish, ParishNorth))
+                User(GrottoWorksRoles.Admin))
             .HandleAsync(Command(CommunityNorth));
 
         result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.CommunityInactive);
@@ -205,7 +168,7 @@ public sealed class AssignWorkAreaCommunityHandlerTests
                 workAreas,
                 Seasons(BuildSeason(SeasonStatus.Active)),
                 Communities(BuildCommunity(CommunityNorth, ParishNorth)),
-                User(GrottoWorksRoles.Parish, ParishNorth))
+                User(GrottoWorksRoles.Admin))
             .HandleAsync(Command(CommunityNorth));
 
         result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.SeasonInvalidState);
@@ -220,7 +183,7 @@ public sealed class AssignWorkAreaCommunityHandlerTests
                 workAreas,
                 Seasons(BuildSeason(SeasonStatus.Archived)),
                 Communities(BuildCommunity(CommunityNorth, ParishNorth)),
-                User(GrottoWorksRoles.Parish, ParishNorth))
+                User(GrottoWorksRoles.Admin))
             .HandleAsync(Command(CommunityNorth));
 
         result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.SeasonInvalidState);
@@ -237,7 +200,7 @@ public sealed class AssignWorkAreaCommunityHandlerTests
             workAreas,
             Seasons(BuildSeason()),
             Communities(BuildCommunity(CommunityNorth, ParishNorth)),
-            User(GrottoWorksRoles.Parish, ParishNorth));
+            User(GrottoWorksRoles.Admin));
 
         var result = await handler.HandleAsync(Command(CommunityNorth, expectedVersion: 1));
 
@@ -248,44 +211,13 @@ public sealed class AssignWorkAreaCommunityHandlerTests
     }
 
     [Fact]
-    public async Task Null_community_unassigns_work_area_and_preserves_other_fields()
+    public async Task Null_community_transfer_also_fails_closed()
     {
-        var categoryId = Guid.NewGuid();
-        var leaderId = Guid.NewGuid();
-        var officerId = Guid.NewGuid();
-        var workArea = BuildWorkArea(
-            communityId: CommunityNorth,
-            categoryId: categoryId,
-            leaderId: leaderId,
-            officerId: officerId);
-        var workAreas = WorkAreas(workArea);
-        var originalName = workArea.Name;
-        var originalDescription = workArea.Description;
-        var originalStartDate = workArea.StartDate;
-        var originalDeadline = workArea.Deadline;
-        var originalStatus = workArea.Status;
-
-        var result = await Handler(
-                workAreas,
-                Seasons(BuildSeason()),
-                Communities(),
-                User(GrottoWorksRoles.Parish, ParishNorth))
-            .HandleAsync(Command(null, expectedVersion: 1));
-
-        result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.Success);
-        result.WorkArea!.CommunityId.Should().BeNull();
-        workArea.CommunityId.Should().BeNull();
-        workArea.Version.Should().Be(2);
-        workArea.UpdatedAt.Should().NotBeNull();
-        workAreas.SaveChangesCount.Should().Be(1);
-        workArea.Name.Should().Be(originalName);
-        workArea.Description.Should().Be(originalDescription);
-        workArea.WorkAreaCategoryId.Should().Be(categoryId);
-        workArea.LeaderUserId.Should().Be(leaderId);
-        workArea.MaterialOfficerUserId.Should().Be(officerId);
-        workArea.StartDate.Should().Be(originalStartDate);
-        workArea.Deadline.Should().Be(originalDeadline);
-        workArea.Status.Should().Be(originalStatus);
+        var area = BuildWorkArea(communityId: CommunityNorth);
+        var action = () => Handler(WorkAreas(area), Seasons(BuildSeason()), Communities(), User(GrottoWorksRoles.Admin))
+            .HandleAsync(Command(null));
+        (await action.Should().ThrowAsync<DomainException>()).Which.StatusCode.Should().Be(503);
+        area.CommunityId.Should().Be(CommunityNorth);
     }
 
     [Fact]
@@ -299,7 +231,7 @@ public sealed class AssignWorkAreaCommunityHandlerTests
                 workAreas,
                 Seasons(BuildSeason()),
                 Communities(),
-                User(GrottoWorksRoles.Parish, ParishNorth))
+                User(GrottoWorksRoles.Admin))
             .HandleAsync(Command(null, expectedVersion: 1));
 
         result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.Success);
@@ -310,28 +242,13 @@ public sealed class AssignWorkAreaCommunityHandlerTests
     }
 
     [Fact]
-    public async Task Stale_version_and_database_concurrency_race_return_version_mismatch()
+    public async Task Stale_version_returns_version_mismatch_before_transfer()
     {
-        var staleRepository = WorkAreas(BuildWorkArea());
-        var staleResult = await Handler(
-                staleRepository,
-                Seasons(BuildSeason()),
-                Communities(BuildCommunity(CommunityNorth, ParishNorth)),
-                User(GrottoWorksRoles.Parish, ParishNorth))
-            .HandleAsync(Command(CommunityNorth, expectedVersion: 2));
-
-        var raceRepository = WorkAreas(BuildWorkArea());
-        raceRepository.ThrowConcurrencyOnSave = true;
-        var raceResult = await Handler(
-                raceRepository,
-                Seasons(BuildSeason()),
-                Communities(BuildCommunity(CommunityNorth, ParishNorth)),
-                User(GrottoWorksRoles.Parish, ParishNorth))
-            .HandleAsync(Command(CommunityNorth));
-
-        staleResult.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.VersionMismatch);
-        staleRepository.SaveChangesCount.Should().Be(0);
-        raceResult.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.VersionMismatch);
+        var areas = WorkAreas(BuildWorkArea());
+        var result = await Handler(areas, Seasons(BuildSeason()), Communities(), User(GrottoWorksRoles.Admin))
+            .HandleAsync(Command(null, expectedVersion: 2));
+        result.Outcome.Should().Be(AssignWorkAreaCommunityOutcome.VersionMismatch);
+        areas.SaveChangesCount.Should().Be(0);
     }
 
     [Fact]

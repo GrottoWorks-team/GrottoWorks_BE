@@ -26,6 +26,7 @@ public sealed class GetWorkAreaSceneQueryHandler(
             ?? throw new DomainException("SEASON_NOT_FOUND", "The season does not exist.", StatusCodes.Status404NotFound);
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        WorkAreaAccess.EnsureCanRead(currentUser, workArea);
 
         var scene = await scenes.GetAsync(workAreaId, cancellationToken);
         return scene is null ? null : WorkAreaSceneDto.From(scene);

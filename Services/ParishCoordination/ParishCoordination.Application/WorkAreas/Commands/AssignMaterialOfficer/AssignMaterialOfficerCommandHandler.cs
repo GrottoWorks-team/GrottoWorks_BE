@@ -36,7 +36,7 @@ public sealed class AssignMaterialOfficerCommandHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
-        EnsureCanAssignMaterialOfficer();
+        WorkAreaAccess.EnsureCanManage(currentUser, workArea);
 
         if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
@@ -88,6 +88,8 @@ public sealed class AssignMaterialOfficerCommandHandler(
                 StatusCodes.Status403Forbidden);
         }
 
+        WorkAreaAccess.EnsureSameUnit(materialOfficer.CommunityId, workArea.CommunityId);
+
         var assignmentChanged = workArea.AssignMaterialOfficer(
             materialOfficer.UserId,
             DateTimeOffset.UtcNow);
@@ -109,25 +111,5 @@ public sealed class AssignMaterialOfficerCommandHandler(
         return AssignMaterialOfficerResult.Success(WorkAreaDto.From(workArea));
     }
 
-    private void EnsureCanAssignMaterialOfficer()
-    {
-        var isAdmin = string.Equals(
-            currentUser.Role,
-            GrottoWorksRoles.Admin,
-            StringComparison.Ordinal);
-        var isParishUser = string.Equals(
-            currentUser.Role,
-            GrottoWorksRoles.Parish,
-            StringComparison.Ordinal);
 
-        if (isAdmin || isParishUser)
-        {
-            return;
-        }
-
-        throw new DomainException(
-            "WORK_AREA_ACCESS_DENIED",
-            "Only parish coordinators can assign a work area material officer.",
-            StatusCodes.Status403Forbidden);
-    }
 }

@@ -24,7 +24,10 @@ public sealed class ListWorkAreasQueryHandler(
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
 
-        var (workAreas, totalItems) = await workAreaRepository.GetPagedBySeasonIdAsync(
+        var (workAreas, totalItems) = currentUser.Role == GrottoWorksRoles.Community
+            ? await workAreaRepository.GetPagedByCommunityAsync(query.SeasonId,
+                WorkAreaAccess.ResolveCreateCommunity(currentUser, null)!.Value, query.Page, query.Size, query.Sort, cancellationToken)
+            : await workAreaRepository.GetPagedBySeasonIdAsync(
             query.SeasonId,
             query.Page,
             query.Size,

@@ -36,7 +36,7 @@ public static class DesignSceneEndpoints
             .WithTags("Design scenes")
             .WithDescription("Saves the 3D design scene. Send If-Match with the current revision to avoid overwriting another edit (409 SCENE_REVISION_CONFLICT).")
             .RequireAuthorization(policy => policy.RequireRole(
-                GrottoWorksRoles.Admin, GrottoWorksRoles.Parish, GrottoWorksRoles.Leader))
+                GrottoWorksRoles.Admin, GrottoWorksRoles.Parish, GrottoWorksRoles.Community, GrottoWorksRoles.Leader))
             .Accepts<SaveSceneRequest>("application/json")
             .Produces<ApiResponse<WorkAreaSceneDto>>()
             .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)

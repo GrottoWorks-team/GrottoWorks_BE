@@ -36,7 +36,7 @@ public sealed class AssignWorkAreaLeaderCommandHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
-        EnsureCanAssignLeader();
+        WorkAreaAccess.EnsureCanManage(currentUser, workArea);
 
         if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
@@ -88,6 +88,8 @@ public sealed class AssignWorkAreaLeaderCommandHandler(
                 StatusCodes.Status403Forbidden);
         }
 
+        WorkAreaAccess.EnsureSameUnit(leader.CommunityId, workArea.CommunityId);
+
         var assignmentChanged = workArea.AssignLeader(
             leader.UserId,
             DateTimeOffset.UtcNow);
@@ -109,25 +111,5 @@ public sealed class AssignWorkAreaLeaderCommandHandler(
         return AssignWorkAreaLeaderResult.Success(WorkAreaDto.From(workArea));
     }
 
-    private void EnsureCanAssignLeader()
-    {
-        var isAdmin = string.Equals(
-            currentUser.Role,
-            GrottoWorksRoles.Admin,
-            StringComparison.Ordinal);
-        var isParishUser = string.Equals(
-            currentUser.Role,
-            GrottoWorksRoles.Parish,
-            StringComparison.Ordinal);
 
-        if (isAdmin || isParishUser)
-        {
-            return;
-        }
-
-        throw new DomainException(
-            "WORK_AREA_ACCESS_DENIED",
-            "Only parish coordinators can assign a work area leader.",
-            StatusCodes.Status403Forbidden);
-    }
 }

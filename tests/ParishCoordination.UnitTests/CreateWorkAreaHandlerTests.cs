@@ -17,10 +17,10 @@ public sealed class CreateWorkAreaHandlerTests
     private static readonly Guid CategoryNorth = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000020");
 
     [Fact]
-    public async Task Parish_user_can_create_work_area_in_current_season()
+    public async Task Admin_can_create_community_owned_work_area_in_current_season()
     {
         var workAreas = new FakeWorkAreaRepository();
-        var handler = Handler(workAreas, User(GrottoWorksRoles.Parish, ParishNorth));
+        var handler = Handler(workAreas, User(GrottoWorksRoles.Admin));
 
         var result = await handler.HandleAsync(new CreateWorkAreaCommand(
             SeasonNorth,

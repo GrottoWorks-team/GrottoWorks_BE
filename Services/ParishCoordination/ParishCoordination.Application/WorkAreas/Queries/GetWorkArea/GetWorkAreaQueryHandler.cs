@@ -32,6 +32,7 @@ public sealed class GetWorkAreaQueryHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        WorkAreaAccess.EnsureCanRead(currentUser, workArea);
         return WorkAreaDto.From(workArea);
     }
 }

@@ -25,8 +25,21 @@ public sealed class WorkAreaRepository(ParishCoordinationDbContext dbContext)
         }
     }
 
-    public async Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedBySeasonIdAsync(
+    public Task<bool> HasUserResponsibilitiesAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        dbContext.WorkAreas.AsNoTracking().AnyAsync(
+            area => area.LeaderUserId == userId || area.MaterialOfficerUserId == userId, cancellationToken);
+
+    public Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedByCommunityAsync(
+        Guid seasonId, Guid communityId, int page, int size, string? sort, CancellationToken cancellationToken = default) =>
+        GetPagedAsync(seasonId, communityId, page, size, sort, cancellationToken);
+
+    public Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedBySeasonIdAsync(
+        Guid seasonId, int page, int size, string? sort, CancellationToken cancellationToken = default) =>
+        GetPagedAsync(seasonId, null, page, size, sort, cancellationToken);
+
+    private async Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedAsync(
         Guid seasonId,
+        Guid? communityId,
         int page,
         int size,
         string? sort,
@@ -35,6 +48,9 @@ public sealed class WorkAreaRepository(ParishCoordinationDbContext dbContext)
         var workAreas = dbContext.WorkAreas
             .AsNoTracking()
             .Where(workArea => workArea.SeasonId == seasonId);
+
+        if (communityId.HasValue)
+            workAreas = workAreas.Where(area => area.CommunityId == communityId);
 
         var sortParts = (sort ?? "workAreaName,asc").Split(',');
         var field = sortParts[0];

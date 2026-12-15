@@ -10,12 +10,12 @@ public interface ICurrentUser
 
     Guid UserId { get; }
 
-    /// <summary>Role code: ADMIN, PARISH, LEADER, MO, VOLUNTEER.</summary>
+    /// <summary>Role code: ADMIN, PARISH, COMMUNITY, LEADER, MO, VOLUNTEER.</summary>
     string Role { get; }
 
     /// <summary>Tenant parish; null only for ADMIN (BR-67).</summary>
     Guid? ParishId { get; }
 
-    /// <summary>Current community of the volunteer, when assigned.</summary>
+    /// <summary>Account's owning community; null for personnel managed directly by the parish.</summary>
     Guid? CommunityId { get; }
 }

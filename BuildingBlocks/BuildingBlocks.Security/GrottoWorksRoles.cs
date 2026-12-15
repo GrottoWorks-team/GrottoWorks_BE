@@ -5,9 +5,10 @@ public static class GrottoWorksRoles
 {
     public const string Admin = "ADMIN";
     public const string Parish = "PARISH";
+    public const string Community = "COMMUNITY";
     public const string Leader = "LEADER";
     public const string MaterialOfficer = "MO";
     public const string Volunteer = "VOLUNTEER";
 
-    public static readonly string[] All = [Admin, Parish, Leader, MaterialOfficer, Volunteer];
+    public static readonly string[] All = [Admin, Parish, Community, Leader, MaterialOfficer, Volunteer];
 }

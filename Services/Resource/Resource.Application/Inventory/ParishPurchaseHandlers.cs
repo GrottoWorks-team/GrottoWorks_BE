@@ -141,7 +141,7 @@ public sealed class RecordParishPurchaseCommandHandler(
 
     private async Task PublishStockAsync(Guid parishId, Guid seasonId, Material material, CancellationToken cancellationToken)
     {
-        var available = Math.Max(0, (await inventory.GetTotalsAsync(parishId, seasonId, material.MaterialId, cancellationToken))
+        var available = Math.Max(0, (await inventory.GetTotalsAsync(parishId, seasonId, material.MaterialId, cancellationToken, communityId: null))
             .Sum(row => row.Quantity));
         await publisher.PublishAsync(
             ParishMaterialStockChanged.EventType,

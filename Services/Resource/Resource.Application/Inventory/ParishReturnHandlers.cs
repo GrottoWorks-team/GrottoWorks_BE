@@ -38,21 +38,31 @@ public sealed class ParishReturnAccess(WorkAreaAccess areas, ICurrentUser curren
 {
     public async Task<WorkAreaScope> RequireWritableSourceAsync(Guid workAreaId, CancellationToken cancellationToken = default)
     {
+        WorkAreaScope scope;
         if (currentUser.Role == GrottoWorksRoles.MaterialOfficer)
         {
-            return await areas.ForMaterialOfficerCloseoutAsync(workAreaId, cancellationToken);
+            scope = await areas.ForMaterialOfficerCloseoutAsync(workAreaId, cancellationToken);
         }
-
-        if (currentUser.Role == GrottoWorksRoles.Parish)
+        else if (currentUser.Role == GrottoWorksRoles.Parish)
         {
-            var scope = await areas.ForReadAsync(workAreaId, cancellationToken);
+            scope = await areas.ForReadAsync(workAreaId, cancellationToken);
             WorkAreaAccess.EnsureWritable(scope);
-            return scope;
+        }
+        else
+        {
+            throw DomainRuleException.Forbidden(
+                "PARISH_RETURN_ACCESS_DENIED",
+                "Only the material officer of the work area or the parish committee can return its stock.");
         }
 
-        throw DomainRuleException.Forbidden(
-            "PARISH_RETURN_ACCESS_DENIED",
-            "Only the material officer of the work area or the parish committee can return its stock.");
+        if (scope.CommunityId is not null)
+        {
+            throw DomainRuleException.Forbidden(
+                "PARISH_WAREHOUSE_AREA_REQUIRED",
+                "A community work area must send unused stock through a community return.");
+        }
+
+        return scope;
     }
 }
 
@@ -161,7 +171,7 @@ public sealed class ConfirmParishReturnCommandHandler(
         ConfirmParishReturnCommand command,
         CancellationToken cancellationToken)
     {
-        var parishReturn = await store.GetAsync(command.ParishReturnId, cancellationToken)
+        var parishReturn = await store.GetAsync(command.ParishReturnId, cancellationToken, communityId: null)
             ?? throw NotFound();
         var (_, parishId) = await access.RequireCloseoutSeasonAsync(parishReturn.SeasonId, cancellationToken);
         if (parishId != parishReturn.ParishId)
@@ -173,7 +183,7 @@ public sealed class ConfirmParishReturnCommandHandler(
         var now = DateTimeOffset.UtcNow;
         parishReturn.ConfirmReceipt(command.Items, command.Note, currentUser.UserId, now);
 
-        await using (var lease = await stockLock.AcquireAsync(parishReturn.ParishId, parishReturn.SeasonId, cancellationToken))
+        await using (var lease = await stockLock.AcquireAsync(parishReturn.ParishId, parishReturn.SeasonId, cancellationToken, communityId: null))
         {
             foreach (var item in parishReturn.Items.Where(item => item.ReceivedUsableQuantity is > 0))
             {
@@ -200,7 +210,7 @@ public sealed class ConfirmParishReturnCommandHandler(
         foreach (var material in materials.Values)
         {
             var remaining = Math.Max(0, (await inventory.GetTotalsAsync(
-                    parishReturn.ParishId, parishReturn.SeasonId, material.MaterialId, cancellationToken))
+                    parishReturn.ParishId, parishReturn.SeasonId, material.MaterialId, cancellationToken, communityId: null))
                 .Sum(row => row.Quantity));
             await publisher.PublishAsync(
                 ParishMaterialStockChanged.EventType,
@@ -252,7 +262,7 @@ public sealed class CancelParishReturnCommandHandler(
         CancelParishReturnCommand command,
         CancellationToken cancellationToken)
     {
-        var parishReturn = await store.GetAsync(command.ParishReturnId, cancellationToken)
+        var parishReturn = await store.GetAsync(command.ParishReturnId, cancellationToken, communityId: null)
             ?? throw ConfirmParishReturnCommandHandler.NotFound();
 
         WorkAreaScope scope;
@@ -377,7 +387,7 @@ public sealed class ListParishReturnsQueryHandler(
         }
 
         var page = await store.SearchAsync(
-            new ParishReturnSearch(parishId, filter.SeasonId, workAreaIds, filter.Status, filter.Page, filter.Size),
+            new ParishReturnSearch(parishId, filter.SeasonId, workAreaIds, filter.Status, filter.Page, filter.Size, CommunityId: null),
             cancellationToken);
         var materials = (await catalog.GetMaterialsAsync(
                 page.Items.SelectMany(parishReturn => parishReturn.Items).Select(item => item.MaterialId).Distinct().ToList(),
@@ -401,7 +411,7 @@ public sealed class GetParishReturnQueryHandler(
 {
     public async Task<ParishReturnDto> HandleAsync(Guid parishReturnId, CancellationToken cancellationToken = default)
     {
-        var parishReturn = await store.GetAsync(parishReturnId, cancellationToken)
+        var parishReturn = await store.GetAsync(parishReturnId, cancellationToken, communityId: null)
             ?? throw ConfirmParishReturnCommandHandler.NotFound();
         var source = await scopes.GetAsync(parishReturn.SourceWorkAreaId, cancellationToken);
         var visible = currentUser.Role switch

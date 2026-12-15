@@ -84,11 +84,11 @@ public sealed class StocktakeLedgerPoster(
         }
         else
         {
-            await using (var lease = await parishLock.AcquireAsync(stocktake.ParishId, stocktake.SeasonId, cancellationToken))
+            await using (var lease = await parishLock.AcquireAsync(stocktake.ParishId, stocktake.SeasonId, cancellationToken, communityId: null))
             {
                 if (varying.Any(item => item.Variance < 0))
                 {
-                    var totals = (await parishInventory.GetTotalsAsync(stocktake.ParishId, stocktake.SeasonId, null, cancellationToken))
+                    var totals = (await parishInventory.GetTotalsAsync(stocktake.ParishId, stocktake.SeasonId, null, cancellationToken, communityId: null))
                         .ToDictionary(row => row.MaterialId, row => row.Quantity);
                     foreach (var item in varying.Where(item => item.Variance < 0))
                     {
@@ -126,7 +126,7 @@ public sealed class StocktakeLedgerPoster(
             {
                 var material = materials[materialId];
                 var remaining = Math.Max(0, (await parishInventory.GetTotalsAsync(
-                        stocktake.ParishId, stocktake.SeasonId, materialId, cancellationToken))
+                        stocktake.ParishId, stocktake.SeasonId, materialId, cancellationToken, communityId: null))
                     .Sum(row => row.Quantity));
                 await publisher.PublishAsync(
                     ParishMaterialStockChanged.EventType,

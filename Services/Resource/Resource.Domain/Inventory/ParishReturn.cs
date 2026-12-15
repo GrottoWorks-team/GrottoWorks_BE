@@ -39,7 +39,8 @@ public sealed class ParishReturn
         IReadOnlyCollection<ParishReturnLineInput> lines,
         string? note,
         Guid issuedByUserId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Guid? communityId = null)
     {
         if (parishId == Guid.Empty || seasonId == Guid.Empty || sourceWorkAreaId == Guid.Empty)
         {
@@ -66,6 +67,7 @@ public sealed class ParishReturn
         {
             ParishReturnId = Guid.NewGuid(),
             ParishId = parishId,
+            CommunityId = communityId,
             SeasonId = seasonId,
             SourceWorkAreaId = sourceWorkAreaId,
             Status = ParishReturnStatus.InTransit,
@@ -84,6 +86,8 @@ public sealed class ParishReturn
     public Guid ParishReturnId { get; private set; }
 
     public Guid ParishId { get; private set; }
+
+    public Guid? CommunityId { get; private set; }
 
     public Guid SeasonId { get; private set; }
 

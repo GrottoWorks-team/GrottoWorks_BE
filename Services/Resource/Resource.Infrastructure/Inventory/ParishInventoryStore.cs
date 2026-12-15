@@ -16,9 +16,9 @@ public sealed class ParishInventoryStore(ResourceDbContext dbContext) : IParishI
         Guid parishId,
         Guid seasonId,
         Guid materialId,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
         dbContext.ParishMaterialTransactions.AnyAsync(
-            transaction => transaction.ParishId == parishId &&
+            transaction => transaction.CommunityId == communityId && transaction.ParishId == parishId &&
                            transaction.SeasonId == seasonId &&
                            transaction.MaterialId == materialId &&
                            transaction.Type == TransactionType.OpeningStock,
@@ -28,10 +28,10 @@ public sealed class ParishInventoryStore(ResourceDbContext dbContext) : IParishI
         Guid parishId,
         Guid seasonId,
         Guid? materialId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, Guid? communityId = null)
     {
         var query = dbContext.ParishMaterialTransactions.AsNoTracking()
-            .Where(transaction => transaction.ParishId == parishId && transaction.SeasonId == seasonId);
+            .Where(transaction => transaction.CommunityId == communityId && transaction.ParishId == parishId && transaction.SeasonId == seasonId);
         if (materialId is { } material)
         {
             query = query.Where(transaction => transaction.MaterialId == material);
@@ -48,7 +48,7 @@ public sealed class ParishInventoryStore(ResourceDbContext dbContext) : IParishI
         CancellationToken cancellationToken = default)
     {
         var transactions = dbContext.ParishMaterialTransactions.AsNoTracking()
-            .Where(transaction => transaction.ParishId == query.ParishId &&
+            .Where(transaction => transaction.CommunityId == query.CommunityId && transaction.ParishId == query.ParishId &&
                                   transaction.SeasonId == query.SeasonId &&
                                   transaction.MaterialId == query.MaterialId);
         if (query.From is { } from)
@@ -74,13 +74,13 @@ public sealed class ParishInventoryStore(ResourceDbContext dbContext) : IParishI
         {
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException exception) when (exception.IsUniqueViolation(ParishMaterialTransactionConfiguration.OpeningStockIndex))
+        catch (DbUpdateException exception) when (exception.IsUniqueViolation(ParishMaterialTransactionConfiguration.OpeningStockIndex) || exception.IsUniqueViolation("ux_community_opening_stock"))
         {
             throw new DomainRuleException(
                 "PARISH_OPENING_STOCK_ALREADY_RECORDED",
                 "Opening stock was already recorded for this material in this season. Use a parish inventory adjustment.");
         }
-        catch (DbUpdateException exception) when (exception.IsUniqueViolation(ParishMaterialTransactionConfiguration.ReferenceIndex))
+        catch (DbUpdateException exception) when (exception.IsUniqueViolation(ParishMaterialTransactionConfiguration.ReferenceIndex) || exception.IsUniqueViolation("ux_community_transaction_reference"))
         {
             throw new DomainRuleException(
                 "TRANSACTION_ALREADY_POSTED",

@@ -153,7 +153,7 @@ public sealed class OpenStocktakeCommandHandler(
         {
             var (_, writableParishId) = await parishAccess.RequireCloseoutSeasonAsync(command.SeasonId, cancellationToken);
             parishId = writableParishId;
-            snapshot = (await parishInventory.GetTotalsAsync(parishId, command.SeasonId, null, cancellationToken))
+            snapshot = (await parishInventory.GetTotalsAsync(parishId, command.SeasonId, null, cancellationToken, communityId: null))
                 .Where(row => row.Quantity != 0)
                 .Select(row => (row.MaterialId, row.Quantity))
                 .ToList();

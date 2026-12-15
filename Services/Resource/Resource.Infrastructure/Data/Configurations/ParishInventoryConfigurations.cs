@@ -26,6 +26,7 @@ public sealed class ParishMaterialTransactionConfiguration : IEntityTypeConfigur
         builder.HasKey(transaction => transaction.ParishMaterialTransactionId);
         builder.Property(transaction => transaction.ParishMaterialTransactionId)
             .HasColumnName("parish_material_transaction_id").ValueGeneratedNever();
+        builder.Property(transaction => transaction.CommunityId).HasColumnName("community_id");
         builder.Property(transaction => transaction.ParishId).HasColumnName("parish_id").IsRequired();
         builder.Property(transaction => transaction.SeasonId).HasColumnName("season_id").IsRequired();
         builder.Property(transaction => transaction.MaterialId).HasColumnName("material_id").IsRequired();
@@ -44,11 +45,18 @@ public sealed class ParishMaterialTransactionConfiguration : IEntityTypeConfigur
             "ix_parish_material_transaction_parish_season_material");
         builder.HasIndex(transaction => new { transaction.ReferenceType, transaction.ReferenceId, transaction.Type })
             .IsUnique()
-            .HasDatabaseName(ReferenceIndex);
+            .HasDatabaseName(ReferenceIndex)
+            .HasFilter("community_id IS NULL");
         builder.HasIndex(transaction => new { transaction.ParishId, transaction.SeasonId, transaction.MaterialId })
             .IsUnique()
             .HasDatabaseName(OpeningStockIndex)
-            .HasFilter("\"transaction_type\" = 'OPENING_STOCK'");
+            .HasFilter("\"transaction_type\" = 'OPENING_STOCK' AND community_id IS NULL");
+
+        builder.HasIndex(transaction => new { transaction.CommunityId, transaction.ParishId, transaction.SeasonId, transaction.MaterialId })
+            .IsUnique().HasDatabaseName("ux_community_opening_stock")
+            .HasFilter("transaction_type = 'OPENING_STOCK' AND community_id IS NOT NULL");
+        builder.HasIndex(transaction => new { transaction.CommunityId, transaction.ReferenceType, transaction.ReferenceId, transaction.Type })
+            .IsUnique().HasDatabaseName("ux_community_transaction_reference").HasFilter("community_id IS NOT NULL");
 
         builder.HasOne<Material>().WithMany().HasForeignKey(transaction => transaction.MaterialId).OnDelete(DeleteBehavior.Restrict);
     }
@@ -62,6 +70,7 @@ public sealed class ParishDistributionConfiguration : IEntityTypeConfiguration<P
         builder.ToTable("parish_distribution");
         builder.HasKey(distribution => distribution.ParishDistributionId);
         builder.Property(distribution => distribution.ParishDistributionId).HasColumnName("parish_distribution_id").ValueGeneratedNever();
+        builder.Property(distribution => distribution.CommunityId).HasColumnName("community_id");
         builder.Property(distribution => distribution.ParishId).HasColumnName("parish_id").IsRequired();
         builder.Property(distribution => distribution.SeasonId).HasColumnName("season_id").IsRequired();
         builder.Property(distribution => distribution.TargetWorkAreaId).HasColumnName("target_work_area_id").IsRequired();

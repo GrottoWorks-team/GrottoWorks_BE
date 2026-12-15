@@ -98,8 +98,8 @@ public sealed class AdjustDonationCommandHandler(
         {
             var materials = (await catalog.GetMaterialsAsync(changed.Select(line => line.MaterialId).Distinct().ToList(), cancellationToken))
                 .ToDictionary(material => material.MaterialId);
-            await using var lease = await parishStockLock.AcquireAsync(parishId, donation.SeasonId, cancellationToken);
-            var balances = (await parishInventory.GetTotalsAsync(parishId, donation.SeasonId, null, cancellationToken))
+            await using var lease = await parishStockLock.AcquireAsync(parishId, donation.SeasonId, cancellationToken, communityId: null);
+            var balances = (await parishInventory.GetTotalsAsync(parishId, donation.SeasonId, null, cancellationToken, communityId: null))
                 .ToDictionary(row => row.MaterialId, row => row.Quantity);
             foreach (var line in changed.Where(line => line.UsableDelta < 0))
             {
@@ -128,7 +128,7 @@ public sealed class AdjustDonationCommandHandler(
             foreach (var material in materials.Values)
             {
                 var available = Math.Max(0, (await parishInventory.GetTotalsAsync(parishId, donation.SeasonId, material.MaterialId,
-                    cancellationToken)).Sum(row => row.Quantity));
+                    cancellationToken, communityId: null)).Sum(row => row.Quantity));
                 await publisher.PublishAsync(
                     ParishMaterialStockChanged.EventType,
                     ParishMaterialStockChanged.Version,

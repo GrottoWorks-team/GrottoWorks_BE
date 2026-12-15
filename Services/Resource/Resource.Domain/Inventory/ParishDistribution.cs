@@ -27,10 +27,10 @@ public enum ParishDistributionOrigin
 /// </summary>
 public enum ParishDistributionKind
 {
-    /// <summary>Phân ban đầu — based on the work-area material estimate (no request).</summary>
+    /// <summary>PhÃ¢n ban Ä‘áº§u â€” based on the work-area material estimate (no request).</summary>
     Initial,
 
-    /// <summary>Phân bổ sung — backed by an approved purchase/material request of the same work area.</summary>
+    /// <summary>PhÃ¢n bá»• sung â€” backed by an approved purchase/material request of the same work area.</summary>
     Supplement
 }
 
@@ -58,6 +58,8 @@ public sealed class ParishDistribution
     public Guid ParishDistributionId { get; private set; }
 
     public Guid ParishId { get; private set; }
+
+    public Guid? CommunityId { get; private set; }
 
     public Guid SeasonId { get; private set; }
 
@@ -99,7 +101,8 @@ public sealed class ParishDistribution
         Guid? purchaseRequestId,
         string? note,
         Guid issuedByUserId,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        Guid? communityId = null)
     {
         if (parishId == Guid.Empty || seasonId == Guid.Empty || targetWorkAreaId == Guid.Empty)
         {
@@ -145,6 +148,7 @@ public sealed class ParishDistribution
         {
             ParishDistributionId = Guid.NewGuid(),
             ParishId = parishId,
+            CommunityId = communityId,
             SeasonId = seasonId,
             TargetWorkAreaId = targetWorkAreaId,
             Status = ParishDistributionStatus.InTransit,

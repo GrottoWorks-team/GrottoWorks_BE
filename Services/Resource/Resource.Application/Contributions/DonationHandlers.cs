@@ -187,7 +187,7 @@ public sealed class DonationReceiptPoster(
         var materials = await catalog.GetMaterialsAsync(materialIds.Distinct().ToList(), cancellationToken);
         foreach (var material in materials)
         {
-            var available = Math.Max(0, (await parishInventory.GetTotalsAsync(parishId, seasonId, material.MaterialId, cancellationToken))
+            var available = Math.Max(0, (await parishInventory.GetTotalsAsync(parishId, seasonId, material.MaterialId, cancellationToken, communityId: null))
                 .Sum(row => row.Quantity));
             await publisher.PublishAsync(
                 ParishMaterialStockChanged.EventType,

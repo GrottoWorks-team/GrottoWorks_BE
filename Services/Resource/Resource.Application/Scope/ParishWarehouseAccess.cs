@@ -96,6 +96,13 @@ public sealed class ParishWarehouseAccess(IWorkAreaScopeStore scopes, ICurrentUs
                 "The work area does not exist in this parish and season.");
         }
 
+        if (scope.CommunityId is not null)
+        {
+            throw DomainRuleException.Forbidden(
+                "PARISH_WAREHOUSE_AREA_REQUIRED",
+                "Parish warehouse distributions require a work area without a community warehouse scope.");
+        }
+
         WorkAreaAccess.EnsureWritable(scope);
         return scope;
     }

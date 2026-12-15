@@ -123,9 +123,10 @@ app.MapAuthEndpoints();
 app.MapUserEndpoints();
 app.MapSkillEndpoints();
 app.MapAdminEndpoints();
+app.MapPersonnelEndpoints();
 app.MapHealthEndpoints();
 
-// Apply migrations and seed the 5 roles + default ADMIN (F-IDN-01).
+// Apply migrations and seed the 6 roles + default ADMIN (F-IDN-01).
 // Failure is logged, not fatal: /health/ready reports the database as unavailable.
 if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
 {

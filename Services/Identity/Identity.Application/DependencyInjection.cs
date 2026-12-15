@@ -32,6 +32,7 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplication(this IServiceCollection services)
     {
+        services.AddScoped<Identity.Application.Personnel.PersonnelHandler>();
         services.AddScoped<RegisterUserCommandHandler>();
         services.AddScoped<LoginCommandHandler>();
         services.AddScoped<RefreshTokenCommandHandler>();

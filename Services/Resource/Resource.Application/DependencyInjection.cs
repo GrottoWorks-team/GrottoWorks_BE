@@ -36,6 +36,12 @@ public static class DependencyInjection
         services.AddScoped<TaskMaterialEventIngestion>();
         services.AddScoped<ApplyTaskEventHandler>();
         services.AddScoped<WorkAreaAccess>();
+        services.AddScoped<RecordCommunityReceiptCommandHandler>();
+        services.AddScoped<CommunityWarehouseAccess>();
+        services.AddScoped<RecordCommunityOpeningStockCommandHandler>();
+        services.AddScoped<ListCommunityInventoryQueryHandler>();
+        services.AddScoped<GetCommunityMaterialHistoryQueryHandler>();
+        services.AddScoped<CreateCommunityAdjustmentCommandHandler>();
         services.AddScoped<ParishWarehouseAccess>();
 
         // F-RES-03 material requirements

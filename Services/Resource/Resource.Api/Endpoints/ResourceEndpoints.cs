@@ -15,6 +15,7 @@ public static class ResourceEndpoints
         app.MapInternalSupportReconciliationEndpoints();
         app.MapRequirementEndpoints();
         app.MapInventoryEndpoints();
+        app.MapCommunityInventoryEndpoints();
         app.MapParishInventoryEndpoints();
         app.MapParishDistributionEndpoints();
         app.MapStocktakeEndpoints();

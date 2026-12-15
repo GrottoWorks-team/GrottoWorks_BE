@@ -107,3 +107,11 @@ API-key-protected endpoints, excluded from public OpenAPI and Gateway:
 Reserve with a stable operation ID, expected uploader/purpose, owning service and business record. Reservation blocks public deletion. The owning service must save the business record plus its finalize intent atomically, then retry finalization using the same operation ID. Release only after establishing that the business operation failed; finalized attachments cannot be released through this protocol. Reservations do not expire automatically because a delayed finalize must not expose committed evidence to deletion.
 
 The record-download endpoint accepts only an attached file matching the exact service/reference. Its internal caller must first authorize the user against that business record and verify membership of the file. Public download remains uploader-only. Source-side intent workers and record-authorized public download flows are implemented separately; these endpoints alone do not complete evidence integration.
+
+## Community accounts
+
+The `COMMUNITY` role uses the same personal notifications, preferences and uploader-owned
+file APIs as other authenticated accounts. A community coordinator cannot read another
+user's notifications or gain ADMIN activity-log, rule, export or backup permissions.
+Community ownership checks remain in the service owning each business record; this
+service does not grant file access solely because users share a community.

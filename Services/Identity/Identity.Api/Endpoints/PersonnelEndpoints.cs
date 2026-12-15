@@ -15,10 +15,24 @@ public static class PersonnelEndpoints
     {
         var group = app.MapGroup("/api/v1/personnel").WithTags("Personnel")
             .RequireAuthorization(policy => policy.RequireRole(RoleCodes.Parish, RoleCodes.Community));
-        group.MapGet("", ListUsersAsync);
-        group.MapPost("", CreateUserAsync);
-        group.MapPatch("/{userId:guid}", UpdateUserAsync);
-        group.MapPut("/{userId:guid}/role", AssignUserRoleAsync);
+        group.MapGet("", ListUsersAsync).WithName("listPersonnel")
+            .Produces<PagedResponse<AdminUserDto>>()
+            .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+        group.MapPost("", CreateUserAsync).WithName("createPersonnel")
+            .Accepts<CreateUserRequest>("application/json")
+            .Produces<ApiResponse<AdminUserDto>>(201)
+            .ProducesProblem(401).ProducesProblem(403).ProducesProblem(409)
+            .ProducesValidationProblem(422).ProducesProblem(503);
+        group.MapPatch("/{userId:guid}", UpdateUserAsync).WithName("updatePersonnel")
+            .Accepts<UpdateUserRequest>("application/json")
+            .Produces<ApiResponse<AdminUserDto>>()
+            .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
+            .ProducesProblem(409).ProducesProblem(412).ProducesValidationProblem(422).ProducesProblem(503);
+        group.MapPut("/{userId:guid}/role", AssignUserRoleAsync).WithName("assignPersonnelRole")
+            .Accepts<RoleAssignmentRequest>("application/json")
+            .Produces<ApiResponse<AdminUserDto>>()
+            .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
+            .ProducesProblem(409).ProducesProblem(412).ProducesValidationProblem(422).ProducesProblem(503);
     }
 
     private static async Task<IResult> ListUsersAsync(

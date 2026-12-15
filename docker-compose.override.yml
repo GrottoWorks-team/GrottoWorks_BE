@@ -231,7 +231,8 @@ services:
       - IdentityClient__BaseAddress=http://identity.api:8080/
       - ParishClient__BaseAddress=http://parishcoordination.api:8080/
       - SystemJobs__ExportWorkerEnabled=true
-      - SystemJobs__CleanupEnabled=true
+      - SystemJobs__CleanupEnabled=${SYSTEM_JOBS_CLEANUP_ENABLED:-false}
+      - SystemJobs__CleanupDryRun=${SYSTEM_JOBS_CLEANUP_DRY_RUN:-true}
       - SystemJobs__Sources__Identity__BaseUrl=http://identity.api:8080/
       - SystemJobs__Sources__Identity__ApiKey=${SYSTEM_EXPORT_API_KEY:-}
       - SystemJobs__Sources__ParishCoordination__BaseUrl=http://parishcoordination.api:8080/

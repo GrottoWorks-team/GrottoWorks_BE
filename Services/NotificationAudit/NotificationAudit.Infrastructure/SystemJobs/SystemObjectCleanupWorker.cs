@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Configuration;
 using Amazon.S3.Model;
 using NotificationAudit.Domain.Files;
 using NotificationAudit.Domain.SystemJobs;
@@ -10,9 +11,9 @@ using NotificationAudit.Infrastructure.Files;
 
 namespace NotificationAudit.Infrastructure.SystemJobs;
 
-/// <summary>Delayed, reconciled deletion. Never infer an orphan from an upload/DB timeout alone.</summary>
+/// <summary>Only confirmed tombstones and explicitly expired system artifacts may be removed.</summary>
 public sealed class SystemObjectCleanupWorker(IServiceScopeFactory scopes, ObjectStorageClients clients,
-    TimeProvider clock, ILogger<SystemObjectCleanupWorker> logger) : BackgroundService
+    TimeProvider clock, ILogger<SystemObjectCleanupWorker> logger, IConfiguration configuration) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -41,6 +42,7 @@ public sealed class SystemObjectCleanupWorker(IServiceScopeFactory scopes, Objec
                     new DateTimeOffset(DateTime.SpecifyKind(lastModified.ToUniversalTime(), DateTimeKind.Utc)) > clock.GetUtcNow().AddDays(-1)) continue;
                 if (!await IsRemovableAsync(item.Key, ct)) continue;
                 await client.DeleteObjectAsync(new DeleteObjectRequest { BucketName = options.Bucket, Key = item.Key }, ct);
+                logger.LogInformation("Storage cleanup deleted object {ObjectKey}.", item.Key);
             }
         }
     }
@@ -52,35 +54,48 @@ public sealed class SystemObjectCleanupWorker(IServiceScopeFactory scopes, Objec
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var parts = key.Split('/');
         var now = clock.GetUtcNow();
+        FileObject? file;
+        SystemJob? job = null;
         if (parts.Length == 3 && parts[0] == "system-jobs" && Guid.TryParseExact(parts[1], "N", out var jobId))
         {
             var tokenText = parts[2].Split('.')[0];
             if (!Guid.TryParseExact(tokenText, "N", out var token)) return false;
-            var job = (await db.Set<SystemJob>().FromSqlInterpolated($"SELECT * FROM system_job WHERE id = {jobId} FOR UPDATE").ToListAsync(ct)).SingleOrDefault();
-            if (job?.ArtifactObjectKey == key)
+            job = (await db.Set<SystemJob>().FromSqlInterpolated($"SELECT * FROM system_job WHERE id = {jobId} FOR UPDATE").ToListAsync(ct)).SingleOrDefault();
+            if (job?.ArtifactFileId is not { } artifactFileId)
             {
-                if (job.ArtifactExpiresAt is null || job.ArtifactExpiresAt > now) return false;
-                var file = await db.FileObjects.SingleOrDefaultAsync(file => file.Id == job.ArtifactFileId, ct);
-                file?.ExpireSystemArtifact();
-                await db.SaveChangesAsync(ct);
+                logger.LogWarning("Storage cleanup retained object {ObjectKey}: no matching artifact metadata.", key);
+                return false;
             }
-            else if (job?.LeaseToken == token && job.Status == SystemJobStatus.Running && job.LeaseUntil > now) return false;
-            await transaction.CommitAsync(ct);
-            return true;
+            file = (await db.FileObjects.FromSqlInterpolated($"SELECT * FROM file_object WHERE file_id = {artifactFileId} FOR UPDATE").ToListAsync(ct)).SingleOrDefault();
         }
-        if ((parts.Length == 3 && parts[0] == "pending" || parts.Length == 4 && parts[0] == "completed") &&
+        else if ((parts.Length == 3 && parts[0] == "pending" || parts.Length == 4 && parts[0] == "completed") &&
             Guid.TryParseExact(parts[2], "N", out var fileId))
         {
-            var file = (await db.FileObjects.FromSqlInterpolated($"SELECT * FROM file_object WHERE file_id = {fileId} FOR UPDATE").ToListAsync(ct)).SingleOrDefault();
-            if (file?.ObjectKey == key && file.Status != FileObjectStatus.Deleted)
-            {
-                if (file.Status != FileObjectStatus.PendingUpload || file.CreatedAt > now.AddDays(-1) || file.AttachmentReservationId.HasValue) return false;
-                file.MarkDeleted();
-                await db.SaveChangesAsync(ct);
-            }
-            await transaction.CommitAsync(ct);
-            return true;
+            file = (await db.FileObjects.FromSqlInterpolated($"SELECT * FROM file_object WHERE file_id = {fileId} FOR UPDATE").ToListAsync(ct)).SingleOrDefault();
         }
-        return false;
+        else return false;
+
+        var reason = SystemObjectCleanupPolicy.GetDeletionReason(key, file, job, now);
+        if (reason is null)
+        {
+            if (file is null || file.ObjectKey != key)
+                logger.LogWarning("Storage cleanup retained object {ObjectKey}: metadata is missing or does not match.", key);
+            return false;
+        }
+
+        if (configuration.GetValue("SystemJobs:CleanupDryRun", true))
+        {
+            logger.LogInformation("Storage cleanup dry run: would delete object {ObjectKey}, reason {Reason}.", key, reason);
+            return false;
+        }
+
+        if (reason == "ExpiredSystemArtifact")
+        {
+            file!.ExpireSystemArtifact();
+            await db.SaveChangesAsync(ct);
+        }
+        await transaction.CommitAsync(ct);
+        logger.LogInformation("Storage cleanup approved object {ObjectKey}, reason {Reason}.", key, reason);
+        return true;
     }
 }

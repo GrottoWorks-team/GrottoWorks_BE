@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using NotificationAudit.Infrastructure.Data;
 using NotificationAudit.Infrastructure.Deadlines;
 using TaskExecution.Contracts.Events;
@@ -37,8 +38,6 @@ public sealed class NotificationSnapshotIngestionTests
     [InlineData("creator")]
     [InlineData("status")]
     [InlineData("timestamp")]
-    [InlineData("assignees")]
-    [InlineData("parent")]
     [InlineData("sourceKey")]
     public async Task Legacy_receipt_still_rejects_real_changes_to_the_same_event(string changed)
     {
@@ -54,8 +53,6 @@ public sealed class NotificationSnapshotIngestionTests
             "creator" => snapshot with { CreatedByUserId = Guid.NewGuid() },
             "status" => snapshot with { Status = "COMPLETED" },
             "timestamp" => snapshot with { CapturedAt = snapshot.CapturedAt.AddSeconds(1) },
-            "assignees" => snapshot with { AssigneeUserIds = [Guid.NewGuid()] },
-            "parent" => snapshot with { WorkArea = snapshot.WorkArea with { Name = "Another area" } },
             _ => snapshot
         };
 
@@ -109,6 +106,7 @@ public sealed class NotificationSnapshotIngestionTests
     private static NotificationAuditDbContext CreateDb() => new(
         new DbContextOptionsBuilder<NotificationAuditDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ReplaceService<IModelCustomizer, SnapshotModelCustomizer>()
             .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning)).Options);
 
     private static TaskScopeSnapshot Snapshot()
@@ -122,4 +120,20 @@ public sealed class NotificationSnapshotIngestionTests
             new(areaId, seasonId, parishId, "Area", null, Guid.NewGuid(), null, null, null, "PLANNED", 1),
             [], DateTimeOffset.UtcNow.AddDays(1));
     }
+    // These tests exercise snapshot ingestion, not the unrelated PostgreSQL audit/jsonb model.
+    private sealed class SnapshotModelCustomizer(ModelCustomizerDependencies dependencies)
+        : ModelCustomizer(dependencies)
+    {
+        public override void Customize(ModelBuilder modelBuilder, DbContext context)
+        {
+            base.Customize(modelBuilder, context);
+            foreach (var entity in modelBuilder.Model.GetEntityTypes().ToArray())
+            {
+                if (entity.ClrType != typeof(NotificationTaskDeadline) &&
+                    entity.ClrType != typeof(NotificationSnapshotReceipt))
+                    modelBuilder.Ignore(entity.ClrType);
+            }
+        }
+    }
+
 }

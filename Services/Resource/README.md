@@ -313,3 +313,32 @@ Event (bảng "Event" ở trên) ghi vào `integration_event_outbox`, `OutboxDis
   `recordPurchase` ưu tiên assignee PARISH, fallback user PARISH đã duyệt request.
 - Không có job dọn phiếu phân xuống `IN_TRANSIT` quá hạn (hiện PARISH tự huỷ).
 - Chưa build/test được trên máy này: chỉ có .NET SDK 9.0.300 trong khi solution target `net10.0` (cài SDK bị từ chối).
+
+
+## Community warehouses
+
+`community_id` on `parish_material_transaction`, `parish_distribution`, and `parish_return` identifies the warehouse. Null always means the parish warehouse; existing records remain null. Opening-stock and source-reference uniqueness are enforced separately for parish and community ledgers. Stock locks include the nullable community scope. Parish stocktakes, purchases, donations, and Reporting stock events continue to use null scope.
+
+COMMUNITY may write only its claimed community in its parish. PARISH may read a selected community using `communityId`, validated against the parish's replicated work-area snapshots; a community without a local work-area snapshot is unavailable to PARISH until that snapshot arrives. PARISH cannot write community stock. A distribution target must belong to the issuing community, parish, and season. There are no interwarehouse transfers.
+
+| Method | Route | Access |
+| --- | --- | --- |
+| GET | `/api/v1/community-inventory` | COMMUNITY; PARISH selects `communityId` |
+| GET | `/api/v1/community-inventory/history` | COMMUNITY; PARISH selects `communityId` |
+| POST | `/api/v1/community-inventory/opening-stock` | COMMUNITY |
+| POST | `/api/v1/community-inventory/receipts` | COMMUNITY; physical receipt only, no purchase or finance record |
+| POST | `/api/v1/community-inventory-adjustments` | COMMUNITY |
+| GET/POST | `/api/v1/community-distributions` | read: COMMUNITY/PARISH/assigned MO; create: COMMUNITY |
+| GET | `/api/v1/community-distributions/{id}` | COMMUNITY/PARISH/assigned MO |
+| POST | `/api/v1/community-distributions/{id}/cancel` | COMMUNITY |
+| POST | `/api/v1/community-distributions/{id}/confirm-receipt` | assigned MO |
+| GET/POST | `/api/v1/community-returns` | read: COMMUNITY/PARISH/assigned MO; send: assigned MO |
+| GET | `/api/v1/community-returns/{id}` | COMMUNITY/PARISH/assigned MO |
+| POST | `/api/v1/community-returns/{id}/cancel` | assigned MO |
+| POST | `/api/v1/community-returns/{id}/confirm-receipt` | COMMUNITY |
+
+Inventory queries require `seasonId`; history also requires `materialId`. Request bodies and receipt/version rules follow the existing parish warehouse APIs. Return creation captures the source work area's community; confirmation uses that persisted warehouse even if the area is reassigned later. Only usable receipt quantities enter stock. Distribution issue and return operations retain transactions, stock locks, and optimistic concurrency.
+
+System exports explicitly include community ownership and return headers/items. Community balance changes do not publish parish-only stock projection events. Gateway routes must cover `community-inventory`, `community-inventory-adjustments`, `community-distributions`, and `community-returns`.
+
+Migration `CommunityWarehouseScope` is additive and includes a frozen model snapshot and Down. Down refuses to remove scope while community records exist, preventing silent conversion into parish stock. No database migration was applied during implementation.

@@ -1,6 +1,7 @@
 using Identity.Api.Endpoints;
 using Identity.Application;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
@@ -26,7 +27,10 @@ public sealed class PersonnelRouteTests
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints);
         var route = Assert.Single(endpoints, endpoint => endpoint.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName == name);
         Assert.Contains(method, route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods);
-        Assert.Contains(route.Metadata.GetOrderedMetadata<IAuthorizeData>(), auth => auth.Roles == "PARISH,COMMUNITY");
+        // RequireAuthorization(builder => ...) stores roles in the policy, not AuthorizeData.Roles.
+        var policy = Assert.IsType<AuthorizationPolicy>(route.Metadata.GetMetadata<AuthorizationPolicy>());
+        var roleRequirement = Assert.Single(policy.Requirements.OfType<RolesAuthorizationRequirement>());
+        Assert.Equal(new[] { "COMMUNITY", "PARISH" }, roleRequirement.AllowedRoles.OrderBy(role => role, StringComparer.Ordinal));
         Assert.Contains(route.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>(), response => response.StatusCode == status);
     }
 }

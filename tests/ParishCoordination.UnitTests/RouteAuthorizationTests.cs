@@ -81,21 +81,20 @@ public sealed class RouteAuthorizationTests
         GetRoles(archiveSeason).Should().BeEquivalentTo(GrottoWorksRoles.Admin, GrottoWorksRoles.Parish);
         GetRoles(completeSeason).Should().BeEquivalentTo(GrottoWorksRoles.Admin, GrottoWorksRoles.Parish);
         GetRoles(updateSeason).Should().BeEquivalentTo(GrottoWorksRoles.Admin, GrottoWorksRoles.Parish);
-        GetRoles(createWorkArea).Should().BeEquivalentTo(GrottoWorksRoles.Admin, GrottoWorksRoles.Parish);
-        GetRoles(assignWorkAreaCommunity).Should().BeEquivalentTo(
-            GrottoWorksRoles.Admin,
-            GrottoWorksRoles.Parish);
+        GetRoles(createWorkArea).Should().BeEquivalentTo(GrottoWorksRoles.Admin, GrottoWorksRoles.Parish, GrottoWorksRoles.Community);
+        GetRoles(assignWorkAreaCommunity).Should().BeEquivalentTo(GrottoWorksRoles.Admin);
         GetRoles(assignWorkAreaLeader).Should().BeEquivalentTo(
             GrottoWorksRoles.Admin,
-            GrottoWorksRoles.Parish);
+            GrottoWorksRoles.Parish, GrottoWorksRoles.Community);
         GetRoles(assignMaterialOfficer).Should().BeEquivalentTo(
             GrottoWorksRoles.Admin,
-            GrottoWorksRoles.Parish);
+            GrottoWorksRoles.Parish, GrottoWorksRoles.Community);
         GetRoles(updateWorkArea).Should().BeEquivalentTo(
             GrottoWorksRoles.Admin,
-            GrottoWorksRoles.Parish,
+            GrottoWorksRoles.Parish, GrottoWorksRoles.Community,
             GrottoWorksRoles.Leader);
         GetRoles(getWorkAreaProgress).Should().BeEquivalentTo(
+            GrottoWorksRoles.Admin, GrottoWorksRoles.Community,
             GrottoWorksRoles.Parish,
             GrottoWorksRoles.Leader);
         createSeason.Metadata.GetOrderedMetadata<IProducesResponseTypeMetadata>().Should().Contain(metadata => metadata.StatusCode == 201);

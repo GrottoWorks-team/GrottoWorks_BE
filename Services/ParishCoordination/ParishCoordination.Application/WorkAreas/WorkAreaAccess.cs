@@ -35,7 +35,8 @@ public static class WorkAreaAccess
 
     public static void EnsureSeasonManagement(ICurrentUser user)
     {
-        if (user.Role != GrottoWorksRoles.Admin && user.Role != GrottoWorksRoles.Parish) Deny();
+        if (user.Role != GrottoWorksRoles.Admin && user.Role != GrottoWorksRoles.Parish)
+            throw new DomainException("SEASON_ACCESS_DENIED", "Only parish coordinators can manage a season.", StatusCodes.Status403Forbidden);
     }
 
     public static void EnsureSameUnit(Guid? userCommunityId, Guid? areaCommunityId)

@@ -17,6 +17,19 @@ public sealed class CommunityWorkAreaScopeTests
     private static readonly Guid CommunityId = Guid.NewGuid();
     private static readonly Guid SeasonId = Guid.NewGuid();
 
+    [Theory]
+    [InlineData(GrottoWorksRoles.Community)]
+    [InlineData(GrottoWorksRoles.Leader)]
+    [InlineData(GrottoWorksRoles.MaterialOfficer)]
+    [InlineData(GrottoWorksRoles.Volunteer)]
+    public void Season_management_preserves_the_existing_access_denied_code(string role)
+    {
+        Action manageSeason = () => WorkAreaAccess.EnsureSeasonManagement(User(role, CommunityId));
+        var error = manageSeason.Should().Throw<DomainException>().Which;
+        error.Code.Should().Be("SEASON_ACCESS_DENIED");
+        error.StatusCode.Should().Be(403);
+    }
+
     [Fact]
     public void Community_creation_uses_token_unit_and_rejects_override_or_missing_claim()
     {
@@ -101,6 +114,9 @@ public sealed class CommunityWorkAreaScopeTests
         await using var db = new ParishCoordinationDbContext(new DbContextOptionsBuilder<ParishCoordinationDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         var leader = Guid.NewGuid(); var officer = Guid.NewGuid();
+        db.Seasons.Add(Season.Create(SeasonId, ParishId, Guid.NewGuid(), "Season", 2026,
+            new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), SeasonStatus.Planning,
+            null, null, DateTimeOffset.UtcNow));
         db.WorkAreas.AddRange(Area(CommunityId, leader, officer), Area(Guid.NewGuid()), Area(null));
         await db.SaveChangesAsync();
         var repository = new WorkAreaRepository(db);

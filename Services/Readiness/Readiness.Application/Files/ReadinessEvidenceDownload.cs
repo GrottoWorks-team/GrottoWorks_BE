@@ -14,6 +14,7 @@ public sealed class ReadinessEvidenceDownload(ChecklistLoader loader, ITaskProje
         var allowed = user.Role == GrottoWorksRoles.Leader && scope.LeaderUserId == user.UserId ||
             user.Role == GrottoWorksRoles.MaterialOfficer && scope.MaterialOfficerUserId == user.UserId ||
             user.Role == GrottoWorksRoles.Parish && user.ParishId == scope.ParishId ||
+            user.Role == GrottoWorksRoles.Community && user.ParishId == scope.ParishId && user.CommunityId.HasValue && user.CommunityId == scope.CommunityId ||
             user.Role == GrottoWorksRoles.Volunteer && item.CorrectiveTaskId is { } taskId &&
                 (await tasks.GetAsync(taskId, ct))?.AssigneeUserIds.Contains(user.UserId) == true;
         if (!allowed || !item.EvidenceFileIds.Contains(fileId)) throw ChecklistLoader.NotFound();

@@ -11,10 +11,10 @@ namespace Resource.Api.Endpoints;
 public static class RequirementEndpoints
 {
     /// <summary>
-    /// 02/12/2026: only the parish board writes the estimate (together with the work area, while the season is still
+    /// The parish board or owning community coordinator writes the estimate (while the season is still
     /// PLANNING). The material officer no longer edits it — a running season changes stock through a distribution request.
     /// </summary>
-    private static readonly string[] EstimateWriters = [GrottoWorksRoles.Parish, GrottoWorksRoles.Admin];
+    private static readonly string[] EstimateWriters = [GrottoWorksRoles.Parish, GrottoWorksRoles.Admin, GrottoWorksRoles.Community];
 
     public static void MapRequirementEndpoints(this IEndpointRouteBuilder app)
     {

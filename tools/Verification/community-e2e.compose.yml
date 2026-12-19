@@ -1,0 +1,45 @@
+services:
+  postgres:
+    container_name: gwcommunitye2e-postgres
+    ports: !override []
+  rabbitmq:
+    container_name: gwcommunitye2e-rabbitmq
+    ports: !override []
+  redis:
+    container_name: gwcommunitye2e-redis
+    ports: !override []
+  minio:
+    container_name: gwcommunitye2e-minio
+    ports: !override []
+  identity.api:
+    image: gwcommunitye2e-identity
+    ports: !override []
+  parishcoordination.api:
+    image: gwcommunitye2e-parish
+    ports: !override []
+  resource.api:
+    image: gwcommunitye2e-resource
+    ports: !override []
+  taskexecution.api:
+    image: gwcommunitye2e-task
+    ports: !override []
+  readiness.api:
+    image: gwcommunitye2e-readiness
+    ports: !override []
+  reporting.api:
+    image: gwcommunitye2e-reporting
+    ports: !override []
+  notificationaudit.api:
+    image: gwcommunitye2e-notify
+    ports: !override []
+    environment:
+      ObjectStorage__Provider: MinIO
+      ObjectStorage__InternalEndpoint: http://minio:9000
+      ObjectStorage__PublicEndpoint: http://localhost:29000
+      ObjectStorage__Bucket: gwcommunitye2e-files
+  yarpapigateway:
+    image: gwcommunitye2e-gateway
+    ports: !override ["127.0.0.1:0:8080"]
+    environment:
+      Cors__AllowedOrigins__0: http://localhost:25173
+      Cors__AllowedOrigins__1: http://127.0.0.1:25173

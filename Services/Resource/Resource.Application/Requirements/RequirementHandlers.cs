@@ -160,8 +160,8 @@ public sealed class UpdateMaterialRequirementCommandHandler(
 }
 
 /// <summary>
-/// Who may change the material estimate of a work area (02/12/2026): the parish committee/admin, and only while the
-/// season is still PLANNING — the parish enters the estimate together with the work area, and activation freezes it
+/// Parish managers/admin and the owning community coordinator may change estimates only while the
+/// season is still PLANNING. Activation freezes the estimate
 /// (BR: a running season takes changes through a PARISH/distribution request, not by editing the estimate). The
 /// material officer can no longer create or edit estimates.
 /// </summary>
@@ -171,13 +171,15 @@ internal static class MaterialEstimatePolicy
     {
         WorkAreaAccess.EnsureWritable(scope);
 
-        var isPlanningParish =
-            user.Role is GrottoWorksRoles.Parish or GrottoWorksRoles.Admin && scope.SeasonStatus == SeasonStatus.Planning;
+        var isPlanningParish = scope.SeasonStatus == SeasonStatus.Planning &&
+            (user.Role is GrottoWorksRoles.Parish or GrottoWorksRoles.Admin ||
+             user.Role == GrottoWorksRoles.Community && user.ParishId == scope.ParishId &&
+             user.CommunityId.HasValue && user.CommunityId == scope.CommunityId);
         if (!isPlanningParish)
         {
             throw DomainRuleException.Forbidden(
                 "WORK_AREA_SCOPE_DENIED",
-                "Only the parish board can change the material estimate, and only while the season is PLANNING.");
+                "Only an authorized parish manager or the owning community coordinator can change the material estimate while the season is PLANNING.");
         }
     }
 }

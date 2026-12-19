@@ -208,6 +208,8 @@ public sealed class InspectionCommandHandler(
         var target = checklist.Item(command.ItemId);
         if (command.TaskId is null)
         {
+            if (currentUser.Role == GrottoWorksRoles.Community)
+                throw DomainRuleException.Forbidden("WORK_AREA_SCOPE_DENIED", "Community coordinators may link an existing corrective task; task creation belongs to the assigned leader.");
             var definition = command.Create ?? throw DomainRuleException.Validation("CORRECTIVE_TASK_DEFINITION_REQUIRED", "Provide a task ID or the corrective task definition.");
             definition.Validate();
             if (checklist.Status == ChecklistStatus.Ready || target.Status is not (ItemStatus.Failed or ItemStatus.CorrectiveAction))
@@ -285,7 +287,7 @@ public sealed class AttachEvidenceCommandHandler(
         var item = checklist.Item(command.ItemId);
         var allowed = currentUser.Role == GrottoWorksRoles.Leader
             ? scope.LeaderUserId == currentUser.UserId
-            : item.CorrectiveTaskId is { } taskId && (await tasks.GetAsync(taskId, cancellationToken))?.AssigneeUserIds.Contains(currentUser.UserId) == true;
+            : currentUser.Role == GrottoWorksRoles.Volunteer && item.CorrectiveTaskId is { } taskId && (await tasks.GetAsync(taskId, cancellationToken))?.AssigneeUserIds.Contains(currentUser.UserId) == true;
         if (!allowed)
         {
             throw DomainRuleException.Forbidden("READINESS_EVIDENCE_DENIED", "Only the leader or a volunteer of the corrective task can attach evidence.");
@@ -393,11 +395,13 @@ public sealed class GetSeasonReadinessQueryHandler(WorkAreaAccess access, IWorkA
 {
     public async Task<SeasonReadinessDto> HandleAsync(Guid seasonId, CancellationToken cancellationToken = default)
     {
-        var areas = await scopes.ListByParishAsync(access.RequireParish(), seasonId, cancellationToken);
-        if (areas.Count == 0)
+        var parishAreas = await scopes.ListByParishAsync(access.RequireParish(), seasonId, cancellationToken);
+        if (parishAreas.Count == 0)
         {
             throw DomainRuleException.NotFound("SEASON_NOT_FOUND", "The season does not exist or is outside your parish.");
         }
+
+        var areas = parishAreas.Where(access.IsVisible).ToList();
 
         var checklists = (await store.ListByWorkAreasAsync(areas.Select(area => area.WorkAreaId).ToList(), cancellationToken))
             .ToDictionary(checklist => checklist.WorkAreaId);

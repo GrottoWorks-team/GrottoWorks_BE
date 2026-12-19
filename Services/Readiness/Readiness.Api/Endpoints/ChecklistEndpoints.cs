@@ -16,7 +16,7 @@ public static class ChecklistEndpoints
         app.MapPost("/api/v1/work-areas/{workAreaId:guid}/readiness-checks", CreateAsync)
             .WithName("createReadinessCheck")
             .WithTags("Readiness")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin, GrottoWorksRoles.Community))
             .Accepts<CreateReadinessCheckRequest>("application/json")
             .Produces<ApiResponse<ReadinessCheckDto>>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -27,7 +27,7 @@ public static class ChecklistEndpoints
         app.MapGet("/api/v1/seasons/{seasonId:guid}/readiness", GetSeasonAsync)
             .WithName("getSeasonReadiness")
             .WithTags("Readiness")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Community))
             .Produces<ApiResponse<SeasonReadinessDto>>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -35,13 +35,13 @@ public static class ChecklistEndpoints
 
         group.MapGet("", GetAsync)
             .WithName("getReadinessCheck")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Community))
             .Produces<ApiResponse<ReadinessCheckDto>>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         group.MapPut("/items", ReplaceItemsAsync)
             .WithName("replaceReadinessItems")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin, GrottoWorksRoles.Community))
             .Accepts<List<ReadinessItemDefinitionRequest>>("application/json")
             .Produces<ApiResponse<ReadinessCheckDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -52,7 +52,7 @@ public static class ChecklistEndpoints
 
         group.MapPut("/items/{itemId:guid}", RecordResultAsync)
             .WithName("recordReadinessResult")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin, GrottoWorksRoles.Community))
             .Accepts<ReadinessItemResultRequest>("application/json")
             .Produces<ApiResponse<ReadinessItemDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -73,7 +73,7 @@ public static class ChecklistEndpoints
 
         group.MapPut("/items/{itemId:guid}/corrective-task", LinkCorrectiveTaskAsync)
             .WithName("linkCorrectiveTask")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.Parish, GrottoWorksRoles.Admin, GrottoWorksRoles.Community))
             .Accepts<CorrectiveTaskLinkRequest>("application/json")
             .Produces<ApiResponse<ReadinessItemDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -84,7 +84,7 @@ public static class ChecklistEndpoints
 
         group.MapPost("/items/{itemId:guid}/recheck", RecheckAsync)
             .WithName("recheckReadinessItem")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin, GrottoWorksRoles.Community))
             .Accepts<ReadinessItemResultRequest>("application/json")
             .Produces<ApiResponse<ReadinessItemDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -106,7 +106,7 @@ public static class ChecklistEndpoints
 
         group.MapPost("/confirm", ConfirmAsync)
             .WithName("confirmAreaReadiness")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin, GrottoWorksRoles.Community))
             .Accepts<VersionedCommandRequest>("application/json")
             .Produces<ApiResponse<ReadinessCheckDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -116,7 +116,7 @@ public static class ChecklistEndpoints
 
         group.MapPost("/reopen", ReopenAsync)
             .WithName("reopenReadinessCheck")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Admin, GrottoWorksRoles.Community))
             .Accepts<ReasonCommandRequest>("application/json")
             .Produces<ApiResponse<ReadinessCheckDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)

@@ -39,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<CommunityDistributionIssuer>();
         services.AddScoped<CreateCommunityDistributionCommandHandler>();
         services.AddScoped<CommunityDistributionLimits>();
+        services.AddScoped<ListCommunitySupplementCandidatesHandler>();
         services.AddScoped<ListCommunityDistributionsQueryHandler>();
         services.AddScoped<GetCommunityDistributionQueryHandler>();
         services.AddScoped<ConfirmCommunityDistributionCommandHandler>();

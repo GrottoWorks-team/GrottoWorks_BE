@@ -24,7 +24,7 @@ public sealed class FakeIntegrationEventPublisher : IIntegrationEventPublisher
     }
 }
 
-public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = null) : ICurrentUser
+public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = null, Guid? communityId = null) : ICurrentUser
 {
     public bool IsAuthenticated => true;
 
@@ -34,7 +34,7 @@ public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = n
 
     public Guid? ParishId { get; } = parishId;
 
-    public Guid? CommunityId => null;
+    public Guid? CommunityId => communityId;
 }
 
 public sealed class FakeScopeStore : IWorkAreaScopeStore

@@ -198,6 +198,18 @@ internal sealed class FakeSeasonRepository : ISeasonRepository
 
     public void Add(Season season) => Items.Add(season);
 
+    public List<(Guid SourceWorkAreaId, Guid TargetWorkAreaId)> ClonedPairs { get; } = [];
+
+    public Task StageSeasonClonedAsync(
+        Season season,
+        Guid sourceSeasonId,
+        IReadOnlyList<(Guid SourceWorkAreaId, Guid TargetWorkAreaId)> areas,
+        CancellationToken cancellationToken = default)
+    {
+        ClonedPairs.AddRange(areas);
+        return Task.CompletedTask;
+    }
+
     public Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         SaveChangesCount++;

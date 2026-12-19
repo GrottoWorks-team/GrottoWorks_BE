@@ -221,6 +221,7 @@ public sealed class ReportFileRenderer : IReportFileRenderer
             ReportType.Purchases => "Báo cáo mua sắm",
             ReportType.Contributions => "Báo cáo đóng góp",
             ReportType.Attendance => "Báo cáo giờ làm",
+            ReportType.Finance => "Báo cáo quyết toán chi thu",
             _ => "Báo cáo readiness"
         };
 

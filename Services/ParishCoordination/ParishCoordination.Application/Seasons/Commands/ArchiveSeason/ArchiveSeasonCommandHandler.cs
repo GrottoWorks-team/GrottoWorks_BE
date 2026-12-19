@@ -23,11 +23,17 @@ public sealed class ArchiveSeasonCommandHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        ParishCoordination.Application.WorkAreas.WorkAreaAccess.EnsureSeasonManagement(currentUser);
         EnsureCanArchiveSeason();
 
         if (season.Status is not SeasonStatus.Completed)
         {
             return ArchiveSeasonResult.InvalidState();
+        }
+
+        if (season.SettledAt is null)
+        {
+            return ArchiveSeasonResult.NotSettled();
         }
 
         if (command.ExpectedVersion.HasValue &&

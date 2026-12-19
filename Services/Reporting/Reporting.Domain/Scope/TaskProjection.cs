@@ -5,7 +5,8 @@ public enum ProjectedTaskType
 {
     Work,
     Purchase,
-    Corrective
+    Corrective,
+    Dismantle
 }
 
 /// <summary>Task lifecycle as projected from TaskExecution (Contract v1.3.2: created in OPEN, no DRAFT).</summary>

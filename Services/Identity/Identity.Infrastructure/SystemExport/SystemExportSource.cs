@@ -13,7 +13,7 @@ public sealed class SystemExportSource(IdentityDbContext db)
     public static IReadOnlyDictionary<string, string[]> Columns { get; } =
         new System.Collections.ObjectModel.ReadOnlyDictionary<string, string[]>(new Dictionary<string, string[]>
     {
-        ["app_user"] = ["status_version", "user_id", "role_id", "parish_id", "full_name", "email", "phone", "user_status", "created_at", "updated_at"],
+        ["app_user"] = ["status_version", "user_id", "role_id", "parish_id", "community_id", "full_name", "email", "phone", "user_status", "created_at", "updated_at"],
         ["role"] = ["role_id", "role_code", "role_name", "role_description"],
         ["skill"] = ["skill_id", "skill_code", "skill_name", "skill_description", "skill_status"],
         ["volunteer_availability"] = ["volunteer_availability_id", "volunteer_user_id", "available_from", "available_to", "availability_note"],

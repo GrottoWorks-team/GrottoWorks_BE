@@ -1,5 +1,6 @@
 using Reporting.Application.ReadModels;
 using Reporting.Application.Users;
+using Reporting.Domain.Finance;
 using Reporting.Domain.ReadModels;
 using Reporting.Domain.Scope;
 
@@ -27,9 +28,13 @@ public sealed record ReportDataDto(
     IReadOnlyList<string> Notes);
 
 /// <summary>F-RPT-05: the six operational reports, built from the read models of the caller's scope.</summary>
-public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelStore store, IUserDirectory users)
+public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelStore store, IUserDirectory users,
+    Finance.IFinanceStatementStore statements, Finance.IFundLedgerStore fundLedger)
 {
     private const string Money = "VND";
+
+    /// <summary>Label of the parish central warehouse row in the materials report (26/11/2026).</summary>
+    public const string ParishWarehouseLabel = "Kho tổng giáo xứ";
 
     public Task<ReportDataDto> BuildAsync(ReportType type, ReportQuery query, CancellationToken cancellationToken = default) =>
         BuildAsync(type, query, resolver.Caller(), cancellationToken);
@@ -46,6 +51,7 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
             ReportType.Purchases => await PurchasesAsync(scope, query, names, cancellationToken),
             ReportType.Contributions => await ContributionsAsync(scope, query, names, cancellationToken),
             ReportType.Attendance => await AttendanceAsync(scope, query, names, cancellationToken),
+            ReportType.Finance => await FinanceAsync(scope, query, cancellationToken),
             _ => await ReadinessAsync(scope, query, names, cancellationToken)
         };
 
@@ -90,7 +96,24 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
             .OrderBy(line => names[line.WorkAreaId], StringComparer.CurrentCulture)
             .ThenBy(line => line.MaterialName ?? line.MaterialId.ToString(), StringComparer.CurrentCulture)
             .ToList();
-        var rows = lines.Select(line => Row(
+        // Parish warehouse first (26/11/2026): the whole parish reads how much the central store still holds.
+        var parishLines = (await store.ListParishMaterialLinesAsync(scope.ParishId, scope.SeasonId, cancellationToken))
+            .OrderBy(line => line.MaterialName ?? line.MaterialId.ToString(), StringComparer.CurrentCulture)
+            .ToList();
+        var rows = parishLines.Select(line => Row(
+                ("workArea", ParishWarehouseLabel),
+                ("materialCode", line.MaterialCode),
+                ("material", line.MaterialName ?? line.MaterialId.ToString()),
+                ("unit", line.Unit),
+                ("required", (decimal?)null),
+                ("confirmedAvailable", line.ConfirmedAvailable),
+                ("shortage", (decimal?)null),
+                ("pledged", (decimal?)null),
+                ("donatedUsable", (decimal?)null),
+                ("donatedUnusable", (decimal?)null),
+                ("purchasedUsable", (decimal?)null),
+                ("purchasedUnusable", (decimal?)null)))
+            .Concat(lines.Select(line => Row(
                 ("workArea", names[line.WorkAreaId]),
                 ("materialCode", line.MaterialCode),
                 ("material", line.MaterialName ?? line.MaterialId.ToString()),
@@ -102,12 +125,13 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
                 ("donatedUsable", line.DonatedUsable),
                 ("donatedUnusable", line.DonatedUnusable),
                 ("purchasedUsable", line.PurchasedUsable),
-                ("purchasedUnusable", line.PurchasedUnusable)))
+                ("purchasedUnusable", line.PurchasedUnusable))))
             .ToList();
         var totals = new Dictionary<string, object?>
         {
             ["lines"] = lines.Count,
-            ["linesWithShortage"] = lines.Count(line => line.Shortage > 0)
+            ["linesWithShortage"] = lines.Count(line => line.Shortage > 0),
+            ["parishLines"] = parishLines.Count
         };
         return new Parts(
             [new("workArea", "Khu vực"), new("materialCode", "Mã"), new("material", "Vật tư"), new("unit", "Đơn vị"), new("required", "Cần", "unit"),
@@ -115,41 +139,114 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
                 new("donatedUsable", "Được tặng (dùng được)", "unit"), new("donatedUnusable", "Được tặng (không dùng được)", "unit"),
                 new("purchasedUsable", "Đã mua (dùng được)", "unit"), new("purchasedUnusable", "Đã mua (không dùng được)", "unit")],
             rows, totals,
-            ["Số lượng tính theo đơn vị của từng vật tư; cần / đã có / còn thiếu là số liệu tại lần thay đổi shortage gần nhất.",
-                "Shortage không bao giờ âm (BR-25)."]);
+            ["Số lượng tính theo đơn vị của từng vật tư nên không cộng gộp các đơn vị khác nhau.",
+                $"Dòng \"{ParishWarehouseLabel}\" là tồn kho tổng của giáo xứ (không có cần / thiếu vì không thuộc khu nào).",
+                "Cần / đã có / còn thiếu lấy theo lần thay đổi nhu cầu gần nhất."]);
     }
 
-    private async Task<Parts> PurchasesAsync(ResolvedScope scope, ReportQuery query, Dictionary<Guid, string> names, CancellationToken cancellationToken)
+    /// <summary>
+    /// P2-9 (01/12/2026): "quyết toán chi thu" as a printable/exportable report — the frozen figures when the parish
+    /// already published, plus every cash-book entry of the season so the numbers can be traced to vouchers.
+    /// </summary>
+    private async Task<Parts> FinanceAsync(ResolvedScope scope, ReportQuery query, CancellationToken cancellationToken)
     {
-        var requests = (await store.ListPurchaseRequestsAsync(scope.Ids, cancellationToken))
-            .Where(request => query.InRange(request.SubmittedAt ?? request.UpdatedAt))
-            .OrderBy(request => names[request.WorkAreaId], StringComparer.CurrentCulture)
-            .ThenBy(request => request.SubmittedAt)
+        var statement = await statements.GetAsync(scope.ParishId, scope.SeasonId, cancellationToken);
+        var notes = new List<string> { $"Tiền tính bằng {Money}." };
+        decimal moneyIn, purchaseCost, selfPurchaseCost, parishPurchaseCost, netAmount, fundIncome, fundExpense, fundBalance;
+        if (statement is null)
+        {
+            var (fundIn, fundOut, _, _) = await fundLedger.SumAsync(scope.ParishId, scope.SeasonId, cancellationToken);
+            moneyIn = purchaseCost = selfPurchaseCost = parishPurchaseCost = 0m;
+            netAmount = 0m;
+            fundIncome = fundIn;
+            fundExpense = fundOut;
+            fundBalance = fundIn - fundOut;
+            notes.Add("Mùa chưa chốt quyết toán: chỉ có số liệu sổ quỹ, các dòng thu/chi theo chứng từ còn trống.");
+        }
+        else
+        {
+            moneyIn = statement.MoneyIn;
+            purchaseCost = statement.PurchaseCost;
+            selfPurchaseCost = statement.SelfPurchaseCost;
+            parishPurchaseCost = statement.ParishPurchaseCost;
+            netAmount = statement.NetAmount;
+            fundIncome = statement.FundIncome;
+            fundExpense = statement.FundExpense;
+            fundBalance = statement.FundBalance;
+            notes.Add(statement.Status == FinanceStatementStatus.Published
+                ? $"Số liệu lấy từ bản quyết toán đã công bố lúc {statement.PublishedAt:yyyy-MM-dd HH:mm} (UTC)."
+                : "Số liệu lấy từ bản quyết toán đang lưu (chưa công bố).");
+        }
+
+        var (entries, _) = await fundLedger.ListAsync(
+            scope.ParishId, scope.SeasonId, query.From, query.To, null, 1, 100, cancellationToken);
+        var payers = await users.GetDisplayNamesAsync(
+            entries.Select(entry => entry.PaidByUserId).Distinct().ToList(), cancellationToken);
+        var rows = entries
+            .Where(entry => !entry.IsVoided)
+            .Select(entry => Row(
+                ("date", entry.OccurredOn),
+                ("kind", entry.Kind == FundTransactionKind.Income ? "THU" : "CHI"),
+                ("category", Upper(entry.Category.ToString())),
+                ("description", entry.Description),
+                ("counterparty", entry.CounterpartyName),
+                ("reference", entry.ReceiptReference),
+                ("paidBy", payers.TryGetValue(entry.PaidByUserId, out var name) ? name : entry.PaidByUserId.ToString()),
+                ("amount", entry.Kind == FundTransactionKind.Income ? entry.Amount : -entry.Amount)))
             .ToList();
-        var rows = requests.Select(request => Row(
-                ("workArea", names[request.WorkAreaId]),
-                ("purchaseRequestId", request.PurchaseRequestId),
-                ("status", request.Status),
-                ("estimatedTotal", request.EstimatedTotal),
-                ("actualCost", request.ActualCost),
-                ("deliveries", request.Deliveries),
-                ("submittedAt", request.SubmittedAt),
-                ("decidedAt", request.DecidedAt)))
-            .ToList();
-        var approved = requests.Where(request => request.Status is not ("PENDING_APPROVAL" or "REJECTED" or "")).ToList();
+
         var totals = new Dictionary<string, object?>
         {
-            ["requests"] = requests.Count,
-            ["pendingApproval"] = requests.Count(request => request.Status == "PENDING_APPROVAL"),
-            ["rejected"] = requests.Count(request => request.Status == "REJECTED"),
-            ["estimatedApproved"] = approved.Sum(request => request.EstimatedTotal),
-            ["actualCost"] = requests.Sum(request => request.ActualCost)
+            ["moneyIn"] = moneyIn,
+            ["purchaseCost"] = purchaseCost,
+            ["selfPurchaseCost"] = selfPurchaseCost,
+            ["parishPurchaseCost"] = parishPurchaseCost,
+            ["netAmount"] = netAmount,
+            ["fundIncome"] = fundIncome,
+            ["fundExpense"] = fundExpense,
+            ["fundBalance"] = fundBalance,
+            ["entries"] = rows.Count
+        };
+        notes.Add("“Còn lại” là đối chiếu theo chứng từ giao hàng; “số dư quỹ” là tiền thực thu − thực chi trong sổ quỹ.");
+        return new Parts(
+            [new("date", "Ngày"), new("kind", "Thu/Chi"), new("category", "Nhóm"), new("description", "Nội dung"),
+                new("counterparty", "Người giao dịch"), new("reference", "Số phiếu"), new("paidBy", "Người chi/nhận"),
+                new("amount", "Số tiền", Money)],
+            rows, totals, notes);
+    }
+
+    /// <summary>
+    /// 07/12/2026: "mua hàng" = các khoản chi mua vật tư đã ghi sổ quỹ — phiếu nhập kho tổng của ban phụ trách
+    /// và phiếu hoàn tiền vật tư tự mua đã được duyệt. Không còn "purchase request" và không còn "dự toán".
+    /// </summary>
+    private async Task<Parts> PurchasesAsync(ResolvedScope scope, ReportQuery query, Dictionary<Guid, string> names, CancellationToken cancellationToken)
+    {
+        var (entries, _) = await fundLedger.ListAsync(
+            scope.ParishId, scope.SeasonId, query.From, query.To, null, 1, 200, cancellationToken);
+        var purchases = entries
+            .Where(entry => !entry.IsVoided && entry.Category == FundTransactionCategory.Purchase)
+            .OrderBy(entry => entry.OccurredOn)
+            .ToList();
+        var payers = await users.GetDisplayNamesAsync(
+            purchases.Select(entry => entry.PaidByUserId).Distinct().ToList(), cancellationToken);
+        var rows = purchases.Select(entry => Row(
+                ("date", entry.OccurredOn),
+                ("description", entry.Description),
+                ("counterparty", entry.CounterpartyName),
+                ("reference", entry.ReceiptReference),
+                ("paidBy", payers.TryGetValue(entry.PaidByUserId, out var name) ? name : "—"),
+                ("amount", entry.Amount)))
+            .ToList();
+        var totals = new Dictionary<string, object?>
+        {
+            ["receipts"] = purchases.Count,
+            ["paidAmount"] = purchases.Sum(entry => entry.Amount)
         };
         return new Parts(
-            [new("workArea", "Khu vực"), new("purchaseRequestId", "Purchase request"), new("status", "Trạng thái"),
-                new("estimatedTotal", "Dự toán", Money), new("actualCost", "Chi phí thực tế", Money), new("deliveries", "Số lần giao"),
-                new("submittedAt", "Gửi duyệt"), new("decidedAt", "Quyết định")],
-            rows, totals, [$"Tiền tính bằng {Money}."]);
+            [new("date", "Ngày"), new("description", "Nội dung"), new("counterparty", "Nhà cung cấp / người nhận"),
+                new("reference", "Số phiếu"), new("paidBy", "Người chi"), new("amount", "Số tiền", Money)],
+            rows, totals,
+            ["Chỉ các khoản chi mua vật tư đã ghi sổ quỹ: nhập vật tư cho kho tổng của ban phụ trách hoặc hoàn tiền vật tư tự mua đã được duyệt."]);
     }
 
     private async Task<Parts> ContributionsAsync(ResolvedScope scope, ReportQuery query, Dictionary<Guid, string> names, CancellationToken cancellationToken)
@@ -189,9 +286,8 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
                 new("receivedUnusableQuantity", "Vật tư nhận (không dùng được)", "unit"), new("receipts", "Số lần nhận"),
                 new("firstReceivedAt", "Nhận lần đầu")],
             rows, totals,
-            [$"Tiền chỉ tính từ donation đã thực nhận ({Money}); pledge không phải tiền đã nhận (BR-39).",
-                "Số lượng vật tư là tổng các dòng, mỗi dòng theo đơn vị của vật tư.",
-                "Đồ mượn chưa có trong báo cáo (chưa có event trả đồ)."]);
+            [$"Tiền chỉ tính từ donation đã thực nhận ({Money}); cam kết chưa phải tiền đã nhận.",
+                "Số lượng vật tư là tổng các dòng, mỗi dòng theo đơn vị của vật tư."]);
     }
 
     private async Task<Parts> AttendanceAsync(ResolvedScope scope, ReportQuery query, Dictionary<Guid, string> names, CancellationToken cancellationToken)
@@ -219,7 +315,7 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
         };
         return new Parts(
             [new("volunteerUserId", "Mã volunteer"), new("volunteer", "Volunteer"), new("workArea", "Khu vực"), new("sessions", "Số lần"), new("approvedHours", "Giờ được duyệt", "h")],
-            rows, totals, ["Chỉ giờ đã được duyệt (BR-21); bộ lọc thời gian theo ngày duyệt."]);
+            rows, totals, ["Chỉ tính giờ đã được duyệt; bộ lọc thời gian theo ngày duyệt."]);
     }
 
     private async Task<Parts> ReadinessAsync(ResolvedScope scope, ReportQuery query, Dictionary<Guid, string> names, CancellationToken cancellationToken)
@@ -232,12 +328,21 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
         foreach (var area in scope.WorkAreas)
         {
             var state = states.GetValueOrDefault(area.WorkAreaId);
+            var statusLabel = state?.Status switch
+            {
+                "READY" => "Đạt",
+                "NEEDS_CORRECTION" or "REOPENED" => "Cần sửa",
+                _ => "Chưa đánh giá"
+            };
+            var summary = state is null
+                ? "Chưa có lần đánh giá nào"
+                : $"{state.FailedMandatoryItems} mục bắt buộc chưa đạt · đã mở lại {state.ReopenCount} lần";
             rows.Add(Row(
-                ("workArea", area.Name), ("kind", "SUMMARY"), ("status", state?.Status ?? "NO_RESULT"), ("item", null), ("mandatory", null),
-                ("note", $"{state?.FailedMandatoryItems ?? 0} mandatory failed, reopened {state?.ReopenCount ?? 0}x"), ("occurredAt", state?.UpdatedAt)));
+                ("workArea", area.Name), ("kind", "Tổng quan"), ("status", statusLabel), ("item", null), ("mandatory", null),
+                ("note", summary), ("occurredAt", state?.UpdatedAt)));
             rows.AddRange(history.Where(entry => entry.WorkAreaId == area.WorkAreaId).OrderBy(entry => entry.OccurredAt).Select(entry => Row(
-                ("workArea", area.Name), ("kind", entry.Kind), ("status", null), ("item", entry.ItemName), ("mandatory", entry.Mandatory),
-                ("note", entry.Note), ("occurredAt", entry.OccurredAt))));
+                ("workArea", area.Name), ("kind", KindLabel(entry.Kind)), ("status", null), ("item", entry.ItemName),
+                ("mandatory", entry.Mandatory == true ? "Bắt buộc" : "Không bắt buộc"), ("note", entry.Note), ("occurredAt", entry.OccurredAt))));
         }
 
         var totals = new Dictionary<string, object?>
@@ -248,10 +353,23 @@ public sealed class ReportQueryHandler(ReportScopeResolver resolver, IReadModelS
             ["failedMandatoryItems"] = states.Values.Sum(state => state.FailedMandatoryItems)
         };
         return new Parts(
-            [new("workArea", "Khu vực"), new("kind", "Loại"), new("status", "Trạng thái"), new("item", "Hạng mục"), new("mandatory", "Bắt buộc"),
-                new("note", "Ghi chú / lý do"), new("occurredAt", "Thời điểm")],
-            rows, totals, ["Số item failed tính từ lần READY gần nhất (Readiness chưa phát event khi recheck đạt)."]);
+            [new("workArea", "Khu vực"), new("kind", "Loại dòng"), new("status", "Kết quả"), new("item", "Hạng mục"),
+                new("mandatory", "Bắt buộc"), new("note", "Diễn giải"), new("occurredAt", "Thời điểm")],
+            rows, totals,
+            ["Mỗi khu có một dòng \"Tổng quan\" (kết quả hiện tại) và các dòng lịch sử: lần đánh giá, mục không đạt và lần mở lại.",
+                "Khu chỉ được duyệt sẵn sàng khi mọi mục bắt buộc đạt; kết quả \"Cần sửa\" là còn mục chưa đạt."]);
     }
+
+    /// <summary>Nhãn tiếng Việt cho loại dòng lịch sử sẵn sàng (giá trị do Readiness phát).</summary>
+    private static string KindLabel(string kind) => kind switch
+    {
+        "CHECK" or "CHECKED" or "RESULT" => "Lần đánh giá",
+        "FAILED" or "FAILED_ITEM" or "ITEM_FAILED" => "Mục không đạt",
+        "REOPEN" or "REOPENED" or "AREA_REOPENED" => "Mở lại khu",
+        "CONFIRM" or "CONFIRMED" or "READY" or "AREA_READY" => "Duyệt sẵn sàng",
+        "SUBMIT" or "SUBMITTED" => "Gửi duyệt",
+        _ => "Cập nhật"
+    };
 
     private static IReadOnlyDictionary<string, object?> Row(params (string Key, object? Value)[] cells) =>
         cells.ToDictionary(cell => cell.Key, cell => cell.Value);

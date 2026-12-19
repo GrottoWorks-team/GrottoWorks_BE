@@ -30,7 +30,21 @@ public interface IInventoryStore
         Guid? materialId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Required quantity of ACTIVE requirements per (work area, material).</summary>
+    /// <summary>
+    /// 05/12/2026: SUM of unused stock an area already sent back to the parish warehouse (<c>PARISH_RETURN</c>) per
+    /// (work area, material). That stock no longer serves the season's need, so it is subtracted from the requirement
+    /// instead of turning into a false shortage after the end-of-season return.
+    /// </summary>
+    Task<IReadOnlyList<QuantityByMaterial>> GetParishReturnTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds,
+        Guid? materialId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Required quantity per (work area, material): the actual need declared by the area's tasks
+    /// (<c>task_material_plan</c>). The parish's initial estimate is only the cap for the initial hand-down and is
+    /// used here just for an area that has no task plan rows yet (legacy/seed data).
+    /// </summary>
     Task<IReadOnlyList<QuantityByMaterial>> GetRequiredTotalsAsync(
         IReadOnlyCollection<Guid> workAreaIds,
         Guid? materialId,
@@ -38,6 +52,16 @@ public interface IInventoryStore
 
     /// <summary>Allocated quantity per (work area, material) — every allocation item counts (Contract 7.1).</summary>
     Task<IReadOnlyList<QuantityByMaterial>> GetAllocatedTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds,
+        Guid? materialId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// P2-3 (01/12/2026): quantity lent to the work area per (work area, material) — borrowed items that the officer
+    /// matched to a catalog material and that are accepted/issued/in use. They are not stock, but they cover the
+    /// requirement, so the parish does not buy again what a parishioner already lent.
+    /// </summary>
+    Task<IReadOnlyList<QuantityByMaterial>> GetBorrowedTotalsAsync(
         IReadOnlyCollection<Guid> workAreaIds,
         Guid? materialId,
         CancellationToken cancellationToken = default);

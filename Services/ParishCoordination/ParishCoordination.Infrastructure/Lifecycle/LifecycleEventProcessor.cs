@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using ParishCoordination.Application.WorkAreas;
 using ParishCoordination.Domain.Enums;
@@ -19,7 +20,7 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         if (message.SchemaVersion != 1 || message.TaskId == Guid.Empty || message.SourceVersion < 1 ||
             message.Season is null || message.WorkArea is null || message.WorkAreaId != message.WorkArea.WorkAreaId ||
             message.WorkArea.SeasonId != message.Season.SeasonId || message.WorkArea.ParishId != message.Season.ParishId ||
-            message.TaskType is not ("WORK" or "PURCHASE" or "CORRECTIVE"))
+            message.TaskType is not ("WORK" or "PURCHASE" or "CORRECTIVE" or "DISMANTLE"))
             throw new FormatException("Invalid Task scope snapshot.");
         ValidateStatus(message.Status);
         return ReceiveAsync(NewInbox(message.EventId, message.WorkAreaId, message.Season.SeasonId,
@@ -71,7 +72,7 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         {
             if (stored.WorkAreaId != incoming.WorkAreaId || stored.SeasonId != incoming.SeasonId ||
                 stored.ParishId != incoming.ParishId || stored.Kind != incoming.Kind ||
-                !SameEnvelope(stored.Envelope, incoming.Envelope))
+                !SameEnvelope(stored.Envelope, incoming.Envelope, stored.Kind == "task.snapshot"))
                 throw new FormatException("An event ID was reused for a different lifecycle message.");
             if (stored.ProcessedAt.HasValue) { await transaction.CommitAsync(cancellationToken); return; }
         }
@@ -82,13 +83,22 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private static bool SameEnvelope(string stored, string incoming)
+    private static bool SameEnvelope(string stored, string incoming, bool isTaskSnapshot)
     {
         // jsonb rewrites whitespace and object key order. Compare every JSON value, not its storage formatting.
         // Capture time, parent snapshots, unknown fields and array order remain part of the immutable envelope.
         using var storedJson = JsonDocument.Parse(stored);
         using var incomingJson = JsonDocument.Parse(incoming);
-        return JsonElement.DeepEquals(storedJson.RootElement, incomingJson.RootElement);
+        if (JsonElement.DeepEquals(storedJson.RootElement, incomingJson.RootElement)) return true;
+        if (!isTaskSnapshot) return false;
+
+        // This optional field was added after snapshots were already stored. Missing and null
+        // mean the same thing; an actual creator or any other changed value remains immutable.
+        var storedObject = JsonNode.Parse(stored)!.AsObject();
+        var incomingObject = JsonNode.Parse(incoming)!.AsObject();
+        if (storedObject["createdByUserId"] is null) storedObject.Remove("createdByUserId");
+        if (incomingObject["createdByUserId"] is null) incomingObject.Remove("createdByUserId");
+        return JsonNode.DeepEquals(storedObject, incomingObject);
     }
 
     public async Task RecoverAreaAsync(Guid areaId, CancellationToken cancellationToken)
@@ -157,13 +167,18 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
                 throw new FormatException("Task projection cannot move between Work Areas.");
             if (task.Apply(version, status, type) && status != "COMPLETED" && status != "CANCELLED")
             {
-                var readiness = await db.Set<LifecycleReadinessProjection>().FindAsync([area.Id], cancellationToken);
-                if (readiness is not null)
+                // 03/12/2026 (F-TSK-24): end-of-season dismantling is not part of the work needed to finish the
+                // area, so it must not revoke a confirmed readiness (that used to drop a READY season back to ACTIVE).
+                if (!string.Equals(task.TaskType, "DISMANTLE", StringComparison.OrdinalIgnoreCase))
                 {
-                    // Newly unfinished work revokes an already consumed confirmation.
-                    if (readiness.Applied || area.Status == WorkAreaStatus.Ready) readiness.Invalidated = true;
-                    // Corrective work re-enters execution, but the old confirmation cannot be reused.
-                    if (type == "CORRECTIVE" && readiness.Reopened) { readiness.Reopened = false; readiness.Invalidated = true; }
+                    var readiness = await db.Set<LifecycleReadinessProjection>().FindAsync([area.Id], cancellationToken);
+                    if (readiness is not null)
+                    {
+                        // Newly unfinished work revokes an already consumed confirmation.
+                        if (readiness.Applied || area.Status == WorkAreaStatus.Ready) readiness.Invalidated = true;
+                        // Corrective work re-enters execution, but the old confirmation cannot be reused.
+                        if (type == "CORRECTIVE" && readiness.Reopened) { readiness.Reopened = false; readiness.Invalidated = true; }
+                    }
                 }
             }
         }
@@ -189,14 +204,18 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         if (season is null || season.Status is not (SeasonStatus.Active or SeasonStatus.Ready)) return;
         var persisted = await db.Set<LifecycleTaskProjection>().Where(x => x.WorkAreaId == areaId).ToListAsync(cancellationToken);
         var tasks = persisted.Concat(db.Set<LifecycleTaskProjection>().Local.Where(x => x.WorkAreaId == areaId))
-            .DistinctBy(x => x.TaskId).ToList();
+            .DistinctBy(x => x.TaskId)
+            // End-of-season dismantling/clean-up is not a completion condition of the work area.
+            .Where(x => !string.Equals(x.TaskType, "DISMANTLE", StringComparison.OrdinalIgnoreCase))
+            .ToList();
         var eligible = tasks.LongCount(x => x.Status != "CANCELLED");
         var completed = tasks.LongCount(x => x.Status == "COMPLETED");
         var started = tasks.Any(x => x.Status is "IN_PROGRESS" or "SUBMITTED" or "REVISION_REQUIRED" or "COMPLETED");
         var verified = false;
-        if (eligible > 0 && eligible == completed)
+        if (eligible == completed)
         {
             // Snapshot delivery is incremental: one completed task cannot hide another OPEN task in the source.
+            // eligible == completed also covers a work area that raises no task at all (P1-3, 01/12/2026).
             WorkAreaTaskCounts source;
             try { source = await counts.GetAsync(areaId, cancellationToken); }
             catch (WorkAreaTaskCountUnavailableException)
@@ -212,6 +231,15 @@ public sealed class LifecycleEventProcessor(ParishCoordinationDbContext db, IWor
         area.ReconcileExecution(eligible, completed, started, verified, confirmed,
             readiness is { Reopened: true }, clock.GetUtcNow());
         if (readiness is not null && area.Status == WorkAreaStatus.Ready) readiness.Applied = true;
+        // 03/12/2026: a DISMANTLE task changes neither area nor season status, so the phase is refreshed here.
+        var seasonTasks = await db.Set<LifecycleTaskProjection>().Where(x => x.SeasonId == season.Id)
+            .ToListAsync(cancellationToken);
+        var cleanupOpen = db.Set<LifecycleTaskProjection>().Local.Where(x => x.SeasonId == season.Id)
+            .Concat(seasonTasks)
+            .DistinctBy(x => x.TaskId)
+            .Any(x => string.Equals(x.TaskType, "DISMANTLE", StringComparison.OrdinalIgnoreCase) &&
+                x.Status is not ("COMPLETED" or "CANCELLED"));
+        season.ReconcileCleanupPhase(cleanupOpen, clock.GetUtcNow());
     }
 
     private static void ValidateStatus(string status)

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Reporting.Application.Exports;
+using Reporting.Application.Finance;
 using Reporting.Application.Ingestion;
 using Reporting.Application.ReadModels;
 using Reporting.Application.Recognition;
@@ -38,6 +39,19 @@ public static class DependencyInjection
         // F-RPT-06 exports
         services.AddScoped<ReportExportHandler>();
         services.AddScoped<ReportExportRunner>();
+
+        // F-RPT-07 season finance statement (cong bo chi thu)
+        services.AddScoped<FinanceFiguresBuilder>();
+        services.AddScoped<GetFinanceStatementQueryHandler>();
+        services.AddScoped<SaveFinanceDraftCommandHandler>();
+        services.AddScoped<PublishFinanceStatementCommandHandler>();
+        services.AddScoped<GetPublishedFinanceStatementQueryHandler>();
+
+        // P1-5 fund ledger (so quy thu/chi)
+        services.AddScoped<RecordFundTransactionCommandHandler>();
+        services.AddScoped<VoidFundTransactionCommandHandler>();
+        services.AddScoped<ListFundLedgerQueryHandler>();
+        services.AddScoped<GetFundLedgerSummaryQueryHandler>();
 
         return services;
     }

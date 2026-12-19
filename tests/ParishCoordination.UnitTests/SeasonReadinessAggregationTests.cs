@@ -25,6 +25,27 @@ public sealed class SeasonReadinessAggregationTests
         season.Status.Should().Be(SeasonStatus.Active);
     }
 
+    [Fact]
+    public void Season_reports_cleanup_phase_only_while_an_end_of_season_task_is_open()
+    {
+        // 03/12/2026: dọn dẹp cuối mùa giữ mùa READY, chỉ đổi pha hiển thị.
+        var season = Season(SeasonStatus.Ready);
+        season.ReconcileReadiness([WorkAreaStatus.Ready], Now, cleanupOpen: true).Should().BeTrue();
+        season.Status.Should().Be(SeasonStatus.Ready);
+        season.Phase.Should().Be(SeasonPhase.Cleanup);
+        season.ReconcileReadiness([WorkAreaStatus.Ready], Now, cleanupOpen: false).Should().BeTrue();
+        season.Status.Should().Be(SeasonStatus.Ready);
+        season.Phase.Should().Be(SeasonPhase.Execution);
+    }
+
+    [Fact]
+    public void Cleanup_phase_never_leaks_into_a_season_that_is_not_ready()
+    {
+        var season = Season(SeasonStatus.Active);
+        season.ReconcileCleanupPhase(true, Now).Should().BeFalse();
+        season.Phase.Should().Be(SeasonPhase.Execution);
+    }
+
     [Theory]
     [InlineData(SeasonStatus.Planning)]
     [InlineData(SeasonStatus.Completed)]

@@ -6,6 +6,26 @@ public sealed partial class SupportRequest
     public DateTimeOffset? ClosedAt { get; private set; }
     public string? CloseReason { get; private set; }
 
+    /// <summary>
+    /// 03/12/2026: yêu cầu hỗ trợ có thể được đáp ứng ngoài luồng (TNV được phân công trực tiếp, quà nhận tay…) nên
+    /// không phải lúc nào cũng tự tính được "đủ". Trưởng khu/thủ kho xác nhận tay trước khi Close (Close đòi FULFILLED).
+    /// </summary>
+    public bool FulfillManually(Guid actor, int? expectedVersion, DateTimeOffset now)
+    {
+        if (expectedVersion is <= 0) throw DomainRuleException.Validation("VALIDATION_FAILED", "Version must be positive.");
+        if (expectedVersion.HasValue && expectedVersion != Version)
+            throw new DomainRuleException("SUPPORT_REQUEST_VERSION_MISMATCH", "The request changed.", DomainErrorKind.PreconditionFailed);
+        if (actor == Guid.Empty)
+            throw DomainRuleException.Validation("VALIDATION_FAILED", "The actor is required.");
+        if (Status == SupportRequestStatus.Fulfilled) return false;
+        if (Status is not (SupportRequestStatus.Published or SupportRequestStatus.PartiallyFulfilled))
+            throw new DomainRuleException("SUPPORT_REQUEST_INVALID_STATE",
+                "Only a published or partially fulfilled request can be marked fulfilled.");
+        Status = SupportRequestStatus.Fulfilled;
+        UpdatedAt = now.ToUniversalTime(); Version++;
+        return true;
+    }
+
     public bool Close(SupportRequestStatus target, string? reason, Guid actor, int? expectedVersion, DateTimeOffset now)
     {
         if (expectedVersion is <= 0) throw DomainRuleException.Validation("VALIDATION_FAILED", "Version must be positive.");

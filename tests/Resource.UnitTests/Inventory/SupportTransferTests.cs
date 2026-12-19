@@ -116,7 +116,7 @@ public sealed class SupportTransferTests
 
         failure.Code.Should().Be("MATERIAL_INSUFFICIENT_AVAILABLE");
         _store.Transfers.Should().BeEmpty();
-        Available(_source).Should().Be(40);
+        Available(_source).Should().Be(20);
     }
 
     [Fact]

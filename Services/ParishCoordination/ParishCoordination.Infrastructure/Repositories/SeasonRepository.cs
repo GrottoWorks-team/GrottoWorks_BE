@@ -84,6 +84,17 @@ public sealed class SeasonRepository(ParishCoordinationDbContext dbContext)
         dbContext.Seasons.Add(season);
     }
 
+    public Task StageSeasonClonedAsync(
+        Season season,
+        Guid sourceSeasonId,
+        IReadOnlyList<(Guid SourceWorkAreaId, Guid TargetWorkAreaId)> areas,
+        CancellationToken cancellationToken = default) =>
+        dbContext.StageSeasonClonedAsync(
+            season,
+            sourceSeasonId,
+            areas.Select(area => new ParishCoordination.Contracts.Events.ClonedWorkArea(area.SourceWorkAreaId, area.TargetWorkAreaId)).ToList(),
+            cancellationToken);
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         try

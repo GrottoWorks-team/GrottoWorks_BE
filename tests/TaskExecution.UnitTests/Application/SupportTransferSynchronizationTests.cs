@@ -81,6 +81,8 @@ public sealed class SupportTransferSynchronizationTests
         request.Publish(1,DateTimeOffset.UtcNow); var demand=request.Materials.Single();
         var response=request.OfferResponse(Guid.NewGuid(),null,[],[new(demand.Id,Guid.NewGuid(),10)],null,DateTimeOffset.UtcNow);
         var item=response.Materials.Single();
+        // 02/12/2026: leader khu nguồn duyệt chuyển tồn kho trước.
+        request.ApproveMaterialSource(item.Id,Guid.NewGuid(),item.Version,DateTimeOffset.UtcNow);
         request.BeginMaterialApproval(item.Id,10,Guid.NewGuid(),item.Version,"test",DateTimeOffset.UtcNow);
         request.ResolveMaterialApproval(item.Id,item.ApprovalOperationId!.Value,null,DateTimeOffset.UtcNow);
         request.Status.Should().Be(SupportRequestStatus.Published);

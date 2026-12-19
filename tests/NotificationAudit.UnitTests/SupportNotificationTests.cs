@@ -109,6 +109,25 @@ public sealed class SupportNotificationTests
     }
 
     [Fact]
+    public void Material_donation_publication_uses_the_parish_appeal_copy()
+    {
+        var recipient = Guid.NewGuid();
+        var candidates = IntegrationEventIngestionHandler.MapNotifications(Message("support.request.published", new
+        {
+            supportRequestId = Guid.NewGuid(), supportType = "MATERIAL_DONATION", recipientUserIds = new[] { recipient },
+            positions = Array.Empty<object>(),
+            materials = new[] { new { materialId = Guid.NewGuid(), requiredQuantity = 5 } }
+        }), out var pending);
+
+        pending.Should().BeFalse();
+        var candidate = candidates.Should().ContainSingle().Which;
+        candidate.RecipientUserId.Should().Be(recipient);
+        candidate.Title.Should().Be("Materials needed — parish appeal");
+        candidate.Body.Should().Contain("material donations");
+        candidate.ReferenceType.Should().Be("SUPPORT_REQUEST");
+    }
+
+    [Fact]
     public async Task Invalid_publication_schema_is_rejected_instead_of_retaining_incomplete_requirements()
     {
         var store=new Store();

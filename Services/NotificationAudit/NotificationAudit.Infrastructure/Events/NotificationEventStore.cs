@@ -9,7 +9,8 @@ namespace NotificationAudit.Infrastructure.Events;
 
 internal sealed class NotificationEventStore(
     NotificationAuditDbContext dbContext,
-    TimeProvider timeProvider) : INotificationEventStore
+    TimeProvider timeProvider,
+    NotificationAudit.Application.Notifications.PushDispatcher push) : INotificationEventStore
 {
     public async Task StoreAsync(EventIngestionPlan plan, CancellationToken cancellationToken)
     {
@@ -39,6 +40,7 @@ internal sealed class NotificationEventStore(
         var inbox = existing ?? NotificationEventInbox.Create(plan.EventId, plan.EventType, plan.Status, now, safeEnvelope);
         if (existing is null) dbContext.NotificationEventInbox.Add(inbox);
 
+        var created = new List<Notification>();
         if (plan.Status == "PROCESSED")
         {
             var ruleEnabled = await dbContext.NotificationRules.AsNoTracking()
@@ -59,14 +61,16 @@ internal sealed class NotificationEventStore(
                     var userEnabled = preferences.GetValueOrDefault(candidate.RecipientUserId, true);
                     if (!userEnabled) continue;
 
-                    dbContext.Notifications.Add(Notification.Create(
+                    var notification = Notification.Create(
                         candidate.RecipientUserId,
                         plan.EventType,
                         candidate.Title,
                         candidate.Body,
                         candidate.ReferenceType,
                         candidate.ReferenceId,
-                        plan.Audit.OccurredAt));
+                        plan.Audit.OccurredAt);
+                    dbContext.Notifications.Add(notification);
+                    created.Add(notification);
                 }
             }
         }
@@ -88,6 +92,12 @@ internal sealed class NotificationEventStore(
         if (plan.Status == "PROCESSED") inbox.MarkProcessed(now);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        // P2-6: push chỉ là lối tắt tới hộp thư vừa ghi — lỗi mạng/thiết bị không được làm hỏng ingestion.
+        if (created.Count > 0)
+        {
+            await push.DispatchAsync(created, cancellationToken);
+        }
     }
 
 }

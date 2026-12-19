@@ -97,7 +97,7 @@ public sealed class FakeIntegrationEventPublisher : IIntegrationEventPublisher
     }
 }
 
-public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = null) : ICurrentUser
+public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = null, Guid? communityId = null) : ICurrentUser
 {
     public bool IsAuthenticated => true;
 
@@ -107,7 +107,7 @@ public sealed class FakeCurrentUser(Guid userId, string role, Guid? parishId = n
 
     public Guid? ParishId { get; } = parishId;
 
-    public Guid? CommunityId => null;
+    public Guid? CommunityId => communityId;
 }
 
 public sealed class FakeScopeStore : Resource.Application.Scope.IWorkAreaScopeStore
@@ -218,6 +218,15 @@ public sealed class FakeInventoryStore(FakeRequirementStore requirements) : Reso
             .Select(g => new Resource.Application.Inventory.QuantityByMaterial(g.Key.WorkAreaId, g.Key.MaterialId, g.Sum(t => t.Quantity)))
             .ToList());
 
+    public Task<IReadOnlyList<Resource.Application.Inventory.QuantityByMaterial>> GetParishReturnTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds, Guid? materialId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Application.Inventory.QuantityByMaterial>>(Ledger
+            .Where(t => workAreaIds.Contains(t.WorkAreaId) && (materialId is null || t.MaterialId == materialId) &&
+                        t.ReferenceType == Resource.Domain.Inventory.TransactionReferenceType.ParishReturnItem)
+            .GroupBy(t => (t.WorkAreaId, t.MaterialId))
+            .Select(g => new Resource.Application.Inventory.QuantityByMaterial(g.Key.WorkAreaId, g.Key.MaterialId, g.Sum(t => -t.Quantity)))
+            .ToList());
+
     public Task<IReadOnlyList<Resource.Application.Inventory.QuantityByMaterial>> GetRequiredTotalsAsync(
         IReadOnlyCollection<Guid> workAreaIds, Guid? materialId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Resource.Application.Inventory.QuantityByMaterial>>(requirements.Requirements
@@ -236,9 +245,19 @@ public sealed class FakeInventoryStore(FakeRequirementStore requirements) : Reso
             .Select(g => new Resource.Application.Inventory.QuantityByMaterial(g.Key.WorkAreaId, g.Key.MaterialId, g.Sum(row => row.AllocatedQuantity)))
             .ToList());
 
+    /// <summary>P2-3: đồ mượn đã gắn vật tư, coi như bù được nhu cầu của khu.</summary>
+    public List<(Guid WorkAreaId, Guid MaterialId, decimal Quantity)> Borrowed { get; } = [];
+
+    public Task<IReadOnlyList<Resource.Application.Inventory.QuantityByMaterial>> GetBorrowedTotalsAsync(
+        IReadOnlyCollection<Guid> workAreaIds, Guid? materialId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Application.Inventory.QuantityByMaterial>>(Borrowed
+            .Where(row => workAreaIds.Contains(row.WorkAreaId) && (materialId is null || row.MaterialId == materialId))
+            .GroupBy(row => (row.WorkAreaId, row.MaterialId))
+            .Select(g => new Resource.Application.Inventory.QuantityByMaterial(g.Key.WorkAreaId, g.Key.MaterialId, g.Sum(row => row.Quantity)))
+            .ToList());
+
     public Task<IReadOnlyList<Resource.Domain.Inventory.MaterialTransaction>> ListTransactionsAsync(
-        Resource.Application.Inventory.TransactionQuery query, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialTransaction>>(Ledger
+        Resource.Application.Inventory.TransactionQuery query, CancellationToken cancellationToken = default) =>        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialTransaction>>(Ledger
             .Where(t => t.MaterialId == query.MaterialId && query.WorkAreaIds.Contains(t.WorkAreaId) &&
                         (query.From is null || t.TransactionDate >= query.From) && (query.To is null || t.TransactionDate <= query.To))
             .OrderByDescending(t => t.TransactionDate)
@@ -452,7 +471,24 @@ public sealed class FakeTaskProjectionStore : Resource.Application.Scope.ITaskPr
     {
         var task = Resource.Domain.Scope.TaskProjection.FromSnapshot(
             new Resource.Domain.Scope.TaskSnapshot(Guid.NewGuid(), workAreaId, "Treo đèn", Resource.Domain.Scope.ProjectedTaskType.Work,
-                status, null, assignees, 1),
+                status, null, assignees, 1, Creator),
+            DateTimeOffset.UtcNow);
+        Tasks.Add(task);
+        return task;
+    }
+
+    /// <summary>02/12/2026: leader của việc (người lập task) — có quyền báo cáo vật tư dư.</summary>
+    public Guid? Creator { get; set; }
+
+    /// <summary>03/12/2026: việc thu dọn (DISMANTLE) — báo cáo vật tư được nộp trước khi nghiệm thu.</summary>
+    public Resource.Domain.Scope.TaskProjection SeedDismantle(
+        Guid workAreaId,
+        Resource.Domain.Scope.ProjectedTaskStatus status = Resource.Domain.Scope.ProjectedTaskStatus.Submitted,
+        params Guid[] assignees)
+    {
+        var task = Resource.Domain.Scope.TaskProjection.FromSnapshot(
+            new Resource.Domain.Scope.TaskSnapshot(Guid.NewGuid(), workAreaId, "Thu dọn", Resource.Domain.Scope.ProjectedTaskType.Dismantle,
+                status, null, assignees, 1, Creator),
             DateTimeOffset.UtcNow);
         Tasks.Add(task);
         return task;
@@ -479,9 +515,97 @@ public sealed class FakeAllocationStore(FakeInventoryStore inventory) : Resource
         Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>>(
             inventory.Allocations.Where(a => a.TaskId == taskId).SelectMany(a => a.Items).ToList());
 
+    /// <summary>06/12/2026: mọi dòng cấp phát của KHU cho các nhiệm vụ — báo cáo vật tư thu dọn cuối mùa.</summary>
+    public Task<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>> ListItemsOfWorkAreaTasksAsync(Guid workAreaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>>(
+            inventory.Allocations.Where(a => a.WorkAreaId == workAreaId && a.TaskId != null).SelectMany(a => a.Items).ToList());
+
+    public Task<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>> ListItemsByIdsAsync(
+        IReadOnlyCollection<Guid> allocationItemIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.MaterialAllocationItem>>(
+            inventory.Allocations.SelectMany(a => a.Items)
+                .Where(i => allocationItemIds.Contains(i.MaterialAllocationItemId)).ToList());
+
     public void Add(Resource.Domain.Inventory.MaterialAllocation allocation) => inventory.Allocations.Add(allocation);
 
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+}
+
+/// <summary>In-memory returns of unused stock to the parish warehouse (F-RES-23).</summary>
+public sealed class FakeParishReturnStore : Resource.Application.Inventory.IParishReturnStore
+{
+    public List<Resource.Domain.Inventory.ParishReturn> Returns { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public Task<T> InTransactionAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default) => operation();
+
+    public Task<Resource.Domain.Inventory.ParishReturn?> GetAsync(Guid parishReturnId, CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult(Returns.FirstOrDefault(parishReturn => parishReturn.CommunityId == communityId && parishReturn.ParishReturnId == parishReturnId));
+
+    public Task<PagedResult<Resource.Domain.Inventory.ParishReturn>> SearchAsync(
+        Resource.Application.Inventory.ParishReturnSearch search,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = Returns
+            .Where(parishReturn => parishReturn.CommunityId == search.CommunityId && parishReturn.ParishId == search.ParishId &&
+                                   (search.SeasonId is null || parishReturn.SeasonId == search.SeasonId) &&
+                                   (search.WorkAreaIds is null || search.WorkAreaIds.Contains(parishReturn.SourceWorkAreaId)) &&
+                                   (search.Status is null || parishReturn.Status == search.Status))
+            .OrderByDescending(parishReturn => parishReturn.IssuedAt)
+            .ToList();
+        return Task.FromResult(new PagedResult<Resource.Domain.Inventory.ParishReturn>(
+            rows.Skip((search.Page - 1) * search.Size).Take(search.Size).ToList(), rows.Count));
+    }
+
+    public void Add(Resource.Domain.Inventory.ParishReturn parishReturn) => Returns.Add(parishReturn);
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>In-memory physical counts (F-RES-22).</summary>
+public sealed class FakeStocktakeStore : Resource.Application.Inventory.IStocktakeStore
+{
+    public List<Resource.Domain.Inventory.Stocktake> Stocktakes { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public void Add(Resource.Domain.Inventory.Stocktake stocktake) => Stocktakes.Add(stocktake);
+
+    public Task<Resource.Domain.Inventory.Stocktake?> GetAsync(Guid stocktakeId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Stocktakes.FirstOrDefault(stocktake => stocktake.StocktakeId == stocktakeId));
+
+    public Task<bool> HasOpenAsync(Guid parishId, Guid seasonId, Guid? workAreaId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Stocktakes.Any(stocktake => stocktake.ParishId == parishId && stocktake.SeasonId == seasonId &&
+                                                    stocktake.WorkAreaId == workAreaId &&
+                                                    stocktake.Status is Resource.Domain.Inventory.StocktakeStatus.Draft
+                                                        or Resource.Domain.Inventory.StocktakeStatus.Submitted));
+
+    public Task<PagedResult<Resource.Domain.Inventory.Stocktake>> SearchAsync(
+        Resource.Application.Inventory.StocktakeSearch search,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = Stocktakes
+            .Where(stocktake => (search.ParishId is null || stocktake.ParishId == search.ParishId) &&
+                                (search.SeasonId is null || stocktake.SeasonId == search.SeasonId) &&
+                                (search.WorkAreaIds is null ||
+                                 (stocktake.WorkAreaId != null && search.WorkAreaIds.Contains(stocktake.WorkAreaId.Value))) &&
+                                (search.Status is null || stocktake.Status == search.Status))
+            .OrderByDescending(stocktake => stocktake.CreatedAt)
+            .ToList();
+        return Task.FromResult(new PagedResult<Resource.Domain.Inventory.Stocktake>(
+            rows.Skip((search.Page - 1) * search.Size).Take(search.Size).ToList(), rows.Count));
+    }
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
 }
 
 public sealed class FakeStockLock : Resource.Application.Abstractions.IWorkAreaStockLock
@@ -519,6 +643,56 @@ public sealed class FakeTaskMaterialReportStore : Resource.Application.Inventory
 
     public Task<Resource.Domain.Inventory.TaskMaterialReport?> GetByTaskAsync(Guid taskId, CancellationToken cancellationToken = default) =>
         Task.FromResult(Reports.FirstOrDefault(r => r.TaskId == taskId));
+
+    /// <summary>06/12/2026: dòng cấp phát đã nằm trong báo cáo khác (bỏ qua báo cáo đang sửa).</summary>
+    public Task<IReadOnlyCollection<Guid>> ListReportedAllocationItemIdsAsync(IReadOnlyCollection<Guid> allocationItemIds,
+        Guid? excludeReportId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyCollection<Guid>>(Reports
+            .Where(r => excludeReportId is null || r.TaskMaterialReportId != excludeReportId)
+            .SelectMany(r => r.Items)
+            .Where(i => i.MaterialAllocationItemId is { } itemId && allocationItemIds.Contains(itemId))
+            .Select(i => i.MaterialAllocationItemId!.Value)
+            .Distinct()
+            .ToList());
+
+    public Task<IReadOnlyCollection<Guid>> ListReportedSelfPurchaseItemIdsAsync(
+        IReadOnlyCollection<Guid> itemIds,
+        Guid? excludeReportId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyCollection<Guid>>(Reports
+            .Where(r => excludeReportId is null || r.TaskMaterialReportId != excludeReportId)
+            .SelectMany(r => r.Items)
+            .Where(i => i.SelfPurchaseItemId is { } itemId && itemIds.Contains(itemId))
+            .Select(i => i.SelfPurchaseItemId!.Value)
+            .Distinct()
+            .ToList());
+
+    /// <summary>
+    /// 09/12/2026: tổng (còn dư + hỏng + mất) của báo cáo khác đã NGHIỆM THU cho mỗi dòng — phần đã rời hiện trường.
+    /// </summary>
+    public Task<IReadOnlyDictionary<Guid, decimal>> SumVerifiedConsumedAllocationItemsAsync(
+        IReadOnlyCollection<Guid> allocationItemIds,
+        Guid? excludeReportId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(Reports
+            .Where(r => (excludeReportId is null || r.TaskMaterialReportId != excludeReportId) &&
+                        r.Status == Resource.Domain.Inventory.MaterialReportStatus.Verified)
+            .SelectMany(r => r.Items)
+            .Where(i => i.MaterialAllocationItemId is { } itemId && allocationItemIds.Contains(itemId))
+            .GroupBy(i => i.MaterialAllocationItemId!.Value)
+            .ToDictionary(g => g.Key, g => g.Sum(i => i.VerifiedRemaining!.Value + i.VerifiedDamaged!.Value + i.VerifiedLost!.Value)));
+
+    public Task<IReadOnlyDictionary<Guid, decimal>> SumVerifiedConsumedSelfPurchaseItemsAsync(
+        IReadOnlyCollection<Guid> itemIds,
+        Guid? excludeReportId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, decimal>>(Reports
+            .Where(r => (excludeReportId is null || r.TaskMaterialReportId != excludeReportId) &&
+                        r.Status == Resource.Domain.Inventory.MaterialReportStatus.Verified)
+            .SelectMany(r => r.Items)
+            .Where(i => i.SelfPurchaseItemId is { } itemId && itemIds.Contains(itemId))
+            .GroupBy(i => i.SelfPurchaseItemId!.Value)
+            .ToDictionary(g => g.Key, g => g.Sum(i => i.VerifiedRemaining!.Value + i.VerifiedDamaged!.Value + i.VerifiedLost!.Value)));
 
     public void Add(Resource.Domain.Inventory.TaskMaterialReport report) => Reports.Add(report);
 
@@ -596,6 +770,82 @@ public sealed class FakePurchaseStore : Resource.Application.Purchases.IPurchase
     public Task SaveChangesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
+/// <summary>In-memory parish purchase receipts (materials the parish committee bought).</summary>
+public sealed class FakeParishPurchaseStore : Resource.Application.Inventory.IParishPurchaseStore
+{
+    public List<Resource.Domain.Inventory.ParishPurchaseReceipt> Receipts { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public void Add(Resource.Domain.Inventory.ParishPurchaseReceipt receipt) => Receipts.Add(receipt);
+
+    public Task<IReadOnlyList<Resource.Domain.Inventory.ParishPurchaseReceipt>> ListAsync(
+        Guid parishId, Guid seasonId, int limit, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.ParishPurchaseReceipt>>(Receipts
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId)
+            .OrderByDescending(receipt => receipt.CreatedAt)
+            .Take(limit)
+            .ToList());
+
+    public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Receipts
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId)
+            .Sum(receipt => receipt.TotalCost));
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>In-memory self-purchase receipts (materials bought outside the purchase flow).</summary>
+public sealed class FakeSelfPurchaseStore : Resource.Application.Inventory.ISelfPurchaseStore
+{
+    public List<Resource.Domain.Purchases.SelfPurchaseReceipt> Receipts { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public void Add(Resource.Domain.Purchases.SelfPurchaseReceipt receipt) => Receipts.Add(receipt);
+
+    public Task<Resource.Domain.Purchases.SelfPurchaseReceipt?> GetAsync(Guid selfPurchaseReceiptId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Receipts.FirstOrDefault(receipt => receipt.SelfPurchaseReceiptId == selfPurchaseReceiptId));
+
+    public Task<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseReceipt>> ListAsync(
+        Guid parishId, Guid? workAreaId, Guid? seasonId, int limit, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseReceipt>>(Receipts
+            .Where(r => r.ParishId == parishId && (workAreaId is null || r.WorkAreaId == workAreaId) &&
+                        (seasonId is null || r.SeasonId == seasonId))
+            .OrderByDescending(r => r.CreatedAt)
+            .Take(limit)
+            .ToList());
+
+    public Task<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseReceipt>> ListTaskReceiptsAsync(
+        Guid workAreaId, Guid? taskId, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseReceipt>>(Receipts
+            .Where(receipt => receipt.WorkAreaId == workAreaId && receipt.TaskId != null &&
+                              (taskId is null || receipt.TaskId == taskId))
+            .ToList());
+
+    public Task<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseItem>> ListItemsByIdsAsync(
+        IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Purchases.SelfPurchaseItem>>(Receipts
+            .SelectMany(receipt => receipt.Items)
+            .Where(item => itemIds.Contains(item.SelfPurchaseItemId))
+            .ToList());
+
+    public Task<decimal> TotalCostAsync(Guid parishId, Guid seasonId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Receipts
+            .Where(receipt => receipt.ParishId == parishId && receipt.SeasonId == seasonId)
+            .Sum(receipt => receipt.TotalCost));
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>Accepts every file unless <see cref="Reject"/> is set (then throws it, like the NotificationAudit check).</summary>
 public sealed class FakeFileVerifier : Resource.Application.Files.IFileVerifier
 {
@@ -644,5 +894,173 @@ public sealed class FakeUnitOfWork : Resource.Application.Abstractions.IUnitOfWo
         {
             Depth--;
         }
+    }
+}
+
+/// <summary>In-memory parish warehouse ledger.</summary>
+public sealed class FakeParishInventoryStore : Resource.Application.Inventory.IParishInventoryStore
+{
+    public List<Resource.Domain.Inventory.ParishMaterialTransaction> Ledger { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public void Append(Resource.Domain.Inventory.ParishMaterialTransaction transaction) => Ledger.Add(transaction);
+
+    public Task<bool> OpeningStockExistsAsync(Guid parishId, Guid seasonId, Guid materialId, CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult(Ledger.Any(transaction => transaction.CommunityId == communityId && transaction.ParishId == parishId && transaction.SeasonId == seasonId &&
+                                                  transaction.MaterialId == materialId &&
+                                                  transaction.Type == Resource.Domain.Inventory.TransactionType.OpeningStock));
+
+    public Task<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>> GetTotalsAsync(
+        Guid parishId,
+        Guid seasonId,
+        Guid? materialId,
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>>(Ledger
+            .Where(transaction => transaction.CommunityId == communityId && transaction.ParishId == parishId && transaction.SeasonId == seasonId &&
+                                  (materialId is null || transaction.MaterialId == materialId))
+            .GroupBy(transaction => transaction.MaterialId)
+            .Select(group => new Resource.Application.Inventory.ParishQuantityByMaterial(group.Key, group.Sum(transaction => transaction.Quantity)))
+            .ToList());
+
+    public Task<IReadOnlyList<Resource.Domain.Inventory.ParishMaterialTransaction>> ListTransactionsAsync(
+        Resource.Application.Inventory.ParishTransactionQuery query,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Resource.Domain.Inventory.ParishMaterialTransaction>>(Ledger
+            .Where(transaction => transaction.CommunityId == query.CommunityId && transaction.ParishId == query.ParishId && transaction.SeasonId == query.SeasonId &&
+                                  transaction.MaterialId == query.MaterialId &&
+                                  (query.From is null || transaction.TransactionDate >= query.From) &&
+                                  (query.To is null || transaction.TransactionDate <= query.To))
+            .OrderByDescending(transaction => transaction.TransactionDate)
+            .Take(query.Limit)
+            .ToList());
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>In-memory parish distributions.</summary>
+public sealed class FakeParishDistributionStore : Resource.Application.Inventory.IParishDistributionStore
+{
+    public List<Resource.Domain.Inventory.ParishDistribution> Distributions { get; } = [];
+
+    public int SaveChangesCount { get; private set; }
+
+    public Task<T> InTransactionAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken = default) => operation();
+
+    public Task<Resource.Domain.Inventory.ParishDistribution?> GetAsync(Guid distributionId, CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult(Distributions.FirstOrDefault(distribution => distribution.CommunityId == communityId && distribution.ParishDistributionId == distributionId));
+
+    public Task<PagedResult<Resource.Domain.Inventory.ParishDistribution>> SearchAsync(
+        Resource.Application.Inventory.ParishDistributionSearch search,
+        CancellationToken cancellationToken = default)
+    {
+        var rows = Distributions
+            .Where(distribution => distribution.CommunityId == search.CommunityId && distribution.ParishId == search.ParishId &&
+                                   (search.SeasonId is null || distribution.SeasonId == search.SeasonId) &&
+                                   (search.WorkAreaIds is null || search.WorkAreaIds.Contains(distribution.TargetWorkAreaId)) &&
+                                   (search.Status is null || distribution.Status == search.Status))
+            .OrderByDescending(distribution => distribution.IssuedAt)
+            .ToList();
+        return Task.FromResult(new PagedResult<Resource.Domain.Inventory.ParishDistribution>(
+            rows.Skip((search.Page - 1) * search.Size).Take(search.Size).ToList(), rows.Count));
+    }
+
+    public void Add(Resource.Domain.Inventory.ParishDistribution distribution) => Distributions.Add(distribution);
+
+    public Task<bool> ExistsAsync(
+        Guid targetWorkAreaId,
+        Guid seasonId,
+        Resource.Domain.Inventory.ParishDistributionKind kind,
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult(Distributions.Any(distribution => distribution.CommunityId == communityId && distribution.TargetWorkAreaId == targetWorkAreaId &&
+                                                          distribution.SeasonId == seasonId &&
+                                                          distribution.Kind == kind &&
+                                                          distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled));
+
+    public Task<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>> GetIssuedQuantitiesAsync(
+        Guid targetWorkAreaId,
+        Guid seasonId,
+        Resource.Domain.Inventory.ParishDistributionKind? kind,
+        Guid? purchaseRequestId,
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>>(Distributions
+            .Where(distribution => distribution.CommunityId == communityId && distribution.TargetWorkAreaId == targetWorkAreaId &&
+                                   distribution.SeasonId == seasonId &&
+                                   distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled &&
+                                   (kind is null || distribution.Kind == kind) &&
+                                   (purchaseRequestId is null || distribution.PurchaseRequestId == purchaseRequestId))
+            .SelectMany(distribution => distribution.Items)
+            .GroupBy(item => item.MaterialId)
+            .Select(group => new Resource.Application.Inventory.ParishQuantityByMaterial(
+                group.Key, group.Sum(item => item.IssuedQuantity)))
+            .ToList());
+
+    public Task<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>> GetReceivedUsableQuantitiesAsync(
+        Guid purchaseRequestId,
+        CancellationToken cancellationToken = default, Guid? communityId = null) =>
+        Task.FromResult<IReadOnlyList<Resource.Application.Inventory.ParishQuantityByMaterial>>(Distributions
+            .Where(distribution => distribution.CommunityId == communityId && distribution.PurchaseRequestId == purchaseRequestId &&
+                                   distribution.Status != Resource.Domain.Inventory.ParishDistributionStatus.Cancelled)
+            .SelectMany(distribution => distribution.Items)
+            .Where(item => item.ReceivedUsableQuantity is not null)
+            .GroupBy(item => item.MaterialId)
+            .Select(group => new Resource.Application.Inventory.ParishQuantityByMaterial(
+                group.Key, group.Sum(item => item.ReceivedUsableQuantity!.Value)))
+            .ToList());
+
+    public Task SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveChangesCount++;
+        return Task.CompletedTask;
+    }
+}
+
+public sealed class FakeParishStockLock : Resource.Application.Inventory.IParishStockLock
+{
+    public int Acquired { get; private set; }
+
+    public int Committed { get; private set; }
+
+    public Task<Resource.Application.Abstractions.IStockLease> AcquireAsync(
+        Guid parishId,
+        Guid seasonId,
+        CancellationToken cancellationToken = default, Guid? communityId = null)
+    {
+        Acquired++;
+        return Task.FromResult<Resource.Application.Abstractions.IStockLease>(new Lease(this));
+    }
+
+    private sealed class Lease(FakeParishStockLock owner) : Resource.Application.Abstractions.IStockLease
+    {
+        public Task CommitAsync(CancellationToken cancellationToken = default)
+        {
+            owner.Committed++;
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>03/12/2026: TaskExecution chưa gọi được trong unit test → fake snapshot yêu cầu hỗ trợ.</summary>
+public sealed class FakeSupportAppealLookup : Resource.Application.Contributions.ISupportAppealLookup
+{
+    public Dictionary<Guid, Resource.Application.Contributions.SupportAppealSnapshot> Appeals { get; } = [];
+
+    /// <summary>true = service không gọi được → handler phải fail-closed (503).</summary>
+    public bool Unavailable { get; set; }
+
+    public Task<Resource.Application.Contributions.SupportAppealSnapshot?> FindAsync(Guid supportRequestId, CancellationToken cancellationToken = default)
+    {
+        if (Unavailable)
+        {
+            throw new Resource.Application.Contributions.SupportAppealLookupUnavailableException("Simulated outage.");
+        }
+
+        return Task.FromResult(Appeals.TryGetValue(supportRequestId, out var snapshot) ? snapshot : null);
     }
 }

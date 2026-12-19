@@ -91,7 +91,7 @@ public sealed class SupportMaterialOfferTests
         public SupportResponseHandler Handler {get;}
         public Fixture()
         {
-            Base.Request.Update(SupportType.Mixed,false,null,false,null,false,null,true,[new(null,MaterialId,20,null)],1,DateTimeOffset.UtcNow);
+            Base.Request.Update(SupportType.Material,false,null,false,null,true,[],true,[new(null,MaterialId,20,null)],1,DateTimeOffset.UtcNow);
             Base.Request.Publish(2,DateTimeOffset.UtcNow);
             Base.Source.User.Role="MO";
             var caller=Base.Source.User.UserId;Base.Source.Identity.Items[caller]=Base.Source.Identity.Items[caller] with {Role="MO"};

@@ -5,6 +5,10 @@ public static class TaskExecutionEndpoints
     public static void MapTaskExecutionEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapInternalTaskCountEndpoints();
+        // 07/12/2026: kiểm tra đủ điều kiện chốt mùa (nhiệm vụ xong, yêu cầu hỗ trợ đóng).
+        app.MapInternalCloseoutEndpoints();
+        // 03/12/2026: snapshot yêu cầu hỗ trợ cho Resource kiểm luật "quyên góp theo yêu cầu của MO".
+        app.MapInternalSupportRequestEndpoints();
         app.MapTaskEndpoints();
         app.MapTaskReviewEndpoints();
         app.MapSpecialTaskEndpoints();
@@ -18,6 +22,7 @@ public static class TaskExecutionEndpoints
         app.MapAttendanceEndpoints();
         app.MapAttendanceReviewEndpoints();
         app.MapCheckOutEndpoints();
+        app.MapAttendanceCloseEndpoints();
         app.MapAttendanceQueryEndpoints();
         app.MapAttendanceCorrectionEndpoints();
         app.MapAttendanceCorrectionReviewEndpoints();

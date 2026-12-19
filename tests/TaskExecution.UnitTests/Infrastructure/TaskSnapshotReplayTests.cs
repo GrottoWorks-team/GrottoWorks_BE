@@ -9,6 +9,36 @@ namespace TaskExecution.UnitTests.Infrastructure;
 public sealed class TaskSnapshotReplayTests
 {
     [Fact]
+    public void Cleanup_keeps_the_latest_snapshot_for_each_task_even_after_seven_days()
+    {
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-7);
+        var old = Snapshot();
+        old.MarkPublished(cutoff.AddDays(-2));
+        var latest = TaskEventOutboxMessage.Create(old.ToScopeSnapshot() with
+            { EventId = Guid.NewGuid(), SourceVersion = 2 });
+        latest.MarkPublished(cutoff.AddDays(-1));
+        var otherTask = Snapshot();
+        otherTask.MarkPublished(cutoff.AddDays(-1));
+        var businessEvent = TaskEventOutboxMessage.Create(new TaskIntegrationEvent(Guid.NewGuid(),
+            TaskEventTypes.StatusChanged, 1, cutoff.AddDays(-2), "test", Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), "task", old.AggregateId, 3, JsonSerializer.SerializeToElement(new { status = "OPEN" })));
+        businessEvent.MarkPublished(cutoff.AddDays(-1));
+        var pending = Snapshot();
+        var recent = Snapshot();
+        recent.MarkPublished(cutoff.AddDays(1));
+        var rows = new[] { old, latest, otherTask, businessEvent, pending, recent };
+        for (var index = 0; index < rows.Length; index++)
+            typeof(TaskEventOutboxMessage).GetProperty(nameof(TaskEventOutboxMessage.Sequence))!
+                .SetValue(rows[index], (long)index + 1);
+
+        var expired = TaskEventDispatcher.GetExpiredMessages(rows.AsQueryable(), cutoff).ToList();
+
+        expired.Should().Equal(old, businessEvent);
+        latest.ScheduleSnapshotReplay(DateTimeOffset.UtcNow).Should().BeTrue();
+        latest.ToScopeSnapshot().CapturedAt.Should().Be(old.ToScopeSnapshot().CapturedAt);
+    }
+
+    [Fact]
     public void Replay_preserves_envelope_and_identity_and_only_resets_delivery_metadata()
     {
         var row = Snapshot();

@@ -85,7 +85,7 @@ public sealed class UserAccountStore(IdentityDbContext dbContext) : IUserAccount
 
         if (criteria.CommunityId is { } communityId)
         {
-            query = query.Where(user => user.VolunteerProfile!.CommunityId == communityId);
+            query = query.Where(user => user.CommunityId == communityId);
         }
 
         if (criteria.SkillId is { } skillId)

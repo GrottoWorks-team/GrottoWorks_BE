@@ -95,6 +95,9 @@ public sealed class DashboardQueryHandler(
 
     public async Task<SeasonDashboardDto> SeasonAsync(Guid seasonId, CancellationToken cancellationToken = default)
     {
+        if (currentUser.Role != GrottoWorksRoles.Parish)
+            throw DomainRuleException.Forbidden("REPORT_ACCESS_DENIED", "Only the parish committee can read the season dashboard.");
+
         var scope = await resolver.ResolveAsync(new ReportQuery(seasonId), cancellationToken);
         var data = await LoadAsync(scope, cancellationToken);
         var summary = Summarise(scope, data);

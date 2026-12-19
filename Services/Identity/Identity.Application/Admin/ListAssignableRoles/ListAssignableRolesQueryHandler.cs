@@ -2,7 +2,7 @@ using Identity.Application.Accounts;
 
 namespace Identity.Application.Admin.ListAssignableRoles;
 
-/// <summary>F-IDN-08 <c>listAssignableRoles</c> (ADMIN): the five seeded roles (one role per account).</summary>
+/// <summary>F-IDN-08 <c>listAssignableRoles</c> (ADMIN): the six seeded roles (one role per account).</summary>
 public sealed class ListAssignableRolesQueryHandler(IUserAccountStore userAccountStore)
 {
     public async Task<IReadOnlyList<RoleDto>> HandleAsync(CancellationToken cancellationToken = default)
@@ -16,7 +16,7 @@ public sealed class ListAssignableRolesQueryHandler(IUserAccountStore userAccoun
             .ToList();
     }
 
-    /// <summary>Canonical order ADMIN, PARISH, LEADER, MO, VOLUNTEER; unknown codes last.</summary>
+    /// <summary>Canonical order ADMIN, PARISH, COMMUNITY, LEADER, MO, VOLUNTEER; unknown codes last.</summary>
     private static int RoleOrder(string code)
     {
         for (var index = 0; index < Domain.RoleCodes.All.Count; index++)

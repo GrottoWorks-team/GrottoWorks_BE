@@ -1,6 +1,13 @@
 using System.Text.Json;
 using BuildingBlocks.Security;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Infrastructure;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Readiness.Contracts.Events;
+using Reporting.Api.Endpoints;
 using Reporting.Application.Ingestion;
 using Reporting.Application.ReadModels;
 using Reporting.Application.Recognition;
@@ -26,6 +33,8 @@ public sealed class ReportTests
     private readonly FakeContributionStore _contributions = new();
     private readonly FakeRecognitionCatalogStore _catalog = new();
     private readonly FakeUserDirectory _users = new();
+    private readonly FakeFinanceStatementStore _statements = new();
+    private readonly FakeFundLedgerStore _ledger = new();
     private readonly WorkAreaScope _grotto;
     private readonly WorkAreaScope _street;
 
@@ -45,7 +54,7 @@ public sealed class ReportTests
     private FakeCurrentUser User(string role, Guid? id = null) => new(id ?? Guid.NewGuid(), role, _parishId);
 
     private ReportQueryHandler Reports(FakeCurrentUser user) =>
-        new(new ReportScopeResolver(_scopes, new WorkAreaAccess(_scopes, user), user), _readModels, _users);
+        new(new ReportScopeResolver(_scopes, new WorkAreaAccess(_scopes, user), user), _readModels, _users, _statements, _ledger);
 
     private DashboardQueryHandler Dashboards(FakeCurrentUser user) =>
         new(new ReportScopeResolver(_scopes, new WorkAreaAccess(_scopes, user), user), new WorkAreaAccess(_scopes, user), _scopes, _readModels, user);
@@ -118,6 +127,23 @@ public sealed class ReportTests
     }
 
     [Fact]
+    public async Task Parish_warehouse_row_leads_the_materials_report()
+    {
+        await SeedEventsAsync();
+        await Send(ParishMaterialStockChanged.EventType, new ParishMaterialStockChanged(_parishId, _seasonId, Guid.NewGuid(), 18m, Dec10, "VAT-001", "Đèn", "cái"));
+
+        var report = await Reports(User(GrottoWorksRoles.Parish)).BuildAsync(ReportType.Materials, new ReportQuery(_seasonId));
+
+        report.Rows.Should().HaveCount(3);
+        report.Rows[0]["workArea"].Should().Be(ReportQueryHandler.ParishWarehouseLabel);
+        report.Rows[0]["material"].Should().Be("Đèn");
+        report.Rows[0]["confirmedAvailable"].Should().Be(18m);
+        report.Rows[0]["required"].Should().BeNull();
+        report.Totals["lines"].Should().Be(2);
+        report.Totals["parishLines"].Should().Be(1);
+    }
+
+    [Fact]
     public async Task Parish_report_covers_every_area_and_states_its_context()
     {
         await SeedEventsAsync();
@@ -139,9 +165,9 @@ public sealed class ReportTests
     {
         await SeedEventsAsync();
 
-        var leader = await Reports(User(GrottoWorksRoles.Leader, _leaderId)).BuildAsync(ReportType.Purchases, new ReportQuery(_seasonId));
+        var leader = await Reports(User(GrottoWorksRoles.Leader, _leaderId)).BuildAsync(ReportType.Tasks, new ReportQuery(_seasonId));
         leader.Scope.Should().Be(ReportScopeResolver.LedScope);
-        leader.Rows.Should().ContainSingle().Which["workArea"].Should().Be("Hang đá");
+        leader.Rows.Select(row => row["workArea"]).Should().OnlyContain(name => (string?)name == "Hang đá");
 
         var officer = await Reports(User(GrottoWorksRoles.MaterialOfficer, _officerId)).BuildAsync(ReportType.Contributions, new ReportQuery(_seasonId));
         officer.Rows.Should().ContainSingle("the money donation without a work area is season-level, parish only")
@@ -196,9 +222,9 @@ public sealed class ReportTests
         tasks.Totals["unassigned"].Should().Be(2);
 
         var readiness = await parish.BuildAsync(ReportType.Readiness, new ReportQuery(_seasonId));
-        readiness.Rows.Count(row => (string?)row["kind"] == "SUMMARY").Should().Be(2);
-        readiness.Rows.Should().Contain(row => (string?)row["kind"] == "AREA_REOPENED" && (string?)row["note"] == "Mưa");
-        readiness.Rows.Should().Contain(row => (string?)row["status"] == "NO_RESULT");
+        readiness.Rows.Count(row => (string?)row["kind"] == "Tổng quan").Should().Be(2);
+        readiness.Rows.Should().Contain(row => (string?)row["kind"] == "Mở lại khu" && (string?)row["note"] == "Mưa");
+        readiness.Rows.Should().Contain(row => (string?)row["status"] == "Chưa đánh giá");
     }
 
     [Fact]
@@ -229,6 +255,40 @@ public sealed class ReportTests
     }
 
     [Fact]
+    public async Task Season_dashboard_rejects_admin_and_uses_the_parish_claim()
+    {
+        var foreignSeason = Guid.NewGuid();
+        _scopes.Seed(Guid.NewGuid(), foreignSeason, Guid.NewGuid(), Guid.NewGuid(), "Other parish");
+
+        var foreign = () => Dashboards(User(GrottoWorksRoles.Parish)).SeasonAsync(foreignSeason);
+        (await foreign.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("SEASON_NOT_FOUND");
+
+        var admin = () => Dashboards(User(GrottoWorksRoles.Admin)).SeasonAsync(_seasonId);
+        (await admin.Should().ThrowAsync<DomainRuleException>()).Which.Kind.Should().Be(DomainErrorKind.Forbidden);
+    }
+
+    [Fact]
+    public async Task Season_dashboard_route_only_allows_parish_and_rejects_the_old_parish_filter()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Services.AddRouting();
+        builder.Services.AddSingleton(Dashboards(User(GrottoWorksRoles.Parish)));
+        builder.Services.AddSingleton(Reports(User(GrottoWorksRoles.Parish)));
+        await using var app = builder.Build();
+        app.MapReportEndpoints();
+        var endpoint = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
+            .OfType<RouteEndpoint>().Single(route => route.RoutePattern.RawText == "/api/v1/dashboards/season");
+        endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>().SelectMany(policy => policy.Requirements)
+            .OfType<RolesAuthorizationRequirement>().SelectMany(requirement => requirement.AllowedRoles)
+            .Should().Equal(GrottoWorksRoles.Parish);
+
+        var context = new DefaultHttpContext { RequestServices = app.Services };
+        context.Request.QueryString = new QueryString($"?seasonId={_seasonId}&parishId={Guid.NewGuid()}");
+        var call = () => endpoint.RequestDelegate!(context);
+        (await call.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("INVALID_FILTER_FIELD");
+    }
+
+    [Fact]
     public async Task Work_area_and_material_dashboards_follow_the_role_scope()
     {
         await SeedEventsAsync();
@@ -244,5 +304,31 @@ public sealed class ReportTests
         officer.WorkAreaIds.Should().Equal(_grotto.WorkAreaId);
         officer.Lines.Should().ContainSingle().Which.Shortage.Should().Be(60);
         officer.Purchases.InProgress.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Finance_report_reports_the_frozen_figures_and_the_cash_book_entries()
+    {
+        // P2-9: quyết toán in/export được — số đã chốt + từng phiếu thu/chi của sổ quỹ.
+        var committee = Guid.NewGuid();
+        var statement = Reporting.Domain.Finance.SeasonFinanceStatement.Create(
+            _parishId, _seasonId, 1_000_000m, 300_000m, 0m, 0m, 1_000_000m, 250_000m, "[]", null,
+            committee, DateTimeOffset.UtcNow);
+        statement.Publish(committee, DateTimeOffset.UtcNow);
+        _statements.Add(statement);
+
+        _ledger.Add(Reporting.Domain.Finance.FundTransaction.Create(
+            _parishId, _seasonId, Reporting.Domain.Finance.FundTransactionKind.Expense,
+            Reporting.Domain.Finance.FundTransactionCategory.Purchase, 250_000m, new DateOnly(2026, 12, 5),
+            committee, "Cửa hàng điện", "PC-014", "Mua dây đèn LED", committee, DateTimeOffset.UtcNow,
+            new DateOnly(2026, 12, 10)));
+
+        var report = await Reports(User(GrottoWorksRoles.Parish)).BuildAsync(ReportType.Finance, new ReportQuery(_seasonId));
+
+        report.ReportType.Should().Be(ReportType.Finance);
+        report.Rows.Should().ContainSingle().Which["reference"].Should().Be("PC-014");
+        report.Totals["netAmount"].Should().Be(700_000m);
+        report.Totals["fundBalance"].Should().Be(750_000m);
+        report.Notes.Should().Contain(note => note.Contains("sổ quỹ"));
     }
 }

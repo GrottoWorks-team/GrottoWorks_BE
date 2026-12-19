@@ -16,17 +16,46 @@ public sealed class SupportRequestTests
     {
         var fixture = new Fixture();
         var result = await fixture.Service.CreateAsync(new(fixture.Season.SeasonId, fixture.Area.WorkAreaId,
-            SupportType.Mixed, " help ", new DateOnly(2026,12,20),
+            SupportType.Staffing, " help ", new DateOnly(2026,12,20),
             [new(null," Electricians ",2,null,[new(Guid.NewGuid(),null)])],
-            [new(null,Guid.NewGuid(),3.5m," cable ")]));
+            []));
 
         result.Status.Should().Be(SupportRequestStatus.Planning);
         result.Description.Should().Be("help");
         result.Positions.Single().Name.Should().Be("Electricians");
-        result.Materials.Single().RequiredQuantity.Should().Be(3.5m);
+        result.Materials.Should().BeEmpty();
         result.Responses.Should().BeEmpty();
         fixture.Repository.Saves.Should().Be(1);
         (await fixture.Service.GetAsync(result.Id)).Should().BeEquivalentTo(result);
+    }
+
+    [Fact]
+    public async Task Material_officer_creates_material_request_for_own_area_and_leader_cannot()
+    {
+        var fixture = new Fixture();
+        fixture.SetRole("MO");
+        var created = await fixture.Service.CreateAsync(new(fixture.Season.SeasonId, fixture.Area.WorkAreaId,
+            SupportType.Material, null, null, [], [new(null, Guid.NewGuid(), 3, null)]));
+        created.SupportType.Should().Be(SupportType.Material);
+
+        fixture.SetRole("LEADER");
+        var leaderCannot = () => fixture.Service.CreateAsync(new(fixture.Season.SeasonId, fixture.Area.WorkAreaId,
+            SupportType.MaterialDonation, null, null, [], [new(null, Guid.NewGuid(), 1, null)]));
+        await leaderCannot.Should().ThrowAsync<DomainRuleException>().Where(e => e.Code == "WORK_AREA_ACCESS_DENIED");
+
+        fixture.SetRole("MO");
+        var officerCannotStaff = () => fixture.Service.CreateAsync(new(fixture.Season.SeasonId, fixture.Area.WorkAreaId,
+            SupportType.Staffing, null, null, [], []));
+        await officerCannotStaff.Should().ThrowAsync<DomainRuleException>().Where(e => e.Code == "WORK_AREA_ACCESS_DENIED");
+    }
+
+    [Fact]
+    public async Task Combined_support_type_is_retired()
+    {
+        var fixture = new Fixture();
+        var act = () => fixture.Service.CreateAsync(new(fixture.Season.SeasonId, fixture.Area.WorkAreaId,
+            SupportType.Mixed, null, null, [], []));
+        await act.Should().ThrowAsync<DomainRuleException>().Where(e => e.Code == "SUPPORT_TYPE_RETIRED");
     }
 
     [Fact]
@@ -43,7 +72,7 @@ public sealed class SupportRequestTests
     public void Duplicate_material_and_skill_lines_are_rejected()
     {
         var material=Guid.NewGuid();var skill=Guid.NewGuid();
-        var act=()=>SupportRequest.Create(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),SupportType.Mixed,null,null,
+        var act=()=>SupportRequest.Create(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),SupportType.Staffing,null,null,
             [new(null,"Team",1,null,[new(skill,null),new(skill,null)])],[],DateTimeOffset.UtcNow);
         act.Should().Throw<DomainRuleException>().Which.Code.Should().Be("SUPPORT_SKILL_DUPLICATE");
         act=()=>SupportRequest.Create(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),SupportType.Material,null,null,[],
@@ -57,18 +86,25 @@ public sealed class SupportRequestTests
         public SeasonScope Season {get;}
         public WorkAreaScope Area {get;}
         public Repository Repository {get;}=new();
+        public Identity Identity {get;}=new();
         public SupportRequestService Service {get;}
         public Fixture()
         {
             Season=SeasonScope.Create(Guid.NewGuid(),Current.ParishId!.Value,new(2026,10,1),new(2027,1,15),SeasonScopeStatus.Planning,1,DateTimeOffset.UtcNow);
-            Area=WorkAreaScope.Create(Guid.NewGuid(),Season.SeasonId,Current.ParishId.Value,"Area",null,Current.UserId,null,null,null,
+            Area=WorkAreaScope.Create(Guid.NewGuid(),Season.SeasonId,Current.ParishId.Value,"Area",null,Current.UserId,Current.UserId,null,null,
                 WorkAreaScopeStatus.Planned,1,DateTimeOffset.UtcNow);
-            var identity=new Identity();identity.Users[Current.UserId]=new(Current.UserId,"Leader","ACTIVE","LEADER",Current.ParishId,null,[]);
-            Service=new(Repository,new TaskScopeAccess(new Scopes(Season,Area),Current),new ActiveUserAccess(identity,Current),Current);
+            Identity.Users[Current.UserId]=new(Current.UserId,"Leader","ACTIVE","LEADER",Current.ParishId,null,[]);
+            Service=new(Repository,new TaskScopeAccess(new Scopes(Season,Area),Current),new ActiveUserAccess(Identity,Current),Current);
+        }
+        /// <summary>Đổi cả current user lẫn bản ghi Identity để `EnsureCallerAsync` khớp role.</summary>
+        public void SetRole(string role)
+        {
+            Current.Role=role;
+            Identity.Users[Current.UserId]=Identity.Users[Current.UserId] with { Role=role };
         }
     }
     private sealed class User : ICurrentUser
-    { public bool IsAuthenticated=>true;public Guid UserId{get;}=Guid.NewGuid();public string Role=>"LEADER";public Guid? ParishId{get;}=Guid.NewGuid();public Guid? CommunityId=>null; }
+    { public bool IsAuthenticated=>true;public Guid UserId{get;}=Guid.NewGuid();public string Role{get;set;}="LEADER";public Guid? ParishId{get;}=Guid.NewGuid();public Guid? CommunityId=>null; }
     private sealed class Identity : IIdentityUserLookup
     { public Dictionary<Guid,IdentityUser> Users{get;}=[];public Task<IdentityUser?> FindAsync(Guid id,CancellationToken ct=default)=>Task.FromResult(Users.GetValueOrDefault(id)); }
     private sealed class Scopes(SeasonScope season,WorkAreaScope area) : IScopeProjectionStore
@@ -94,6 +130,10 @@ public sealed class SupportRequestTests
             if(desc)query.Reverse();return Task.FromResult<(IReadOnlyList<SupportRequest>,long)>((query.Skip((page-1)*size).Take(size).ToList(),query.Count));
         }
         public void Add(SupportRequest row)=>Rows.Add(row);public Task SaveAsync(CancellationToken ct){Saves++;return Task.CompletedTask;}
+        public Task<IReadOnlyList<SupportSourceOffer>> GetPendingSourceOffersAsync(Guid leaderUserId,CancellationToken ct)=>
+            Task.FromResult<IReadOnlyList<SupportSourceOffer>>([]);
+        public Task<IReadOnlyList<SupportRequest>> GetOpenMaterialRequestsAsync(Guid workAreaId,Guid seasonId,CancellationToken ct)=>
+            Task.FromResult<IReadOnlyList<SupportRequest>>([]);
     }
 
     [Fact]
@@ -109,7 +149,7 @@ public sealed class SupportRequestTests
     public async Task Partial_update_clears_description_and_replaces_only_supplied_lines()
     {
         var fixture=new Fixture();
-        var created=await fixture.Service.CreateAsync(new(fixture.Season.SeasonId,fixture.Area.WorkAreaId,SupportType.Mixed,"old",null,
+        var created=await fixture.Service.CreateAsync(new(fixture.Season.SeasonId,fixture.Area.WorkAreaId,SupportType.Staffing,"old",null,
             [new(null,"Team",2,null,[])],[new(null,Guid.NewGuid(),1,null)]));
         var position=created.Positions.Single();
         var result=await fixture.Service.UpdateAsync(new(created.Id,SupportType.Staffing,true," ",true,new(2026,12,24),
@@ -127,7 +167,7 @@ public sealed class SupportRequestTests
         var act=()=>fixture.Service.UpdateAsync(new(created.Id,null,false,null,false,null,true,
             [new(Guid.NewGuid(),"Foreign",1,null,[])],false,null,1));
         await act.Should().ThrowAsync<DomainRuleException>().Where(e=>e.Code=="SUPPORT_POSITION_MEMBERSHIP_INVALID");
-        act=()=>fixture.Service.UpdateAsync(new(created.Id,SupportType.Mixed,false,null,false,null,false,null,false,null,99));
+        act=()=>fixture.Service.UpdateAsync(new(created.Id,SupportType.Staffing,false,null,false,null,false,null,false,null,99));
         await act.Should().ThrowAsync<DomainRuleException>().Where(e=>e.Code=="SUPPORT_REQUEST_VERSION_MISMATCH");
     }
 }

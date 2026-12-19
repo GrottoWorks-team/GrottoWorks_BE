@@ -23,7 +23,7 @@ public static class DonationEndpoints
 
         group.MapPost("", RecordAsync)
             .WithName("recordDirectDonation")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.MaterialOfficer))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Parish))
             .Accepts<CreateDonationRequest>("application/json")
             .Produces<ApiResponse<DonationDto>>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -174,6 +174,7 @@ public static class DonationEndpoints
         var donation = await handler.HandleAsync(
             new PledgeMaterialCommand(
                 request.WorkAreaId!.Value,
+                request.SupportRequestId!.Value,
                 request.Items!.Select(item => new PledgedMaterialInput(item.MaterialId!.Value, item.PledgedQuantity!.Value, item.Note)).ToList(),
                 request.Note),
             cancellationToken);

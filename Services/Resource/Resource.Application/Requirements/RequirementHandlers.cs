@@ -1,3 +1,4 @@
+using BuildingBlocks.Security;
 using Resource.Application.Abstractions;
 using Resource.Application.Catalog;
 using Resource.Application.Scope;
@@ -5,6 +6,7 @@ using Resource.Application.Shortages;
 using Resource.Domain;
 using Resource.Domain.Catalog;
 using Resource.Domain.Inventory;
+using Resource.Domain.Scope;
 
 namespace Resource.Application.Requirements;
 
@@ -78,92 +80,104 @@ public sealed class ListMaterialRequirementsQueryHandler(
 }
 
 /// <summary>
-/// F-RES-03 <c>createMaterialRequirement</c> (MO of the work area): material must be ACTIVE, quantity &gt; 0,
-/// one requirement per (work area, material) — a cancelled one is re-activated through PATCH instead.
+/// F-RES-03 <c>createMaterialRequirement</c>: the material estimate of a work area (planning figure used to
+/// derive "required"/shortage before tasks declare their own materials). The material must be ACTIVE and each
+/// (work area, material) pair exists once — a cancelled one is re-activated through PATCH instead.
 /// </summary>
 public sealed class CreateMaterialRequirementCommandHandler(
     WorkAreaAccess access,
     IMaterialRequirementStore store,
     IMaterialCatalogStore catalog,
     ShortageTracker shortages,
+    ICurrentUser currentUser,
     IUnitOfWork unitOfWork)
 {
-    public async Task<MaterialRequirementDto> HandleAsync(
+    public Task<MaterialRequirementDto> HandleAsync(
         CreateMaterialRequirementCommand command,
-        CancellationToken cancellationToken = default)
-    {
-        var scope = await access.ForMaterialOfficerWriteAsync(command.WorkAreaId, cancellationToken);
-
-        var material = await catalog.GetMaterialAsync(command.MaterialId, cancellationToken)
-            ?? throw DomainRuleException.Validation("MATERIAL_UNKNOWN", "The material does not exist.");
-        if (material.Status != CatalogStatus.Active)
+        CancellationToken cancellationToken = default) =>
+        unitOfWork.ExecuteAsync(async () =>
         {
-            throw DomainRuleException.Validation("MATERIAL_INACTIVE", "The material is inactive.");
-        }
+            var scope = await access.ForReadAsync(command.WorkAreaId, cancellationToken);
+            MaterialEstimatePolicy.EnsureCanEdit(scope, currentUser);
 
-        // Field validation (422) before the uniqueness conflict (409).
-        var requirement = MaterialRequirement.Create(
-            command.WorkAreaId,
-            command.MaterialId,
-            command.RequiredQuantity,
-            command.ExistingQuantity ?? 0,
-            command.Note,
-            DateTimeOffset.UtcNow);
+            var material = (await catalog.GetMaterialsAsync([command.MaterialId], cancellationToken)).SingleOrDefault()
+                ?? throw DomainRuleException.Validation("MATERIAL_UNKNOWN", "The material does not exist.");
+            if (material.Status != CatalogStatus.Active)
+            {
+                throw DomainRuleException.Validation("MATERIAL_INACTIVE", "Only an ACTIVE material can be estimated.");
+            }
 
-        if (await store.ExistsAsync(command.WorkAreaId, command.MaterialId, cancellationToken))
-        {
-            throw new DomainRuleException(
-                "REQUIREMENT_ALREADY_EXISTS",
-                "This work area already has a requirement for the material. Update it instead.");
-        }
+            if (await store.ExistsAsync(command.WorkAreaId, command.MaterialId, cancellationToken))
+            {
+                throw new DomainRuleException(
+                    "REQUIREMENT_EXISTS",
+                    "This material already has an estimate in the work area; edit that line instead.",
+                    DomainErrorKind.Conflict);
+            }
 
-        var before = await shortages.CaptureAsync(scope, command.MaterialId, cancellationToken);
-        store.Add(requirement);
-        await unitOfWork.ExecuteAsync(async () =>
-        {
+            var before = await shortages.CaptureAsync(scope, command.MaterialId, cancellationToken);
+            var requirement = MaterialRequirement.Create(
+                scope.WorkAreaId, command.MaterialId, command.RequiredQuantity, command.ExistingQuantity ?? 0,
+                command.Note, DateTimeOffset.UtcNow);
+            store.Add(requirement);
             await store.SaveChangesAsync(cancellationToken);
             await shortages.PublishIfChangedAsync(before, cancellationToken);
+
+            return MaterialRequirementDto.From(requirement, material);
         }, cancellationToken);
-        return MaterialRequirementDto.From(requirement, material);
-    }
 }
 
-/// <summary>F-RES-03 <c>updateMaterialRequirement</c> (MO of the work area): quantity, note, cancel/re-activate.</summary>
+/// <summary>F-RES-03 <c>updateMaterialRequirement</c>: quantity, note, cancel/re-activate the estimate.</summary>
 public sealed class UpdateMaterialRequirementCommandHandler(
     WorkAreaAccess access,
     IMaterialRequirementStore store,
     IMaterialCatalogStore catalog,
     ShortageTracker shortages,
+    ICurrentUser currentUser,
     IUnitOfWork unitOfWork)
 {
-    public async Task<MaterialRequirementDto> HandleAsync(
+    public Task<MaterialRequirementDto> HandleAsync(
         UpdateMaterialRequirementCommand command,
-        CancellationToken cancellationToken = default)
-    {
-        var requirement = await store.GetAsync(command.RequirementId, cancellationToken)
-            ?? throw DomainRuleException.NotFound("REQUIREMENT_NOT_FOUND", "The material requirement does not exist.");
-
-        // Scope first: an officer of another parish must not learn that the id exists.
-        var scope = await access.ForMaterialOfficerWriteAsync(requirement.WorkAreaId, cancellationToken);
-        requirement.EnsureVersion(command.Version);
-
-        var material = await catalog.GetMaterialAsync(requirement.MaterialId, cancellationToken)
-            ?? throw new InvalidOperationException("Requirement points to a missing material.");
-
-        if (command.Status == RequirementStatus.Active &&
-            requirement.Status != RequirementStatus.Active &&
-            material.Status != CatalogStatus.Active)
+        CancellationToken cancellationToken = default) =>
+        unitOfWork.ExecuteAsync(async () =>
         {
-            throw DomainRuleException.Validation("MATERIAL_INACTIVE", "An inactive material cannot be required again.");
-        }
+            var requirement = await store.GetAsync(command.RequirementId, cancellationToken)
+                ?? throw DomainRuleException.NotFound("REQUIREMENT_NOT_FOUND", "The material estimate does not exist.");
+            var scope = await access.ForReadAsync(requirement.WorkAreaId, cancellationToken);
+            MaterialEstimatePolicy.EnsureCanEdit(scope, currentUser);
+            requirement.EnsureVersion(command.Version);
 
-        var before = await shortages.CaptureAsync(scope, requirement.MaterialId, cancellationToken);
-        requirement.Update(command.RequiredQuantity, command.ExistingQuantity, command.Note, command.Status, DateTimeOffset.UtcNow);
-        await unitOfWork.ExecuteAsync(async () =>
-        {
+            var material = (await catalog.GetMaterialsAsync([requirement.MaterialId], cancellationToken)).SingleOrDefault()
+                ?? throw DomainRuleException.Validation("MATERIAL_UNKNOWN", "The material does not exist.");
+
+            var before = await shortages.CaptureAsync(scope, requirement.MaterialId, cancellationToken);
+            requirement.Update(command.RequiredQuantity, command.ExistingQuantity, command.Note, command.Status, DateTimeOffset.UtcNow);
             await store.SaveChangesAsync(cancellationToken);
             await shortages.PublishIfChangedAsync(before, cancellationToken);
+
+            return MaterialRequirementDto.From(requirement, material);
         }, cancellationToken);
-        return MaterialRequirementDto.From(requirement, material);
+}
+
+/// <summary>
+/// Who may change the material estimate of a work area (02/12/2026): the parish committee/admin, and only while the
+/// season is still PLANNING — the parish enters the estimate together with the work area, and activation freezes it
+/// (BR: a running season takes changes through a PARISH/distribution request, not by editing the estimate). The
+/// material officer can no longer create or edit estimates.
+/// </summary>
+internal static class MaterialEstimatePolicy
+{
+    public static void EnsureCanEdit(WorkAreaScope scope, ICurrentUser user)
+    {
+        WorkAreaAccess.EnsureWritable(scope);
+
+        var isPlanningParish =
+            user.Role is GrottoWorksRoles.Parish or GrottoWorksRoles.Admin && scope.SeasonStatus == SeasonStatus.Planning;
+        if (!isPlanningParish)
+        {
+            throw DomainRuleException.Forbidden(
+                "WORK_AREA_SCOPE_DENIED",
+                "Only the parish board can change the material estimate, and only while the season is PLANNING.");
+        }
     }
 }

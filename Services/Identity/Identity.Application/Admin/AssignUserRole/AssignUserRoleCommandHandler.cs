@@ -8,7 +8,7 @@ namespace Identity.Application.Admin.AssignUserRole;
 /// <c>RoleAssignmentRequest</c>: the single role of the account and, when it needs one, the parish
 /// (BR-67 — e.g. promoting a parish-less ADMIN to LEADER must name the parish in the same call).
 /// </summary>
-public sealed record AssignUserRoleCommand(Guid UserId, long? Version, string Role, Guid? ParishId);
+public sealed record AssignUserRoleCommand(Guid UserId, long? Version, string Role, Guid? ParishId, Guid? CommunityId = null, bool CommunityIdSpecified = false);
 
 /// <summary>
 /// F-IDN-08 <c>assignUserRole</c> (ADMIN): one role per account, replaced atomically together with the
@@ -19,7 +19,8 @@ public sealed class AssignUserRoleCommandHandler(
     ICurrentUser currentUser,
     IUserAccountStore userAccountStore,
     IParishDirectory parishDirectory,
-    IIntegrationEventPublisher eventPublisher)
+    IIntegrationEventPublisher eventPublisher,
+    Identity.Application.Auth.IRefreshTokenStore? refreshTokenStore = null)
 {
     public async Task<AdminUserDto> HandleAsync(
         AssignUserRoleCommand command,
@@ -36,24 +37,27 @@ public sealed class AssignUserRoleCommandHandler(
 
         var role = await AdminGuards.LoadRoleAsync(userAccountStore, command.Role, cancellationToken);
 
-        if (command.ParishId is { } parishId && parishId != user.ParishId)
-        {
-            await AdminGuards.EnsureParishExistsAsync(parishDirectory, parishId, cancellationToken);
+        if (role.RoleId != user.RoleId && (user.Role?.Code is Domain.RoleCodes.Leader or Domain.RoleCodes.MaterialOfficer) &&
+            await parishDirectory.HasWorkAreaResponsibilitiesAsync(user.UserId, cancellationToken))
+            throw new Domain.DomainException("USER_WORK_AREA_RESPONSIBILITIES", "Transfer work area responsibilities before removing the assigned role.");
 
-            if (user.VolunteerProfile is { } profile &&
-                !await parishDirectory.CommunityBelongsToParishAsync(profile.CommunityId, parishId, cancellationToken))
-            {
-                throw new Domain.DomainException(
-                    "USER_COMMUNITY_OUTSIDE_PARISH",
-                    "The user's community does not belong to the new parish. Update the community first.");
-            }
-        }
+        var resultingParish = command.ParishId ?? user.ParishId;
+        var resultingCommunity = command.CommunityIdSpecified ? command.CommunityId : user.CommunityId;
+        if (resultingParish != user.ParishId)
+            await AdminGuards.EnsureParishExistsAsync(parishDirectory, resultingParish, cancellationToken);
+        if (resultingParish != user.ParishId || resultingCommunity != user.CommunityId || role.Code != user.Role!.Code)
+            await MembershipRules.ValidateAsync(parishDirectory, resultingParish, resultingCommunity, role.Code, cancellationToken);
+        await MembershipRules.CheckTransferAsync(parishDirectory, user, resultingParish, resultingCommunity, cancellationToken);
 
         var previousRole = user.RoleId;
         var previousParish = user.ParishId;
+        var previousCommunity = user.CommunityId;
         user.AssignRole(role, command.ParishId, DateTimeOffset.UtcNow);
-        if (previousRole != user.RoleId || previousParish != user.ParishId)
+        user.ChangeCommunity(resultingCommunity, DateTimeOffset.UtcNow);
+        if (previousRole != user.RoleId || previousParish != user.ParishId || previousCommunity != user.CommunityId)
         {
+            if (refreshTokenStore is not null)
+                await refreshTokenStore.RevokeAllForUserAsync(user.UserId, "MEMBERSHIP_CHANGED", DateTimeOffset.UtcNow, cancellationToken);
             await eventPublisher.PublishAsync(IdentityUserEligibilityChanged.EventType,
                 IdentityUserEligibilityChanged.Version, new IdentityUserEligibilityChanged(user.UserId),
                 "user", user.UserId, cancellationToken);

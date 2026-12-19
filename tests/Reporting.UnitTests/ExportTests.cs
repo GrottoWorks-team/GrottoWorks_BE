@@ -19,6 +19,8 @@ public sealed class ExportTests
     private readonly FakeReadModelStore _readModels = new();
     private readonly FakeReportExportStore _jobs = new();
     private readonly FakeExportSignal _signal = new();
+    private readonly FakeFinanceStatementStore _statements = new();
+    private readonly FakeFundLedgerStore _ledger = new();
     private readonly FakeCurrentUser _parish;
 
     public ExportTests()
@@ -34,7 +36,7 @@ public sealed class ExportTests
 
     private ReportExportHandler Handler(FakeCurrentUser? user = null) => new(Resolver(user ?? _parish), _jobs, _signal);
 
-    private ReportExportRunner Runner() => new(_jobs, new ReportQueryHandler(Resolver(_parish), _readModels, new Reporting.Application.Users.NoUserDirectory()), new ReportFileRenderer());
+    private ReportExportRunner Runner() => new(_jobs, new ReportQueryHandler(Resolver(_parish), _readModels, new Reporting.Application.Users.NoUserDirectory(), _statements, _ledger), new ReportFileRenderer());
 
     private CreateReportExportCommand Command(ExportFormat format = ExportFormat.Xlsx, string? key = null, Guid? season = null) =>
         new(ReportType.Materials, format, new ReportQuery(season ?? _seasonId), key);

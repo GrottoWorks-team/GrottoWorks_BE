@@ -99,7 +99,8 @@ public sealed class IdentityUserLookupClient(
                 user.UserId,
                 status,
                 user.Role,
-                user.ParishId);
+                user.ParishId,
+                user.CommunityId);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -124,5 +125,6 @@ public sealed class IdentityUserLookupClient(
         Guid UserId,
         string Status,
         string Role,
-        Guid? ParishId);
+        Guid? ParishId,
+        Guid? CommunityId);
 }

@@ -32,6 +32,8 @@ namespace Identity.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
 
+                    b.Property<Guid?>("CommunityId").HasColumnType("uuid").HasColumnName("community_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -83,6 +85,8 @@ namespace Identity.Infrastructure.Data.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("UserId");
+
+                    b.HasIndex("ParishId", "CommunityId").HasDatabaseName("ix_app_user_parish_community");
 
                     b.HasIndex("Email")
                         .IsUnique()
@@ -306,7 +310,7 @@ namespace Identity.Infrastructure.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("availability_note");
 
-                    b.Property<Guid>("CommunityId")
+                    b.Property<Guid?>("CommunityId")
                         .HasColumnType("uuid")
                         .HasColumnName("community_id");
 

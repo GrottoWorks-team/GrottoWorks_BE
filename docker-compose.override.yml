@@ -55,7 +55,7 @@ services:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:-grottoworks}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-grottoworks_minio_1234}
       - MINIO_CONSOLE_PORT_NUMBER=9001
-      - MINIO_API_CORS_ALLOW_ORIGIN=${FRONTEND_ORIGIN:-http://localhost:5173},http://localhost:5174,http://localhost:5175,http://localhost:8081,http://localhost:8082
+      - MINIO_API_CORS_ALLOW_ORIGIN=${FRONTEND_ORIGIN:-http://localhost:5173},http://127.0.0.1:5173,http://localhost:5174,http://localhost:5175,http://127.0.0.1:5175,http://localhost:8081,http://localhost:8082
     restart: always
     ports:
       - "9000:9000"
@@ -74,6 +74,7 @@ services:
       - ConnectionStrings__IdentityDatabase=Host=postgres;Port=5432;Database=identity_db;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true
       - Jwt__SigningKey=${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY (>= 32 chars) in .env}
       - Seed__AdminPassword=${SEED_ADMIN_PASSWORD:-ChangeMe!123456}
+      - ParishDirectory__BaseUrl=http://parishcoordination.api:8080/
       # Shared key for service-to-service calls to /internal/** (F-IDN-09); callers send it as X-Internal-Api-Key.
       - InternalApi__ApiKey=${INTERNAL_API_KEY:-dev-internal-api-key-change-me-0123456789}
       - Database__MigrateOnStartup=true
@@ -99,6 +100,9 @@ services:
       - Jwt__SigningKey=${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY (>= 32 chars) in .env}
       - IdentityClient__BaseAddress=http://identity.api:8080/
       - TaskExecutionClient__BaseAddress=http://taskexecution.api:8080/
+      - ResourceClient__BaseAddress=http://resource.api:8080/
+      - ReportingClient__BaseAddress=http://reporting.api:8080/
+      - NotificationAuditClient__BaseAddress=http://notificationaudit.api:8080/
       - InternalApi__ApiKey=${INTERNAL_API_KEY:-dev-internal-api-key-change-me-0123456789}
       - Database__MigrateOnStartup=true
       - MessageBroker__Host=amqp://rabbitmq:5672
@@ -120,6 +124,8 @@ services:
       - ConnectionStrings__ResourceDatabase=Host=postgres;Port=5432;Database=resource_db;Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true
       - Jwt__SigningKey=${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY (>= 32 chars) in .env}
       - IdentityClient__BaseAddress=http://identity.api:8080/
+      # 03/12/2026: Resource đọc yêu cầu hỗ trợ (MATERIAL_DONATION) để bắt buộc "quyên góp theo yêu cầu của MO".
+      - TaskExecutionClient__BaseAddress=http://taskexecution.api:8080/
       - InternalApi__ApiKey=${INTERNAL_API_KEY:-dev-internal-api-key-change-me-0123456789}
       - Database__MigrateOnStartup=true
       - MessageBroker__Host=amqp://rabbitmq:5672
@@ -180,6 +186,7 @@ services:
       - MessageBroker__Password=${RABBITMQ_DEFAULT_PASS:-grottoworks}
       - Outbox__DispatchEnabled=${OUTBOX_DISPATCH_ENABLED:-true}
       - IntegrationEvents__ConsumeEnabled=${INTEGRATION_EVENTS_ENABLED:-true}
+      - ResourceClient__BaseAddress=http://resource.api:8080/
     depends_on:
       postgres:
         condition: service_healthy
@@ -225,7 +232,8 @@ services:
       - IdentityClient__BaseAddress=http://identity.api:8080/
       - ParishClient__BaseAddress=http://parishcoordination.api:8080/
       - SystemJobs__ExportWorkerEnabled=true
-      - SystemJobs__CleanupEnabled=true
+      - SystemJobs__CleanupEnabled=${SYSTEM_JOBS_CLEANUP_ENABLED:-false}
+      - SystemJobs__CleanupDryRun=${SYSTEM_JOBS_CLEANUP_DRY_RUN:-true}
       - SystemJobs__Sources__Identity__BaseUrl=http://identity.api:8080/
       - SystemJobs__Sources__Identity__ApiKey=${SYSTEM_EXPORT_API_KEY:-}
       - SystemJobs__Sources__ParishCoordination__BaseUrl=http://parishcoordination.api:8080/

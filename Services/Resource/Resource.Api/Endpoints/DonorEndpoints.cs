@@ -10,7 +10,9 @@ namespace Resource.Api.Endpoints;
 /// <summary>F-RES-12: donors (tag Contributions).</summary>
 public static class DonorEndpoints
 {
-    private static readonly string[] Roles = [GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Admin];
+    // 05/12/2026: PARISH (ban hành giáo) cũng ghi nhận quyên góp trực tiếp nên phải tạo được người quyên góp
+    // trong giáo xứ mình (trước đây chỉ MO/ADMIN, khiến danh bạ trống là không ghi nhận được).
+    private static readonly string[] Roles = [GrottoWorksRoles.MaterialOfficer, GrottoWorksRoles.Parish, GrottoWorksRoles.Admin];
 
     public static void MapDonorEndpoints(this IEndpointRouteBuilder app)
     {

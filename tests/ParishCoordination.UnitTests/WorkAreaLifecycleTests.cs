@@ -21,7 +21,6 @@ public sealed class WorkAreaLifecycleTests
     }
 
     [Theory]
-    [InlineData(0, 0, true)]
     [InlineData(2, 1, true)]
     [InlineData(2, 2, false)]
     public void Empty_cancelled_incomplete_or_unverified_tasks_never_enter_review(long eligible, long completed, bool verified)
@@ -29,6 +28,28 @@ public sealed class WorkAreaLifecycleTests
         var area = Area(WorkAreaStatus.InProgress);
         area.ReconcileExecution(eligible, completed, true, verified, true, false, Now);
         area.Status.Should().Be(WorkAreaStatus.InProgress);
+    }
+
+    [Fact]
+    public void Area_without_any_task_enters_review_then_ready_once_counted()
+    {
+        var area = Area(WorkAreaStatus.InProgress);
+        area.ReconcileExecution(0, 0, true, true, false, false, Now).Should().BeTrue();
+        area.Status.Should().Be(WorkAreaStatus.ReadinessReview);
+        area.ReconcileExecution(0, 0, true, true, true, false, Now).Should().BeTrue();
+        area.Status.Should().Be(WorkAreaStatus.Ready);
+    }
+
+    [Fact]
+    public void Confirm_no_work_moves_a_planned_area_to_readiness_review()
+    {
+        var area = Area();
+        area.ConfirmNoWork(Now);
+        area.Status.Should().Be(WorkAreaStatus.ReadinessReview);
+        area.Version.Should().Be(2);
+
+        var rejected = () => area.ConfirmNoWork(Now);
+        rejected.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]

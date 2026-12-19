@@ -20,7 +20,7 @@ public sealed class ArchiveSeasonHandlerTests
     [Fact]
     public async Task Parish_user_archives_completed_season_in_same_parish()
     {
-        var season = BuildSeason();
+        var season = BuildSeason(settled: true);
         var originalName = season.Name;
         var originalYear = season.SeasonYear;
         var originalStartDate = season.StartDate;
@@ -30,11 +30,11 @@ public sealed class ArchiveSeasonHandlerTests
         var result = await Handler(
                 repository,
                 User(GrottoWorksRoles.Parish, ParishNorth))
-            .HandleAsync(Command(expectedVersion: 1));
+            .HandleAsync(Command(expectedVersion: 2));
 
         result.Outcome.Should().Be(ArchiveSeasonOutcome.Success);
         result.Season!.Status.Should().Be(SeasonStatus.Archived);
-        result.Season.Version.Should().Be(2);
+        result.Season.Version.Should().Be(3);
         result.Season.UpdatedAt.Should().NotBeNull();
         result.Season.Name.Should().Be(originalName);
         result.Season.SeasonYear.Should().Be(originalYear);
@@ -46,7 +46,7 @@ public sealed class ArchiveSeasonHandlerTests
     [Fact]
     public async Task Admin_archives_completed_season_in_any_parish()
     {
-        var season = BuildSeason(parishId: ParishSouth);
+        var season = BuildSeason(parishId: ParishSouth, settled: true);
 
         var result = await Handler(
                 Seasons(season),
@@ -118,20 +118,34 @@ public sealed class ArchiveSeasonHandlerTests
     }
 
     [Fact]
+    public async Task Completed_but_unsettled_season_cannot_be_archived()
+    {
+        var repository = Seasons(BuildSeason());
+
+        var result = await Handler(
+                repository,
+                User(GrottoWorksRoles.Parish, ParishNorth))
+            .HandleAsync(Command(expectedVersion: 1));
+
+        result.Outcome.Should().Be(ArchiveSeasonOutcome.NotSettled);
+        repository.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Stale_version_and_database_concurrency_return_version_mismatch()
     {
-        var staleRepository = Seasons(BuildSeason());
+        var staleRepository = Seasons(BuildSeason(settled: true));
         var stale = await Handler(
                 staleRepository,
                 User(GrottoWorksRoles.Parish, ParishNorth))
-            .HandleAsync(Command(expectedVersion: 2));
+            .HandleAsync(Command(expectedVersion: 3));
 
-        var raceRepository = Seasons(BuildSeason());
+        var raceRepository = Seasons(BuildSeason(settled: true));
         raceRepository.ThrowConcurrencyOnSave = true;
         var race = await Handler(
                 raceRepository,
                 User(GrottoWorksRoles.Parish, ParishNorth))
-            .HandleAsync(Command(expectedVersion: 1));
+            .HandleAsync(Command(expectedVersion: 2));
 
         stale.Outcome.Should().Be(ArchiveSeasonOutcome.VersionMismatch);
         staleRepository.SaveChangesCount.Should().Be(0);
@@ -161,6 +175,36 @@ public sealed class ArchiveSeasonHandlerTests
         season.UpdatedAt.Should().BeNull();
     }
 
+    [Fact]
+    public void Domain_rejects_archiving_when_season_is_not_settled()
+    {
+        var season = BuildSeason();
+
+        var action = () => season.Archive(DateTimeOffset.UtcNow);
+
+        action.Should().Throw<InvalidOperationException>();
+        season.Status.Should().Be(SeasonStatus.Completed);
+        season.Version.Should().Be(1);
+    }
+
+    [Fact]
+    public void Settle_records_the_signer_and_blocks_non_completed_seasons()
+    {
+        var season = BuildSeason();
+        var signerId = Guid.Parse("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+        var now = new DateTimeOffset(2026, 12, 1, 3, 0, 0, TimeSpan.Zero);
+
+        season.Settle(signerId, now);
+
+        season.SettledAt.Should().Be(now);
+        season.SettledByUserId.Should().Be(signerId);
+        season.Version.Should().Be(2);
+
+        var active = BuildSeason(status: SeasonStatus.Active);
+        var action = () => active.Settle(signerId, now);
+        action.Should().Throw<InvalidOperationException>();
+    }
+
     private static ArchiveSeasonCommand Command(int? expectedVersion = null) =>
         new(SeasonId, expectedVersion);
 
@@ -186,9 +230,10 @@ public sealed class ArchiveSeasonHandlerTests
 
     private static Season BuildSeason(
         Guid? parishId = null,
-        SeasonStatus status = SeasonStatus.Completed)
+        SeasonStatus status = SeasonStatus.Completed,
+        bool settled = false)
     {
-        return Season.Create(
+        var season = Season.Create(
             SeasonId,
             parishId ?? ParishNorth,
             Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd"),
@@ -200,5 +245,14 @@ public sealed class ArchiveSeasonHandlerTests
             "Annual Christmas season",
             100_000_000m,
             new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+        if (settled && status is SeasonStatus.Completed)
+        {
+            season.Settle(
+                Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd"),
+                new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+        }
+
+        return season;
     }
 }

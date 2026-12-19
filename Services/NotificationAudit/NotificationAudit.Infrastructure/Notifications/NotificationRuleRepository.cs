@@ -28,7 +28,7 @@ public interface INotificationRuleSeeder
     Task SeedAsync(CancellationToken cancellationToken = default);
 }
 
-internal sealed class NotificationRuleSeeder(NotificationAuditDbContext dbContext, TimeProvider timeProvider)
+public sealed class NotificationRuleSeeder(NotificationAuditDbContext dbContext, TimeProvider timeProvider)
     : INotificationRuleSeeder
 {
     public static IReadOnlyDictionary<Guid, string> Catalog => NotificationRuleCatalog.All;
@@ -37,14 +37,31 @@ internal sealed class NotificationRuleSeeder(NotificationAuditDbContext dbContex
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(71110308)", cancellationToken);
-        var existing = await dbContext.NotificationRules.Select(rule => rule.Id).ToListAsync(cancellationToken);
-        var now = timeProvider.GetUtcNow();
-        foreach (var item in Catalog.Where(item => !existing.Contains(item.Key)))
-        {
-            dbContext.NotificationRules.Add(NotificationRule.Create(item.Key, item.Value, now));
-        }
+        var existing = await dbContext.NotificationRules.AsNoTracking().ToListAsync(cancellationToken);
+        dbContext.NotificationRules.AddRange(CreateMissingRules(existing, timeProvider.GetUtcNow()));
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    public static IReadOnlyList<NotificationRule> CreateMissingRules(
+        IReadOnlyCollection<NotificationRule> existing, DateTimeOffset now)
+    {
+        var existingIds = existing.Select(rule => rule.Id).ToHashSet();
+        var existingEventTypes = existing.Select(rule => rule.EventType).ToHashSet(StringComparer.Ordinal);
+        var missing = new List<NotificationRule>();
+
+        foreach (var item in Catalog)
+        {
+            // Older databases may already store this event under a different rule ID.
+            if (existingIds.Contains(item.Key) || existingEventTypes.Contains(item.Value))
+                continue;
+
+            missing.Add(NotificationRule.Create(item.Key, item.Value, now));
+            existingIds.Add(item.Key);
+            existingEventTypes.Add(item.Value);
+        }
+
+        return missing;
     }
 }

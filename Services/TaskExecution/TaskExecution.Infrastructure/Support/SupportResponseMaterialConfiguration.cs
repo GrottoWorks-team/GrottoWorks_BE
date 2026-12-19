@@ -19,6 +19,9 @@ public sealed class SupportResponseMaterialConfiguration : IEntityTypeConfigurat
         b.Property(row=>row.ReceivedUnusableQuantity).HasColumnName("received_unusable_quantity").HasPrecision(12,2);
         b.Property(row=>row.Status).HasColumnName("material_status").HasMaxLength(30).HasConversion(EnumText.Converter<SupportMaterialStatus>());
         b.Property(row=>row.ApprovedBy).HasColumnName("approved_by_user_id");b.Property(row=>row.ApprovedAt).HasColumnName("approved_at");
+        // 02/12/2026: leader khu nguồn duyệt chuyển tồn kho trước khi khu đích duyệt số lượng.
+        b.Property(row=>row.SourceApprovedBy).HasColumnName("source_approved_by_user_id");
+        b.Property(row=>row.SourceApprovedAt).HasColumnName("source_approved_at");
         b.Property(row=>row.ReceivedConfirmedBy).HasColumnName("received_confirmed_by_user_id");b.Property(row=>row.ReceivedConfirmedAt).HasColumnName("received_confirmed_at");
         b.Property(row=>row.Note).HasColumnName("material_note").HasMaxLength(2000);
         b.Property(row=>row.Version).HasColumnName("version").HasDefaultValue(1).IsConcurrencyToken();

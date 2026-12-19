@@ -21,6 +21,7 @@ public sealed class UpdateSeasonCommandHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        ParishCoordination.Application.WorkAreas.WorkAreaAccess.EnsureSeasonManagement(currentUser);
 
         if (season.Status is not SeasonStatus.Planning)
         {

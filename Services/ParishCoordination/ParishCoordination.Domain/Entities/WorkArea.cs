@@ -21,7 +21,9 @@ public sealed class WorkArea
         WorkAreaStatus status,
         DateTimeOffset createdAtUtc,
         decimal? latitude = null,
-        decimal? longitude = null)
+        decimal? longitude = null,
+        decimal? mapX = null,
+        decimal? mapY = null)
     {
         return Create(
             Guid.NewGuid(),
@@ -35,7 +37,7 @@ public sealed class WorkArea
             startDate,
             deadline,
             status,
-            createdAtUtc, latitude, longitude);
+            createdAtUtc, latitude, longitude, mapX, mapY);
     }
 
     public static WorkArea Create(
@@ -52,9 +54,12 @@ public sealed class WorkArea
         WorkAreaStatus status,
         DateTimeOffset createdAtUtc,
         decimal? latitude = null,
-        decimal? longitude = null)
+        decimal? longitude = null,
+        decimal? mapX = null,
+        decimal? mapY = null)
     {
         ValidateCoordinates(latitude, longitude);
+        var mapPin = NormalizeMapPin(mapX, mapY);
         return new WorkArea
         {
             Id = id,
@@ -71,7 +76,9 @@ public sealed class WorkArea
             CreatedAt = createdAtUtc,
             Version = 1,
             Latitude = latitude,
-            Longitude = longitude
+            Longitude = longitude,
+            MapX = mapPin.X,
+            MapY = mapPin.Y
         };
     }
 
@@ -85,9 +92,18 @@ public sealed class WorkArea
         bool updateLatitude = false,
         decimal? latitude = null,
         bool updateLongitude = false,
-        decimal? longitude = null)
+        decimal? longitude = null,
+        bool updateMapPin = false,
+        decimal? mapX = null,
+        decimal? mapY = null)
     {
         ValidateCoordinates(latitude, longitude);
+        if (updateMapPin)
+        {
+            var mapPin = NormalizeMapPin(mapX, mapY);
+            MapX = mapPin.X;
+            MapY = mapPin.Y;
+        }
         if (updateLatitude) Latitude = latitude;
         if (updateLongitude) Longitude = longitude;
         Name = name.Trim();
@@ -155,10 +171,14 @@ public sealed class WorkArea
             throw new ArgumentOutOfRangeException(nameof(completedTasks));
         if (Status == WorkAreaStatus.Completed) return false;
 
+        var noTasks = countsVerified && eligibleTasks == 0 && completedTasks == 0;
         var allCompleted = countsVerified && eligibleTasks > 0 && completedTasks == eligibleTasks;
         var target = Status;
         if (readinessReopened)
             target = WorkAreaStatus.NeedsCorrection;
+        else if (noTasks)
+            // A work area that raises no tasks (donation-only, merged…) still has to pass its checklist.
+            target = readinessConfirmed ? WorkAreaStatus.Ready : WorkAreaStatus.ReadinessReview;
         else if (allCompleted && (workStarted || Status != WorkAreaStatus.Planned))
             target = readinessConfirmed ? WorkAreaStatus.Ready : WorkAreaStatus.ReadinessReview;
         else if (workStarted || Status is WorkAreaStatus.Ready or WorkAreaStatus.ReadinessReview)
@@ -180,8 +200,38 @@ public sealed class WorkArea
         Version++;
     }
 
+    /// <summary>
+    /// P1-3 (01/12/2026): the parish confirms that this area raises no task at all (donation-only, merged area…), so it
+    /// can enter the readiness review instead of waiting forever for tasks that will never exist.
+    /// </summary>
+    public void ConfirmNoWork(DateTimeOffset now)
+    {
+        if (Status is not (WorkAreaStatus.Planned or WorkAreaStatus.InProgress))
+            throw new InvalidOperationException("Only a planned or in-progress work area can be confirmed as having no work.");
+        Status = WorkAreaStatus.ReadinessReview;
+        UpdatedAt = now;
+        Version++;
+    }
+
     public decimal? Latitude { get; private set; }
     public decimal? Longitude { get; private set; }
+    public decimal? MapX { get; private set; }
+    public decimal? MapY { get; private set; }
+
+    private static (decimal? X, decimal? Y) NormalizeMapPin(decimal? mapX, decimal? mapY)
+    {
+        if (mapX.HasValue != mapY.HasValue)
+            throw new ArgumentException("Map coordinates must both be present or both be null.");
+        if (mapX is < 0m or > 1m)
+            throw new ArgumentOutOfRangeException(nameof(mapX), "Map X must be between 0 and 1.");
+        if (mapY is < 0m or > 1m)
+            throw new ArgumentOutOfRangeException(nameof(mapY), "Map Y must be between 0 and 1.");
+
+        return mapX.HasValue && mapY.HasValue
+            ? (decimal.Round(mapX.Value, 7, MidpointRounding.AwayFromZero),
+               decimal.Round(mapY.Value, 7, MidpointRounding.AwayFromZero))
+            : (null, null);
+    }
 
     public static void ValidateCoordinates(decimal? latitude, decimal? longitude)
     {

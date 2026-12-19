@@ -15,6 +15,10 @@ namespace TaskExecution.UnitTests.Application;
 internal sealed class AssignmentTestFixture
 {
     public Guid VolunteerId { get; } = Guid.NewGuid();
+
+    /// <summary>26/11/2026: a purchase task is given to a parish-committee user, never to a volunteer.</summary>
+    public Guid BuyerId { get; } = Guid.NewGuid();
+
     public TestUser User { get; } = new();
     public WorkTask Task { get; }
     public WorkAreaScope Area { get; }
@@ -23,27 +27,40 @@ internal sealed class AssignmentTestFixture
     public TestUsers Identity { get; } = new();
     public TestEvents Events { get; } = new();
     public TestSupportLifecycle Support {get;}=new();
+    public TestSupportTaskLink SupportLink { get; } = new();
     public AssignmentService Service { get; }
 
-    public AssignmentTestFixture()
+    public AssignmentTestFixture(Guid? areaCommunityId = null, Guid? volunteerCommunityId = null)
     {
         Season = SeasonScope.Create(Guid.NewGuid(), User.ParishId!.Value, new DateOnly(2026,10,1),
             new DateOnly(2027,1,15), SeasonScopeStatus.Planning,1,DateTimeOffset.UtcNow);
-        Area = WorkAreaScope.Create(Guid.NewGuid(),Season.SeasonId,User.ParishId.Value,"Area",null,
+        Area = WorkAreaScope.Create(Guid.NewGuid(),Season.SeasonId,User.ParishId.Value,"Area",areaCommunityId,
             User.UserId,null,null,null,WorkAreaScopeStatus.Planned,1,DateTimeOffset.UtcNow);
         Task = WorkTask.CreateOpen(Guid.NewGuid(),Area.WorkAreaId,User.UserId,"Task",null,null,
             TaskPriority.Medium,60,1,null,new DateTimeOffset(2026,12,20,17,0,0,TimeSpan.Zero),DateTimeOffset.UtcNow);
         Identity.Items[User.UserId] = new(User.UserId,"Leader","ACTIVE","LEADER",User.ParishId,null,[]);
-        Identity.Items[VolunteerId] = new(VolunteerId,"Volunteer","ACTIVE","VOLUNTEER",User.ParishId,null,[]);
+        Identity.Items[VolunteerId] = new(VolunteerId,"Volunteer","ACTIVE","VOLUNTEER",User.ParishId,volunteerCommunityId,[]);
+        Identity.Items[BuyerId] = new(BuyerId,"Buyer","ACTIVE","PARISH",User.ParishId,null,[]);
         Service = new AssignmentService(Store,new TestTasks(Task),new TaskScopeAccess(new TestScopes(Season,Area),User),
-            new ActiveUserAccess(Identity,User),User,new TaskEventRecorder(Events,User,new TestCorrelation()),Support);
+            new ActiveUserAccess(Identity,User),User,new TaskEventRecorder(Events,User,new TestCorrelation()),Support,SupportLink);
     }
 
-    public AssignVolunteerCommand Command() => new(Task.Id,VolunteerId,null,false,false,null);
+    /// <summary>Whoever receives the direct assignment — a volunteer by default, the parish buyer for purchase tasks.</summary>
+    public Guid Invitee { get; set; }
+
+    public AssignVolunteerCommand Command() => new(Task.Id,Invitee == Guid.Empty ? VolunteerId : Invitee,null,false,false,null);
 
     public TaskExecution.Application.Attendance.AttendanceService Attendance(TaskExecution.Application.Attendance.IAttendanceStore store) =>
         new(store,Store,new TestTasks(Task),new TaskScopeAccess(new TestScopes(Season,Area),User),
             new ActiveUserAccess(Identity,User),User,new TaskEventRecorder(Events,User,new TestCorrelation()));
+
+    /// <summary>08/12/2026: the same person acts as the area's material officer (read-only assignment list).</summary>
+    public void ServeAsMaterialOfficer()
+    {
+        Area.Apply(Area.SeasonId, Area.ParishId, Area.Name, Area.CommunityId, Area.LeaderUserId, User.UserId,
+            Area.StartDate, Area.Deadline, Area.Status, Area.SourceVersion + 1, DateTimeOffset.UtcNow);
+        User.Role = "MO";
+    }
 
     public TaskExecution.Application.Attendance.AttendanceAlertProcessor Alerts(TaskExecution.Application.Attendance.ILongOpenAttendanceStore alerts,
         TaskExecution.Application.Attendance.IAttendanceStore store) => new(alerts,store,Store,new TestTasks(Task),new TestScopes(Season,Area),
@@ -106,8 +123,7 @@ internal sealed class AssignmentTestFixture
         public void Add(TaskIntegrationEvent message) => Items.Add(message);
     }
     internal sealed class TestSupportLifecycle : TaskExecution.Application.Support.ISupportAssignmentLifecycle
-    {
-        public List<TaskExecution.Domain.Support.SupportRequest> Rows {get;}=[];
+    {        public List<TaskExecution.Domain.Support.SupportRequest> Rows {get;}=[];
         public Task CompleteAssignmentsAsync(IReadOnlyCollection<Guid> ids,DateTimeOffset now,CancellationToken ct)
         { foreach(var request in Rows) request.CompleteAssignments(ids,now);return System.Threading.Tasks.Task.CompletedTask; }
         public Task CancelAssignmentsAsync(IReadOnlyCollection<Guid> ids,DateTimeOffset now,CancellationToken ct)
@@ -115,8 +131,17 @@ internal sealed class AssignmentTestFixture
         public Task RespondAsync(Guid id,bool accept,string? reason,DateTimeOffset now,CancellationToken ct)
         {Rows.Single(row=>row.Responses.Any(response=>response.Members.Any(member=>member.AssignmentId==id))).RespondToNomination(id,accept,reason,now);return System.Threading.Tasks.Task.CompletedTask;}
     }
-    internal sealed class TestCorrelation : ITaskCorrelationContext { public string CorrelationId => "assignment-test"; }
-    internal sealed class TestScopes(SeasonScope season,WorkAreaScope area) : IScopeProjectionStore
+    internal sealed class TestSupportTaskLink : TaskExecution.Application.Support.ISupportTaskLink
+    {
+        public bool HasOpen { get; set; }
+        public bool HasOpenForArea { get; set; }
+        public Task<bool> HasOpenStaffingPositionAsync(Guid taskId,CancellationToken cancellationToken) =>
+            System.Threading.Tasks.Task.FromResult(HasOpen);
+        public Task<bool> HasOpenStaffingForAreaAsync(Guid workAreaId,CancellationToken cancellationToken) =>
+            System.Threading.Tasks.Task.FromResult(HasOpenForArea);
+    }
+
+    internal sealed class TestCorrelation : ITaskCorrelationContext { public string CorrelationId => "assignment-test"; }    internal sealed class TestScopes(SeasonScope season,WorkAreaScope area) : IScopeProjectionStore
     {
         public Task<SeasonScope?> GetSeasonAsync(Guid id,CancellationToken ct=default) => System.Threading.Tasks.Task.FromResult<SeasonScope?>(id == season.SeasonId ? season : null);
         public Task<WorkAreaScope?> GetWorkAreaAsync(Guid id,CancellationToken ct=default) => System.Threading.Tasks.Task.FromResult<WorkAreaScope?>(id == area.WorkAreaId ? area : null);

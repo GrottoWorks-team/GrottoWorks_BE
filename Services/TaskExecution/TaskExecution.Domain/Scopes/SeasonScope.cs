@@ -25,6 +25,9 @@ public sealed class SeasonScope
 
     public bool IsReadOnly => Status == SeasonScopeStatus.Archived;
 
+    /// <summary>05/12/2026: planning data of a COMPLETED season is read-only as well (only ARCHIVED stays the strict lock).</summary>
+    public bool IsClosed => Status is SeasonScopeStatus.Completed or SeasonScopeStatus.Archived;
+
     public static SeasonScope Create(
         Guid seasonId,
         Guid parishId,

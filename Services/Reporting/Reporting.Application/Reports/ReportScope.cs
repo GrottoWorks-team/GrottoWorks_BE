@@ -13,7 +13,10 @@ public enum ReportType
     Purchases,
     Contributions,
     Attendance,
-    Readiness
+    Readiness,
+
+    /// <summary>P2-9 (01/12/2026): the season money statement + cash book, so the parish can print/publish it.</summary>
+    Finance
 }
 
 /// <summary><c>ReportQuery</c>: season (required) and optional work area, community and date range (parish calendar).</summary>
@@ -65,7 +68,8 @@ public sealed class ReportScopeResolver(IWorkAreaScopeStore scopes, WorkAreaAcce
         [ReportType.Purchases] = [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer],
         [ReportType.Contributions] = [GrottoWorksRoles.Parish, GrottoWorksRoles.MaterialOfficer],
         [ReportType.Attendance] = [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader],
-        [ReportType.Readiness] = [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader]
+        [ReportType.Readiness] = [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader],
+        [ReportType.Finance] = [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer]
     };
 
     public static IReadOnlyList<string> RolesFor(ReportType type) => Roles[type];

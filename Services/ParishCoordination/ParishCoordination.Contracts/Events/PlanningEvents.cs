@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ParishCoordination.Contracts.Events;
 
 public sealed record SeasonScopeSnapshot(Guid SeasonId, Guid ParishId, DateOnly StartDate,
-    DateOnly EndDate, string Status, long Version);
+    DateOnly EndDate, string Status, long Version, decimal? EstimatedBudget = null);
 
 public sealed record WorkAreaScopeSnapshot(Guid WorkAreaId, Guid SeasonId, Guid ParishId,
     string Name, Guid? CommunityId, Guid? CategoryId, Guid? LeaderUserId, Guid? MaterialOfficerUserId,

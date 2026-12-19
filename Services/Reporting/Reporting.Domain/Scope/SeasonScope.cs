@@ -17,16 +17,24 @@ public sealed class SeasonScope
 
     public long SourceVersion { get; private set; }
 
+    /// <summary>03/12/2026: ngân sách dự kiến của mùa — nguồn cho dòng “Ngân sách” ở quyết toán.</summary>
+    public decimal? EstimatedBudget { get; private set; }
+
     public DateTimeOffset UpdatedAt { get; private set; }
 
-    public static SeasonScope Create(Guid seasonId, SeasonStatus status, long? version, DateTimeOffset now) =>
-        new() { SeasonId = seasonId, Status = status, SourceVersion = version ?? 0, UpdatedAt = now.ToUniversalTime() };
+    public static SeasonScope Create(Guid seasonId, SeasonStatus status, long? version, DateTimeOffset now,
+        decimal? estimatedBudget = null) =>
+        new()
+        {
+            SeasonId = seasonId, Status = status, SourceVersion = version ?? 0,
+            EstimatedBudget = estimatedBudget, UpdatedAt = now.ToUniversalTime()
+        };
 
     /// <summary>
     /// Returns false when <paramref name="version"/> is equal to or older than the stored one. An update without version (manual feed)
     /// applies only while no versioned Parish snapshot has been stored, so it can never roll Parish's state back.
     /// </summary>
-    public bool Apply(SeasonStatus status, long? version, DateTimeOffset now)
+    public bool Apply(SeasonStatus status, long? version, DateTimeOffset now, decimal? estimatedBudget = null)
     {
         if (version is { } value ? value <= SourceVersion : SourceVersion > 0)
         {
@@ -34,6 +42,8 @@ public sealed class SeasonScope
         }
 
         Status = status;
+        // Task snapshots carry no budget: keep the last known value instead of clearing it.
+        if (estimatedBudget.HasValue) EstimatedBudget = estimatedBudget;
         SourceVersion = version ?? SourceVersion;
         UpdatedAt = now.ToUniversalTime();
         return true;

@@ -41,6 +41,21 @@ public sealed record StartSupportTransferCommand(
 
 public sealed record ConfirmTransferReceiptCommand(Guid SupportResponseMaterialId, long? Version, decimal UsableQuantity, decimal UnusableQuantity, string? Note);
 
+/// <summary>
+/// <c>getSupportTransfer</c> (02/12/2026): phiếu chuyển vật tư hỗ trợ chéo khu kèm <c>version</c> để MO khu đích gửi
+/// <c>If-Match</c> khi xác nhận nhận hàng. Người đọc được: LEADER/MO/PARISH trong phạm vi khu đích (WorkAreaAccess).
+/// </summary>
+public sealed class GetSupportTransferQueryHandler(ISupportTransferStore store, WorkAreaAccess access)
+{
+    public async Task<SupportTransferDto> HandleAsync(Guid supportResponseMaterialId, CancellationToken cancellationToken = default)
+    {
+        var transfer = await store.GetAsync(supportResponseMaterialId, cancellationToken)
+            ?? throw DomainRuleException.NotFound("SUPPORT_TRANSFER_NOT_FOUND", "The support transfer does not exist.");
+        await access.ForReadAsync(transfer.TargetWorkAreaId, cancellationToken);
+        return SupportTransferDto.From(transfer);
+    }
+}
+
 public interface ISupportTransferStore
 {
     Task<T> InTransactionAsync<T>(Func<Task<T>> operation,CancellationToken cancellationToken=default);
@@ -148,7 +163,7 @@ public sealed class ConfirmTransferReceiptCommandHandler(
         WorkAreaScope target;
         try
         {
-            target = await access.ForMaterialOfficerWriteAsync(transfer.TargetWorkAreaId, cancellationToken);
+            target = await access.ForMaterialOfficerCloseoutAsync(transfer.TargetWorkAreaId, cancellationToken);
         }
         catch (DomainRuleException exception) when (exception.Kind == DomainErrorKind.NotFound)
         {

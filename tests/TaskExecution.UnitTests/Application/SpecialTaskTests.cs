@@ -21,22 +21,6 @@ public sealed class SpecialTaskTests
         f.Source.Events.Items.Single(row=>row.EventType=="task.created").ActorId.Should().Be(leader);
     }
     [Fact]
-    public async Task Approved_purchase_derives_its_area_and_one_buyer_slot_from_the_source()
-    {
-        var f=new Fixture();var id=Guid.NewGuid();
-        var task=await f.Service.PurchaseAsync(id,f.Command(),default);
-        task.TaskType.Should().Be(TaskType.Purchase);task.Status.Should().Be(TaskState.Open);
-        task.WorkAreaId.Should().Be(f.Source.Area.WorkAreaId);f.Tasks.Rows.Single().RequiredVolunteerCount.Should().Be(1);
-    }
-    [Fact]
-    public async Task Unapproved_purchase_does_not_create_a_task_or_an_event()
-    {
-        var f=new Fixture();f.Resource.Status="PLANNING";
-        Func<Task> create=()=>f.Service.PurchaseAsync(Guid.NewGuid(),f.Command(),default);
-        await create.Should().ThrowAsync<DomainRuleException>().Where(error=>error.Code=="PURCHASE_REQUEST_NOT_APPROVED");
-        f.Tasks.Rows.Should().BeEmpty();f.Source.Events.Items.Should().BeEmpty();
-    }
-    [Fact]
     public async Task Corrective_replay_keeps_the_original_identity_and_does_not_duplicate_business_state()
     {
         var f=new Fixture();var command=new CorrectiveTaskCommand(f.Source.Area.WorkAreaId,Guid.NewGuid(),f.Source.User.UserId,
@@ -52,8 +36,7 @@ public sealed class SpecialTaskTests
         public Fixture()
         {
             Resource=new(Source.Area.WorkAreaId);var scopes=new AssignmentTestFixture.TestScopes(Source.Season,Source.Area);
-            Service=new(Tasks,new Store(),Resource,new TaskScopeAccess(scopes,Source.User),scopes,new ActiveUserAccess(Source.Identity,Source.User),
-                Source.User,new TaskEventRecorder(Source.Events,Source.User,new AssignmentTestFixture.TestCorrelation()));
+            Service=new(Tasks,new Store(),scopes,new ActiveUserAccess(Source.Identity,Source.User),new TaskEventRecorder(Source.Events,Source.User,new AssignmentTestFixture.TestCorrelation()));
         }
         public CreateTaskCommand Command()=>new(Guid.Empty,"Buy",null,null,TaskPriority.Medium,60,1,null,new DateTimeOffset(2026,12,15,0,0,0,TimeSpan.Zero));
     }
@@ -70,7 +53,6 @@ public sealed class SpecialTaskTests
     {
         private TaskDto? saved;
         public Task<T> InTransactionAsync<T>(string key,Func<Task<T>> action,CancellationToken ct)=>action();
-        public Task<WorkTask?> FindPurchaseAsync(Guid id,CancellationToken ct)=>Task.FromResult<WorkTask?>(null);
         public Task<TaskDto?> ReplayCorrectiveAsync(string key,Guid itemId,string fingerprint,CancellationToken ct)=>Task.FromResult(saved);
         public void SaveCorrective(string key,Guid itemId,string fingerprint,TaskDto task)=>saved=task;
     }

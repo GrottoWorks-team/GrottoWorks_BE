@@ -22,6 +22,8 @@ public sealed class BorrowedItemConfiguration : IEntityTypeConfiguration<Borrowe
         builder.Property(item => item.WorkAreaId).HasColumnName("work_area_id");
         builder.Property(item => item.TaskId).HasColumnName("task_id");
         builder.Property(item => item.SeasonId).HasColumnName("season_id").IsRequired();
+        // P2-3: vật tư trong danh mục mà món đồ mượn này bù vào (không bắt buộc — đồ mượn có thể ngoài danh mục).
+        builder.Property(item => item.MaterialId).HasColumnName("material_id");
         builder.Property(item => item.OwnerName).HasColumnName("owner_name").HasMaxLength(BorrowedItem.MaxNameLength).IsRequired();
         builder.Property(item => item.OwnerPhone).HasColumnName("owner_phone").HasMaxLength(BorrowedItem.MaxPhoneLength);
         builder.Property(item => item.OwnerAddress).HasColumnName("owner_address").HasMaxLength(BorrowedItem.MaxAddressLength);

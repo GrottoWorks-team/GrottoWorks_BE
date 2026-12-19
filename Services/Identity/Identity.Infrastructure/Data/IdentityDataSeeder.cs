@@ -13,7 +13,7 @@ public interface IIdentityDataSeeder
 }
 
 /// <summary>
-/// F-IDN-01: idempotent seed of the five roles and the default ADMIN account.
+/// F-IDN-01: idempotent seed of the six roles and the default ADMIN account.
 /// The admin password comes from configuration (<c>Seed:AdminPassword</c>) and is never logged.
 /// </summary>
 public sealed class IdentityDataSeeder(
@@ -27,6 +27,7 @@ public sealed class IdentityDataSeeder(
     [
         (RoleCodes.Admin, "System Administrator", "Manages accounts, roles, catalogs, logs, export and backup."),
         (RoleCodes.Parish, "Parish Christmas Committee", "Coordinates the whole season: planning, monitoring, reports."),
+        (RoleCodes.Community, "Community Coordinator", "Manages personnel in their own community."),
         (RoleCodes.Leader, "Work Area Leader", "Plans and approves work inside assigned work areas."),
         (RoleCodes.MaterialOfficer, "Material Officer", "Manages materials, purchases, donations and allocations."),
         (RoleCodes.Volunteer, "Volunteer", "Executes assigned or applied tasks, attendance and progress.")

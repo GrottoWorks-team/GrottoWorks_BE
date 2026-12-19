@@ -1,4 +1,5 @@
 using System.Text.Json;
+using BuildingBlocks.Security;
 using TaskExecution.Application.Events;
 using TaskExecution.Application.Scopes;
 using TaskExecution.Application.Users;
@@ -82,7 +83,46 @@ public sealed class ReviewSupportMaterialHandler(ISupportRequestRepository reque
 }
 
 public sealed record SupportMaterialApprovalResult(SupportResponseMaterialDto Item, string? ErrorCode);
-public sealed class SupportMaterialApprovalProcessor(ISupportRequestRepository requests, ISupportMaterialSyncStore store,
+
+/// <summary>
+/// 02/12/2026: leader của **khu nguồn** duyệt cho chuyển tồn kho sang khu đang xin hỗ trợ.
+/// Khu đích vẫn duyệt số lượng sau đó (`ReviewSupportMaterialHandler`) — hai bước tách biệt.
+/// </summary>
+public sealed class ApproveSupportMaterialSourceHandler(ISupportRequestRepository requests, ISupportMaterialSyncStore store,
+    TaskScopeAccess scopes, ActiveUserAccess users, TimeProvider clock)
+{
+    public async Task<SupportResponseMaterialDto> HandleAsync(Guid itemId, int? version, CancellationToken ct = default)
+    {
+        var requestId = await store.FindRequestIdAsync(itemId, ct)
+            ?? throw DomainRuleException.NotFound("SUPPORT_MATERIAL_NOT_FOUND", "The material offer does not exist.");
+        return await requests.InRequestTransactionAsync(requestId, async () =>
+        {
+            var request = await requests.GetAsync(requestId, true, ct)
+                ?? throw DomainRuleException.NotFound("SUPPORT_REQUEST_NOT_FOUND", "The support request does not exist.");
+            var offer = request.GetMaterialOffer(itemId);
+            // Chỉ leader phụ trách chính khu nguồn mới được cho xuất tồn kho của khu đó.
+            var (sourceArea, _) = await scopes.GetWorkAreaForLeaderWriteAsync(offer.SourceWorkAreaId, ct);
+            var actor = await users.EnsureCallerAsync(sourceArea.ParishId, ct);
+            var item = request.ApproveMaterialSource(itemId, actor.UserId, version, clock.GetUtcNow());
+            await requests.SaveAsync(ct);
+            return SupportResponseMaterialDto.From(item);
+        }, ct);
+    }
+}
+
+public sealed record SupportSourceOfferDto(Guid RequestId, Guid ItemId, Guid SourceWorkAreaId, Guid TargetWorkAreaId,
+    Guid MaterialId, decimal OfferedQuantity, string? Note, int Version, DateTimeOffset OfferedAt)
+{
+    public static SupportSourceOfferDto From(SupportSourceOffer row) => new(row.RequestId, row.ItemId, row.SourceWorkAreaId,
+        row.TargetWorkAreaId, row.MaterialId, row.OfferedQuantity, row.Note, row.Version, row.OfferedAt);
+}
+
+/// <summary>Hàng đợi “đề nghị chuyển vật tư chờ tôi duyệt” cho leader khu nguồn.</summary>
+public sealed class ListPendingSourceOffersHandler(ISupportRequestRepository requests, ICurrentUser user)
+{
+    public async Task<IReadOnlyList<SupportSourceOfferDto>> HandleAsync(CancellationToken ct = default) =>
+        (await requests.GetPendingSourceOffersAsync(user.UserId, ct)).Select(SupportSourceOfferDto.From).ToList();
+}public sealed class SupportMaterialApprovalProcessor(ISupportRequestRepository requests, ISupportMaterialSyncStore store,
     ISupportTransferGateway gateway, IScopeProjectionStore scopes, SupportMaterialReviewEvents events, TimeProvider clock)
 {
     public async Task<SupportMaterialApprovalResult> ProcessAsync(Guid itemId, CancellationToken ct)

@@ -58,6 +58,21 @@ public static class TaskEndpoints
             .Produces<ProblemDetails>(StatusCodes.Status412PreconditionFailed)
             .Produces<ProblemDetails>(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapGet("/tasks/{taskId:guid}/start-eligibility", GetStartEligibilityAsync)
+            .WithName("getTaskStartEligibility")
+            .WithDescription("Checks whether a NOT_STARTED work or corrective task in an ACTIVE season can be started. Readable by the assigned Leader and by volunteers assigned to the task (advisory warnings). Staffing, materials and early start are advisory warnings.")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader, GrottoWorksRoles.Volunteer))
+            .Produces<ApiResponse<TaskStartEligibility>>()
+            .ProducesProblem(401).ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(503);
+
+        group.MapPost("/tasks/{taskId:guid}/start", StartTaskAsync)
+            .WithName("startTask")
+            .WithDescription("Starts the task and returns any advisory warnings. Repeating Start on an IN_PROGRESS work or corrective task returns the current task and ETag without another transition.")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader))
+            .Produces<ApiResponse<TaskStartResult>>()
+            .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403).ProducesProblem(404)
+            .ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(503);
+
         group.MapPut("/tasks/{taskId:guid}/completion-criteria", ReplaceCompletionCriteriaAsync)
             .WithName("replaceCompletionCriteria")
             .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Leader))
@@ -102,6 +117,7 @@ public static class TaskEndpoints
         string? taskType,
         HttpContext httpContext,
         GetTasksQueryHandler handler,
+        VolunteerTaskAreaGuard volunteerGuard,
         CancellationToken cancellationToken)
     {
         var pagination = PaginationRequest.FromQuery(httpContext.Request.Query, SortFields);
@@ -113,6 +129,9 @@ public static class TaskEndpoints
             pagination.Size,
             pagination.Sort);
 
+        // 03/12/2026: TNV chỉ đọc việc của khu thuộc cộng đoàn mình (hoặc khu đang xin hỗ trợ nhân lực).
+        await volunteerGuard.EnsureCanReadTasksAsync(workAreaId, cancellationToken);
+
         var (items, page) = await handler.HandleAsync(query, cancellationToken);
         return Results.Ok(ApiResults.Page(items, page.TotalItems, page.Page, page.Size, httpContext));
     }
@@ -121,9 +140,12 @@ public static class TaskEndpoints
         Guid taskId,
         HttpContext httpContext,
         GetTaskQueryHandler handler,
+        VolunteerTaskAreaGuard volunteerGuard,
         CancellationToken cancellationToken)
     {
         var task = await handler.HandleAsync(taskId, cancellationToken);
+        // 03/12/2026: TNV không mở được chi tiết nhiệm vụ của khu khác cộng đoàn (trừ việc của chính mình).
+        await volunteerGuard.EnsureCanReadTaskAsync(taskId, task.WorkAreaId, cancellationToken);
         httpContext.Response.Headers.ETag = $"\"{task.Version}\"";
         return Results.Ok(ApiResults.Ok(task, httpContext));
     }
@@ -145,7 +167,9 @@ public static class TaskEndpoints
                 request.EstimatedMinutes!.Value,
                 request.RequiredVolunteers,
                 request.StartAt,
-                request.Deadline!.Value),
+                request.Deadline!.Value,
+                request.TaskType ?? TaskType.Work,
+                request.WorkInstructions),
             cancellationToken);
 
         httpContext.Response.Headers.ETag = $"\"{task.Version}\"";
@@ -185,7 +209,8 @@ public static class TaskEndpoints
                 request.RequiredVolunteers,
                 request.StartAt,
                 request.Deadline,
-                expectedVersion),
+                expectedVersion,
+                request.WorkInstructions),
             cancellationToken);
 
         httpContext.Response.Headers.ETag = $"\"{task.Version}\"";
@@ -259,6 +284,21 @@ public static class TaskEndpoints
 
         httpContext.Response.Headers.ETag = $"\"{task.Version}\"";
         return Results.Ok(ApiResults.Ok(task, httpContext));
+    }
+
+    private static async Task<IResult> GetStartEligibilityAsync(
+        Guid taskId, TaskStartService service, HttpContext context, CancellationToken ct) =>
+        Results.Ok(ApiResults.Ok(await service.GetEligibilityAsync(taskId, ct), context));
+
+    private static async Task<IResult> StartTaskAsync(
+        Guid taskId,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] VersionedCommandRequest? request,
+        [FromHeader(Name = "If-Match")] string? ifMatch,
+        TaskStartService service, HttpContext context, CancellationToken ct)
+    {
+        var result = await service.StartAsync(taskId, TaskVersionPrecondition.Resolve(request?.Version, ifMatch), ct);
+        context.Response.Headers.ETag = $"\"{result.Task.Version}\"";
+        return Results.Ok(ApiResults.Ok(result, context));
     }
 
     private static IResult InvalidIfMatch(HttpContext httpContext) =>

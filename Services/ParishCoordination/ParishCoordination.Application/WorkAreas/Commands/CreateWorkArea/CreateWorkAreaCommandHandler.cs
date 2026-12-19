@@ -30,6 +30,7 @@ public sealed class CreateWorkAreaCommandHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        command = command with { CommunityId = WorkAreaAccess.ResolveCreateCommunity(currentUser, command.CommunityId) };
 
         if (season.Status is not SeasonStatus.Planning)
         {
@@ -108,7 +109,9 @@ public sealed class CreateWorkAreaCommandHandler(
             WorkAreaStatus.Planned,
             DateTimeOffset.UtcNow,
             command.Latitude,
-            command.Longitude);
+            command.Longitude,
+            command.MapX,
+            command.MapY);
 
         workAreaRepository.Add(workArea);
         await workAreaRepository.SaveChangesAsync(cancellationToken);

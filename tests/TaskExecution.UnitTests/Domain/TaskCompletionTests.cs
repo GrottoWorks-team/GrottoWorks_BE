@@ -19,7 +19,7 @@ public sealed class TaskCompletionTests
     public void Full_progress_requires_manual_review_and_retains_revision_cycle()
     {
         var task=Create();var now=DateTimeOffset.UtcNow;
-        task.MarkReady(null,now);task.RecordProgress(false,false,null,now);
+        task.MarkReady(null,now);task.Start(Guid.NewGuid(),now);task.RecordProgress(false,false,null,now);
         task.Status.Should().Be(TaskState.InProgress);
         task.RecordProgress(true,false,null,now);task.Status.Should().Be(TaskState.Submitted);
         task.ReviewCompletion(false,null,now);task.Status.Should().Be(TaskState.RevisionRequired);
@@ -62,6 +62,42 @@ public sealed class TaskCompletionTests
         Action stale=()=>task.ReviewCompletion(true,version,DateTimeOffset.UtcNow);stale.Should().Throw<DomainRuleException>().Which.Kind.Should().Be(DomainErrorKind.PreconditionFailed);
         task.Status.Should().Be(TaskState.Submitted);
     }
+    [Fact]
+    public void A_dismantle_task_cannot_be_approved_before_its_material_report_is_filed()
+    {
+        // P2-10: tháo dỡ xong phải báo cáo vật tư (kể cả phần thu hồi) rồi mới nghiệm thu.
+        var task=Create();var now=DateTimeOffset.UtcNow;
+        task.SetSpecialType(TaskType.Dismantle);
+        task.MarkReady(null,now);task.Start(Guid.NewGuid(),now);task.RecordProgress(true,false,null,now);
+
+        Action approve=()=>task.ReviewCompletion(true,null,now);
+        approve.Should().Throw<DomainRuleException>().Which.Code.Should().Be("TASK_MATERIAL_REPORT_REQUIRED");
+        task.Status.Should().Be(TaskState.Submitted);
+
+        // Từ chối trả về sửa thì không cần báo cáo vật tư.
+        task.ReviewCompletion(false,null,now);task.Status.Should().Be(TaskState.RevisionRequired);
+        task.RecordProgress(true,true,null,now);
+
+        task.MarkMaterialReportReceived();task.MarkMaterialReportReceived(); // idempotent (event redelivery)
+        task.ReviewCompletion(true,null,now);
+        task.Status.Should().Be(TaskState.Completed);
+    }
+
+    [Fact]
+    public void Revision_of_the_material_report_blocks_approval_again()
+    {
+        // 03/12/2026: MO trả báo cáo → cờ hạ xuống, việc thu dọn không thể duyệt bằng báo cáo cũ.
+        var task=Create();var now=DateTimeOffset.UtcNow;
+        task.SetSpecialType(TaskType.Dismantle);
+        task.MarkReady(null,now);task.Start(Guid.NewGuid(),now);task.RecordProgress(true,false,null,now);
+        task.MarkMaterialReportReceived();
+        task.UnmarkMaterialReportReceived();
+
+        Action approve=()=>task.ReviewCompletion(true,null,now);
+        approve.Should().Throw<DomainRuleException>().Which.Code.Should().Be("TASK_MATERIAL_REPORT_REQUIRED");
+        task.Status.Should().Be(TaskState.Submitted);
+    }
+
     [Fact]
     public void Assignment_completion_preserves_declined_history()
     {

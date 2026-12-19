@@ -9,6 +9,7 @@ using ParishCoordination.Api.Requests;
 using ParishCoordination.Application.WorkAreas.Commands.AssignMaterialOfficer;
 using ParishCoordination.Application.WorkAreas.Commands.AssignWorkAreaCommunity;
 using ParishCoordination.Application.WorkAreas.Commands.AssignWorkAreaLeader;
+using ParishCoordination.Application.WorkAreas.Commands.ConfirmNoWork;
 using ParishCoordination.Application.WorkAreas.Commands.CreateWorkArea;
 using ParishCoordination.Application.WorkAreas.Commands.UpdateWorkArea;
 using ParishCoordination.Application.WorkAreas;
@@ -46,7 +47,7 @@ public static class WorkAreaEndpoints
             .WithName("getWorkAreaProgress")
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
-                GrottoWorksRoles.Parish,
+                GrottoWorksRoles.Admin, GrottoWorksRoles.Parish, GrottoWorksRoles.Community,
                 GrottoWorksRoles.Leader))
             .Produces<ApiResponse<WorkAreaProgressDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -60,7 +61,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
@@ -74,7 +75,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish,
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community,
                 GrottoWorksRoles.Leader))
             .Accepts<UpdateWorkAreaRequest>("application/json")
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
@@ -89,9 +90,7 @@ public static class WorkAreaEndpoints
         app.MapPut("/api/v1/work-areas/{workAreaId}/community", AssignWorkAreaCommunityAsync)
             .WithName("assignWorkAreaCommunity")
             .WithTags("Parish")
-            .RequireAuthorization(policy => policy.RequireRole(
-                GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Admin))
             .Accepts<AssignWorkAreaCommunityRequest>("application/json")
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -107,7 +106,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Accepts<AssignUserRequest>("application/json")
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -124,7 +123,7 @@ public static class WorkAreaEndpoints
             .WithTags("Parish")
             .RequireAuthorization(policy => policy.RequireRole(
                 GrottoWorksRoles.Admin,
-                GrottoWorksRoles.Parish))
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Accepts<AssignUserRequest>("application/json")
             .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -135,6 +134,95 @@ public static class WorkAreaEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        // P1-3 (01/12/2026): a work area that raises no task can still enter the readiness review.
+        app.MapPost("/api/v1/work-areas/{workAreaId}/confirm-no-work", ConfirmNoWorkAsync)
+            .WithName("confirmWorkAreaNoWork")
+            .WithTags("Parish")
+            .RequireAuthorization(policy => policy.RequireRole(
+                GrottoWorksRoles.Admin,
+                GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
+            .Produces<ApiResponse<WorkAreaDto>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+    }
+
+    private static async Task<IResult> ConfirmNoWorkAsync(
+        Guid workAreaId,
+        [FromHeader(Name = "If-Match")] string? ifMatch,
+        HttpContext httpContext,
+        ConfirmNoWorkCommandHandler commandHandler,
+        CancellationToken cancellationToken)
+    {
+        if (!TryParseExpectedVersion(ifMatch, out var expectedVersion))
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status400BadRequest,
+                "Invalid If-Match header",
+                "If-Match must contain a positive integer version.",
+                "INVALID_IF_MATCH");
+        }
+
+        var result = await commandHandler.HandleAsync(
+            new ConfirmNoWorkCommand(workAreaId, expectedVersion),
+            cancellationToken);
+
+        if (result.Outcome == ConfirmNoWorkOutcome.WorkAreaNotFound)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status404NotFound,
+                "Work area not found",
+                $"Work area with ID '{workAreaId}' was not found.",
+                "WORK_AREA_NOT_FOUND");
+        }
+
+        if (result.Outcome == ConfirmNoWorkOutcome.SeasonNotFound)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status404NotFound,
+                "Season not found",
+                "The season that owns this work area was not found.",
+                "SEASON_NOT_FOUND");
+        }
+
+        if (result.Outcome == ConfirmNoWorkOutcome.SeasonInvalidState)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "Season cannot be changed",
+                "Completed or archived seasons are read-only.",
+                "SEASON_INVALID_STATE");
+        }
+
+        if (result.Outcome == ConfirmNoWorkOutcome.InvalidState)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "Work area cannot be confirmed",
+                "Only a planned or in-progress work area can be confirmed as having no work.",
+                "WORK_AREA_INVALID_STATE");
+        }
+
+        if (result.Outcome == ConfirmNoWorkOutcome.VersionMismatch)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status412PreconditionFailed,
+                "Version mismatch",
+                "The work area changed; reload it and try again.",
+                "VERSION_MISMATCH");
+        }
+
+        SetETag(httpContext, result.WorkArea!.Version);
+        return Results.Ok(ApiResults.Ok(result.WorkArea, httpContext));
     }
 
     private static async Task<IResult> ListWorkAreasAsync(
@@ -261,7 +349,9 @@ public static class WorkAreaEndpoints
                 request.StartDate,
                 request.Deadline,
                 request.Latitude,
-                request.Longitude),
+                request.Longitude,
+                request.MapX,
+                request.MapY),
             cancellationToken);
 
         if (result.Outcome == CreateWorkAreaOutcome.SeasonNotFound)
@@ -352,7 +442,10 @@ public static class WorkAreaEndpoints
             request.HasLatitude,
             request.Latitude,
             request.HasLongitude,
-            request.Longitude);
+            request.Longitude,
+            ShouldUpdateMapPin: request.HasMapX && request.HasMapY,
+            MapX: request.MapX,
+            MapY: request.MapY);
 
         var result = await commandHandler.HandleAsync(command, cancellationToken);
 
@@ -473,7 +566,7 @@ public static class WorkAreaEndpoints
                 httpContext,
                 StatusCodes.Status409Conflict,
                 "Season cannot be changed",
-                "Work areas in an archived season are read-only.",
+                "The responsible community can only be changed while the season is still in planning (not activated).",
                 "SEASON_INVALID_STATE");
         }
 

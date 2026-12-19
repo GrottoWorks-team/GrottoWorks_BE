@@ -28,7 +28,8 @@ public sealed class BorrowedItemTests
     private FakeCurrentUser Officer(Guid? id = null) => new(id ?? _officer, GrottoWorksRoles.MaterialOfficer, Parish);
 
     private BorrowedItemAccess Access(FakeCurrentUser user) =>
-        new(_store, new MaterialOfficerScope(new WorkAreaAccess(_scopes, user), _scopes, user), new WorkAreaAccess(_scopes, user), _scopes);
+        new(_store, new MaterialOfficerScope(new WorkAreaAccess(_scopes, user), new ParishWarehouseAccess(_scopes, user), _scopes, user),
+            new WorkAreaAccess(_scopes, user), _scopes);
 
     private OfferItemForLoanCommandHandler Offer(FakeCurrentUser? user = null)
     {
@@ -67,6 +68,23 @@ public sealed class BorrowedItemTests
         var payload = _events.Events.Single().Payload.Should().BeOfType<LoanOfferSubmitted>().Which;
         payload.MaterialOfficerUserIds.Should().Equal(_officer);
         payload.ParishId.Should().Be(Parish);
+    }
+
+    [Fact]
+    public async Task Accepting_an_offer_can_link_the_catalog_material_it_covers()
+    {
+        // P2-3: gắn vật tư để phần đã mượn trừ vào thiếu hụt của khu (không mua trùng).
+        var material = Guid.NewGuid();
+        var offer = await Offer().HandleAsync(new OfferItemForLoanCommand(Input()));
+
+        var accepted = await Commands().AcceptAsync(
+            new AcceptLoanOfferCommand(offer.Id, null, _area.WorkAreaId, null, material));
+
+        accepted.MaterialId.Should().Be(material);
+        // Chào không gắn vật tư vẫn hợp lệ (đồ ngoài danh mục).
+        var other = await Offer().HandleAsync(new OfferItemForLoanCommand(Input(owner: "Bà Maria")));
+        (await Commands().AcceptAsync(new AcceptLoanOfferCommand(other.Id, null, _area.WorkAreaId, null)))
+            .MaterialId.Should().BeNull();
     }
 
     [Fact]

@@ -33,7 +33,10 @@ public sealed class GetWorkAreaProgressQueryHandler(
             return GetWorkAreaProgressResult.SeasonNotFound();
         }
 
-        EnsureCanReadProgress(season.ParishId, workArea.LeaderUserId);
+        ParishAccess.EnsureSameParish(currentUser, season.ParishId);
+        WorkAreaAccess.EnsureCanRead(currentUser, workArea);
+        if (currentUser.Role != GrottoWorksRoles.Admin && currentUser.Role != GrottoWorksRoles.Parish && currentUser.Role != GrottoWorksRoles.Community)
+            EnsureCanReadProgress(season.ParishId, workArea.LeaderUserId);
 
         WorkAreaTaskCounts taskCounts;
         try

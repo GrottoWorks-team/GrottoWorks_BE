@@ -84,6 +84,8 @@ public sealed class AppUser
     /// <summary>Tenant scope. Stored as a cross-service reference only — no FK to the Parish service (spec 2.1).</summary>
     public Guid? ParishId { get; private set; }
 
+    public Guid? CommunityId { get; private set; }
+
     public string FullName { get; private set; } = string.Empty;
 
     public string Email { get; private set; } = string.Empty;
@@ -260,7 +262,11 @@ public sealed class AppUser
     /// </summary>
     public void ReplaceSkillLevels(IReadOnlyList<VolunteerSkillInput> skills, DateTimeOffset now)
     {
-        var normalized = skills.Select(skill => new VolunteerSkillInput(skill.SkillId, SkillLevels.Normalize(skill.SkillLevel))).ToList();
+        // 26/11/2026: không gửi cấp bậc (null) ⇒ lưu BASIC thay vì null, để TNV đã khai báo kỹ năng
+        // không bị coi là "0 điểm" khi ghép việc.
+        var normalized = skills
+            .Select(skill => new VolunteerSkillInput(skill.SkillId, SkillLevels.Normalize(skill.SkillLevel) ?? SkillLevels.Default))
+            .ToList();
         ReplaceSkills(normalized.Select(skill => skill.SkillId).ToList(), now);
         foreach (var skill in normalized)
             VolunteerSkills.Single(link => link.SkillId == skill.SkillId).UpdateLevel(skill.SkillLevel);
@@ -293,7 +299,8 @@ public sealed class AppUser
         var existing = VolunteerSkills.Select(link => link.SkillId).ToHashSet();
         foreach (var skillId in requested.Where(skillId => !existing.Contains(skillId)))
         {
-            VolunteerSkills.Add(VolunteerSkill.Create(UserId, skillId));
+            // 26/11/2026: link mới luôn có cấp bậc (mặc định BASIC) thay vì null.
+            VolunteerSkills.Add(VolunteerSkill.Create(UserId, skillId, SkillLevels.Default));
         }
 
         UpdatedAt = now;
@@ -336,9 +343,23 @@ public sealed class AppUser
     }
 
     /// <summary>Creates the one-to-one volunteer profile on first update (F-IDN-05).</summary>
-    public void CreateProfile(Guid communityId, string? introduction = null, string? availabilityNote = null)
+    public void CreateProfile(Guid? communityId, string? introduction = null, string? availabilityNote = null)
     {
-        VolunteerProfile ??= VolunteerProfile.Create(UserId, communityId, introduction, availabilityNote);
+        ChangeCommunity(communityId, DateTimeOffset.UtcNow);
+        VolunteerProfile ??= VolunteerProfile.Create(UserId, CommunityId, introduction, availabilityNote);
+    }
+
+    public void ChangeCommunity(Guid? communityId, DateTimeOffset now)
+    {
+        if (Role?.Code is RoleCodes.Admin or RoleCodes.Parish && communityId is not null)
+            throw new DomainException("USER_COMMUNITY_FORBIDDEN", "ADMIN and PARISH accounts cannot belong to a community.");
+        if (communityId == Guid.Empty || (communityId is not null && ParishId is null))
+            throw new DomainException("USER_COMMUNITY_INVALID", "Membership requires a valid community and parish.");
+        if (Role?.Code == RoleCodes.Community && communityId is null)
+            throw new DomainException("USER_COMMUNITY_REQUIRED", "COMMUNITY accounts require a community.");
+        CommunityId = communityId;
+        VolunteerProfile?.SetCommunity(communityId);
+        UpdatedAt = now;
     }
 
     /// <summary>BR-67: every account except ADMIN belongs to a parish; an empty uuid is not a parish.</summary>

@@ -113,7 +113,7 @@ public static class BorrowedItemEndpoints
     private static async Task<IResult> AcceptAsync(Guid offerId, AcceptLoanOfferRequest request, HttpContext httpContext, BorrowedItemCommandHandler handler, CancellationToken cancellationToken)
     {
         var item = await handler.AcceptAsync(
-            new AcceptLoanOfferCommand(offerId, VersionHeader.Resolve(request.Version, httpContext, VersionMismatch), request.WorkAreaId, request.ExpectedReturnDate),
+            new AcceptLoanOfferCommand(offerId, VersionHeader.Resolve(request.Version, httpContext, VersionMismatch), request.WorkAreaId, request.ExpectedReturnDate, request.MaterialId),
             cancellationToken);
         return Results.Json(ApiResults.Ok(item, httpContext), statusCode: StatusCodes.Status201Created);
     }

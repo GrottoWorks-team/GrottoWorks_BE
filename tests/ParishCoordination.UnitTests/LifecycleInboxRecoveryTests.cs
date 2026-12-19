@@ -19,6 +19,37 @@ public sealed class LifecycleInboxRecoveryTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Legacy_snapshot_without_creator_can_be_replayed_without_changing_its_receipt(bool persistParents)
+    {
+        using var fixture = await Fixture.CreateAsync(persistParents);
+        var message = fixture.Snapshot(Guid.NewGuid(), 1, "IN_PROGRESS");
+        await fixture.Processor.ReceiveAsync(message, default);
+        var receipt = await fixture.Db.Set<LifecycleInboxMessage>().SingleAsync();
+        var legacy = JsonNode.Parse(receipt.Envelope)!.AsObject();
+        legacy.Remove("createdByUserId");
+        receipt.Envelope = legacy.ToJsonString();
+        var originalEnvelope = receipt.Envelope;
+        var receivedAt = receipt.ReceivedAt;
+        await fixture.Db.SaveChangesAsync();
+        fixture.Db.ChangeTracker.Clear();
+        if (!persistParents) await fixture.PersistParentsAsync();
+
+        await fixture.Processor.ReceiveAsync(message, default);
+
+        receipt = await fixture.Db.Set<LifecycleInboxMessage>().SingleAsync();
+        receipt.Envelope.Should().Be(originalEnvelope);
+        receipt.ReceivedAt.Should().Be(receivedAt);
+        receipt.ProcessedAt.Should().NotBeNull();
+        (await fixture.Db.Set<LifecycleTaskProjection>().SingleAsync()).Status.Should().Be("IN_PROGRESS");
+
+        var altered = message with { CreatedByUserId = Guid.NewGuid() };
+        var consume = () => fixture.Processor.ReceiveAsync(altered, default);
+        await consume.Should().ThrowAsync<FormatException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Snapshot_replay_after_jsonb_reformat_preserves_inbox_and_recovers_pending_parents(bool persistParents)
     {
         using var fixture = await Fixture.CreateAsync(persistParents);
@@ -183,6 +214,29 @@ public sealed class LifecycleInboxRecoveryTests
         fixture.Area.Status.Should().Be(WorkAreaStatus.ReadinessReview);
         await fixture.Processor.ReceiveAsync(fixture.Ready(now.AddSeconds(3)), default);
         fixture.Area.Status.Should().Be(WorkAreaStatus.Ready);
+    }
+
+    [Fact]
+    public async Task Dismantle_task_keeps_the_area_ready_and_switches_the_season_to_cleanup()
+    {
+        // 03/12/2026 (F-TSK-24): thu dọn cuối mùa không huỷ xác nhận sẵn sàng, mùa vẫn READY.
+        using var fixture = await Fixture.CreateAsync();
+        var now = DateTimeOffset.UtcNow;
+        await fixture.Processor.ReceiveAsync(fixture.Snapshot(Guid.NewGuid(), 5, "COMPLETED"), default);
+        await fixture.Processor.ReceiveAsync(fixture.Ready(now), default);
+        fixture.Area.Status.Should().Be(WorkAreaStatus.Ready);
+        fixture.Season.Status.Should().Be(SeasonStatus.Ready);
+
+        var dismantleId = Guid.NewGuid();
+        await fixture.Processor.ReceiveAsync(fixture.Snapshot(dismantleId, 1, "OPEN", "DISMANTLE"), default);
+        fixture.Area.Status.Should().Be(WorkAreaStatus.Ready);
+        fixture.Season.Status.Should().Be(SeasonStatus.Ready);
+        fixture.Season.Phase.Should().Be(SeasonPhase.Cleanup);
+
+        await fixture.Processor.ReceiveAsync(fixture.Snapshot(dismantleId, 2, "COMPLETED", "DISMANTLE"), default);
+        fixture.Area.Status.Should().Be(WorkAreaStatus.Ready);
+        fixture.Season.Status.Should().Be(SeasonStatus.Ready);
+        fixture.Season.Phase.Should().Be(SeasonPhase.Execution);
     }
 
     [Fact]

@@ -13,32 +13,13 @@ public sealed record CorrectiveTaskCommand(Guid WorkAreaId, Guid ReadinessItemId
 public interface ISpecialTaskStore
 {
     Task<T> InTransactionAsync<T>(string key,Func<Task<T>> action,CancellationToken ct);
-    Task<WorkTask?> FindPurchaseAsync(Guid requestId,CancellationToken ct);
     Task<TaskDto?> ReplayCorrectiveAsync(string key,Guid itemId,string fingerprint,CancellationToken ct);
     void SaveCorrective(string key,Guid itemId,string fingerprint,TaskDto task);
 }
-public sealed class SpecialTaskService(ITaskRepository tasks,ISpecialTaskStore store,ITaskResourceGateway resource,
-    TaskScopeAccess scope,IScopeProjectionStore scopes,ActiveUserAccess users,ICurrentUser user,TaskEventRecorder events)
+public sealed class SpecialTaskService(ITaskRepository tasks,ISpecialTaskStore store,IScopeProjectionStore scopes,
+    ActiveUserAccess users,TaskEventRecorder events)
 {
-    public async Task<TaskDto> PurchaseAsync(Guid requestId,CreateTaskCommand command,CancellationToken ct)
-    {
-        return await store.InTransactionAsync($"purchase-task:{requestId:D}",async ()=>
-        {
-            var snapshot=await resource.PurchaseRequestAsync(requestId,ct);
-            if(snapshot.Id!=requestId || snapshot.Status!="APPROVED")
-                throw new DomainRuleException("PURCHASE_REQUEST_NOT_APPROVED","Only an approved purchase request can create a task.");
-            if(command.WorkAreaId!=Guid.Empty && snapshot.WorkAreaId!=command.WorkAreaId) throw DomainRuleException.Validation("PURCHASE_REQUEST_SCOPE_MISMATCH","The purchase request belongs to another work area.");
-            var (area,season)=await scope.GetWorkAreaForLeaderWriteAsync(snapshot.WorkAreaId,ct);
-            await users.EnsureCallerAsync(area.ParishId,ct);
-            if(await store.FindPurchaseAsync(requestId,ct) is not null)
-                throw new DomainRuleException("PURCHASE_TASK_EXISTS","A purchase task already exists for this request.");
-            if(command.RequiredVolunteers!=1) throw DomainRuleException.Validation("PURCHASE_TASK_BUYER_COUNT_INVALID","Purchase tasks require exactly one buyer.");
-            TaskScheduleRules.EnsureFitsScope(command.StartAt,command.Deadline,area,season);
-            var task=Create(command with { WorkAreaId=snapshot.WorkAreaId },user.UserId); task.SetSpecialType(TaskType.Purchase,requestId);
-            tasks.Add(task);events.Record("task.created",task,area,new {taskId=task.Id,workAreaId=area.WorkAreaId,leaderUserId=area.LeaderUserId,taskType="PURCHASE",purchaseRequestId=requestId});
-            await tasks.SaveChangesAsync(ct);return TaskDto.From(task);
-        },ct);
-    }
+    // 02/12/2026: PurchaseAsync bị bỏ cùng endpoint createPurchaseTask — leader khu không còn tạo nhiệm vụ đi mua.
     public async Task<TaskDto> CorrectiveAsync(string key,CorrectiveTaskCommand command,CancellationToken ct)
     {
         if(string.IsNullOrWhiteSpace(key) || key.Length>200 || command.ReadinessItemId==Guid.Empty)
@@ -54,6 +35,7 @@ public sealed class SpecialTaskService(ITaskRepository tasks,ISpecialTaskStore s
                 var area=await scopes.GetWorkAreaAsync(command.WorkAreaId,ct) ?? throw DomainRuleException.NotFound("WORK_AREA_NOT_FOUND","The work area projection is missing.");
                 var season=await scopes.GetSeasonAsync(area.SeasonId,ct) ?? throw DomainRuleException.NotFound("SEASON_NOT_FOUND","The season projection is missing.");
                 if(season.IsReadOnly) throw new DomainRuleException("SEASON_READ_ONLY","Archived seasons are read-only.");
+                TaskScopeAccess.EnsureSeasonOpen(season);
                 if(command.RequestedByUserId!=area.LeaderUserId) throw DomainRuleException.Forbidden("WORK_AREA_ACCESS_DENIED","The requesting user must be the assigned leader.");
                 await users.EnsureActiveAsync(command.RequestedByUserId,area.ParishId,GrottoWorksRoles.Leader,ct);
                 TaskScheduleRules.EnsureFitsScope(command.StartAt,command.Deadline,area,season);

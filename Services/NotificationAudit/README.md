@@ -35,6 +35,14 @@ Rule IDs are stable so the administration UI can update a rule without discoveri
 | `000000000025` | `planning.work-area.assigned` |
 | `000000000026` | `support.member.reviewed` |
 | `000000000027` | `support.request.published` |
+| `000000000028` | `support.material.approved` |
+| `000000000029` | `support.material.reviewed` |
+| `000000000030` | `task.deadline.reminder` |
+| `000000000031` | `task.deadline.overdue` |
+| `000000000032` | `task.progress.submitted` |
+| `000000000033` | `task.completion.reviewed` |
+| `000000000034` | `parish.distribution.issued` |
+| `000000000035` | `parish.distribution.received` |
 
 Push and email preferences are persisted but providers are not connected yet. File access across business records is also deferred to each owning service integration.
 
@@ -48,7 +56,8 @@ Migration corrects the two legacy event aliases without changing rule IDs or the
 - Direct assignments notify the Volunteer; applications notify the Leader; application decisions notify the Volunteer; direct declines notify the Leader. Workflow type is mandatory for assignment events, so ambiguous legacy messages remain pending rather than notifying the wrong person.
 - Check-in requests notify the Leader; check-in and correction decisions notify the Volunteer. Volunteer cancellation and direct acceptance remain audit-only facts. Long-open attendance events notify the Volunteer and Leader once each.
 - Work Area assignment notifications use the source `leaderChanged`/`materialOfficerChanged` flags, notify only new role holders and deduplicate a user holding both roles. Community-only changes are audit-only. Legacy events missing those facts stay pending; current ownership is not evidence of which role changed in an old event.
-- Purchase requests awaiting review notify the source Leader; decisions notify the requester. Mandatory failed readiness items notify the source Leader (optional failed items remain audit-only). Recognition entries notify the awarded user. Each mapping requires its typed business-reference ID and uses fixed safe text, never private payload notes/URLs.
+- Purchase requests awaiting review: decisions notify the requester. The "awaiting decision" notification now fans out to the **parish committee** (`PARISH` users of the parish, resolved through Identity `GET /internal/parish-users`); the area Leader is only the fallback recipient when no committee audience is available. Mandatory failed readiness items notify the source Leader (optional failed items remain audit-only). Recognition entries notify the awarded user. Each mapping requires its typed business-reference ID and uses fixed safe text, never private payload notes/URLs.
+- Parish hand-downs (2026-11-26): `parish.distribution.issued` notifies the material officer of the target work area; `parish.distribution.received` notifies the parish user who issued the hand-down.
 - Support member approval/rejection notifies the named Volunteer and links the Support Request. The accompanying SUPPORT assignment fact stays audit-only to avoid duplicate decision notifications. Published Support Requests retain typed position/Task/skill-level/material requirements as `REQUIRES_CONTEXT`; matching/candidate fan-out is still required before that notification is considered delivered. Private position names and notes are not copied into retained context.
 - Community nomination approval uses `requiresConfirmation=true` and asks the Volunteer to accept/decline; it does not claim they have joined. A later decline notifies the Leader through `task.assignment.responded`. Self-offer approval keeps the accepted-participation wording; the consent flag is retained for consistent replay.
 - Events without enough recipient context are retained as `REQUIRES_CONTEXT` and never reported as delivered notifications.
@@ -67,7 +76,22 @@ Completion copies the pending upload to a fresh private key, then inspects that 
 
 Deletion commits a metadata tombstone before removing the object. Storage failures return `503`; retrying deletion retries removal even when the tombstone is already present. A failed database commit leaves the live object untouched.
 
-Private copies abandoned by failed metadata writes/validation and pending objects left by failed cleanup still need the storage-retention cleanup worker in the integration follow-up. They are never returned as completed file references.
+Storage cleanup is disabled by default (`SystemJobs:CleanupEnabled=false`). Docker maps
+`SYSTEM_JOBS_CLEANUP_ENABLED` and `SYSTEM_JOBS_CLEANUP_DRY_RUN` from `.env`; dry run defaults to
+`true`. Enabling the worker alone only logs eligible objects and never deletes objects or changes metadata.
+
+When deletion is explicitly enabled with dry run off, the worker only removes objects older than
+24 hours whose exact key matches a known file tombstone (`Deleted`), or a known completed system
+job artifact whose explicit retention has expired and whose file/reference match. Uploaded,
+attached, reserved and pending files remain protected. A missing row, a different key or an abandoned
+job attempt is retained for manual reconciliation, never treated as evidence of an orphan.
+The worker logs retained unknown keys, dry-run candidates, approved deletion reasons and successful deletions.
+
+Use separate buckets for local and deployed environments. Do not enable deletion while a database
+restore or seed reset is in progress; missing metadata after reset does not authorize deleting storage.
+Existing orphan/private copies require manual review. The upload completion path still removes only
+its own pending copy after the completed file's metadata commits. User-requested delete APIs keep
+their existing behavior. R2 lifecycle rules are independent and must be reviewed separately.
 
 ## Internal attachment protocol
 
@@ -83,3 +107,11 @@ API-key-protected endpoints, excluded from public OpenAPI and Gateway:
 Reserve with a stable operation ID, expected uploader/purpose, owning service and business record. Reservation blocks public deletion. The owning service must save the business record plus its finalize intent atomically, then retry finalization using the same operation ID. Release only after establishing that the business operation failed; finalized attachments cannot be released through this protocol. Reservations do not expire automatically because a delayed finalize must not expose committed evidence to deletion.
 
 The record-download endpoint accepts only an attached file matching the exact service/reference. Its internal caller must first authorize the user against that business record and verify membership of the file. Public download remains uploader-only. Source-side intent workers and record-authorized public download flows are implemented separately; these endpoints alone do not complete evidence integration.
+
+## Community accounts
+
+The `COMMUNITY` role uses the same personal notifications, preferences and uploader-owned
+file APIs as other authenticated accounts. A community coordinator cannot read another
+user's notifications or gain ADMIN activity-log, rule, export or backup permissions.
+Community ownership checks remain in the service owning each business record; this
+service does not grant file access solely because users share a community.

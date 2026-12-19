@@ -73,7 +73,8 @@ public sealed class ScopeReplicationHandler(IScopeReplicationInbox inbox,
         var status = ScopeReplicationMapping.Status<SeasonStatus>(snapshot.Season.Status);
         return inbox.ExecuteAsync("reporting-planning", snapshot.SnapshotId, snapshot.Season.SeasonId, async () =>
         {
-            await seasons.HandleAsync(new(snapshot.Season.SeasonId, status, snapshot.Season.Version), cancellationToken);
+            await seasons.HandleAsync(new(snapshot.Season.SeasonId, status, snapshot.Season.Version,
+                snapshot.Season.EstimatedBudget), cancellationToken);
             if (area is not null) await areas.HandleAsync(area, cancellationToken);
         }, cancellationToken);
     }

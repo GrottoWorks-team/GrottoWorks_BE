@@ -19,6 +19,9 @@ public sealed class SupportResponseMaterial
     public SupportMaterialStatus Status {get;private set;}=SupportMaterialStatus.Pending;
     public Guid? ApprovedBy {get;private set;}
     public DateTimeOffset? ApprovedAt {get;private set;}
+    /// <summary>02/12/2026: leader của khu NGUỒN duyệt cho chuyển tồn kho trước khi khu đích duyệt số lượng.</summary>
+    public Guid? SourceApprovedBy {get;private set;}
+    public DateTimeOffset? SourceApprovedAt {get;private set;}
     public Guid? ReceivedConfirmedBy {get;private set;}
     public DateTimeOffset? ReceivedConfirmedAt {get;private set;}
     public string? Note {get;private set;}
@@ -43,6 +46,9 @@ public sealed class SupportResponseMaterial
     {
         if (actor == Guid.Empty || string.IsNullOrWhiteSpace(correlationId) || correlationId.Length > 200)
             throw DomainRuleException.Validation("SUPPORT_MATERIAL_APPROVAL_INVALID", "Approval requires an actor and valid correlation identity.");
+        if (!SourceApprovedBy.HasValue)
+            throw new DomainRuleException("SUPPORT_SOURCE_APPROVAL_REQUIRED",
+                "The leader of the source work area must approve releasing this stock before the transfer is issued.");
         if (Status != SupportMaterialStatus.Pending)
             throw new DomainRuleException("SUPPORT_MATERIAL_INVALID_STATE", "Only a pending offer can be approved.");
         if (quantity <= 0 || quantity > OfferedQuantity || decimal.Round(quantity, 2) != quantity)
@@ -71,8 +77,23 @@ public sealed class SupportResponseMaterial
         Version++; return true;
     }
 
-    internal void Reject(Guid actor, string? reason, DateTimeOffset now)
+    /// <summary>Leader khu nguồn duyệt cho chuyển tồn kho. Idempotent cho cùng người duyệt.</summary>
+    internal bool ApproveSource(Guid actor, DateTimeOffset now)
     {
+        if (actor == Guid.Empty)
+            throw DomainRuleException.Validation("SUPPORT_MATERIAL_APPROVAL_INVALID", "A source approver is required.");
+        if (Status != SupportMaterialStatus.Pending)
+            throw new DomainRuleException("SUPPORT_MATERIAL_INVALID_STATE", "Only a pending offer can be released by the source area.");
+        if (SourceApprovedBy.HasValue)
+        {
+            if (SourceApprovedBy == actor) return false;
+            throw new DomainRuleException("SUPPORT_MATERIAL_SOURCE_APPROVED",
+                "The source stock has already been released by another leader.");
+        }
+        SourceApprovedBy = actor; SourceApprovedAt = now.ToUniversalTime(); Version++; return true;
+    }
+
+    internal void Reject(Guid actor, string? reason, DateTimeOffset now)    {
         if (ApprovalPending) throw new DomainRuleException("SUPPORT_MATERIAL_APPROVAL_PENDING", "Reconcile the in-flight withdrawal before rejecting this offer.");
         if (Status != SupportMaterialStatus.Pending)
             throw new DomainRuleException("SUPPORT_MATERIAL_INVALID_STATE", "Only a pending offer can be rejected.");

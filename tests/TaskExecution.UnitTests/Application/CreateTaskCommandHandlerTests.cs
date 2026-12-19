@@ -59,6 +59,34 @@ public sealed class CreateTaskCommandHandlerTests
         (await act.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("TASK_DATE_OUT_OF_WORK_AREA");
     }
 
+    [Fact]
+    public async Task A_dismantling_task_may_run_after_the_area_deadline()
+    {
+        var fixture = CreateFixture();
+
+        var result = await fixture.Handler.HandleAsync(ValidCommand(fixture.WorkArea.WorkAreaId) with
+        {
+            Type = TaskType.Dismantle,
+            StartAt = new DateTimeOffset(2026, 12, 21, 8, 0, 0, TimeSpan.Zero),
+            Deadline = new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero)
+        });
+
+        result.TaskType.Should().Be(TaskType.Dismantle);
+        result.Status.Should().Be(TaskState.Open);
+        fixture.Tasks.Items.Should().ContainSingle().Which.Type.Should().Be(TaskType.Dismantle);
+    }
+
+    [Fact]
+    public async Task Only_work_or_dismantling_tasks_can_be_created_through_this_command()
+    {
+        var fixture = CreateFixture();
+
+        var act = () => fixture.Handler.HandleAsync(ValidCommand(fixture.WorkArea.WorkAreaId) with { Type = TaskType.Purchase });
+
+        (await act.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("TASK_TYPE_INVALID");
+        fixture.Tasks.Items.Should().BeEmpty();
+    }
+
     private static Fixture CreateFixture(
         Guid? currentUserId = null,
         Guid? assignedLeaderId = null,

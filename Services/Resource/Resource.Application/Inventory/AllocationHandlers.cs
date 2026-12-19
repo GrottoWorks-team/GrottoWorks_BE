@@ -53,6 +53,15 @@ public interface IAllocationStore
     /// <summary>Allocation items of a task (material report source, BR-45).</summary>
     Task<IReadOnlyList<MaterialAllocationItem>> ListItemsOfTaskAsync(Guid taskId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 06/12/2026: các dòng cấp phát cho <b>nhiệm vụ</b> của một khu (bỏ phiếu cấp cho khu không gắn việc — phần đó
+    /// MO lập phiếu trả kho tổng, không đi qua báo cáo vật tư). Nguồn của báo cáo vật tư <b>thu dọn cuối mùa</b>.
+    /// </summary>
+    Task<IReadOnlyList<MaterialAllocationItem>> ListItemsOfWorkAreaTasksAsync(Guid workAreaId, CancellationToken cancellationToken = default);
+
+    /// <summary>06/12/2026: tra dòng cấp phát theo id — báo cáo thu dọn chứa cả dòng của việc khác trong khu.</summary>
+    Task<IReadOnlyList<MaterialAllocationItem>> ListItemsByIdsAsync(IReadOnlyCollection<Guid> allocationItemIds, CancellationToken cancellationToken = default);
+
     void Add(MaterialAllocation allocation);
 
     Task SaveChangesAsync(CancellationToken cancellationToken = default);

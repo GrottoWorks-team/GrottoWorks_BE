@@ -10,6 +10,13 @@ public interface IWorkAreaRepository
 {
     void Add(WorkArea workArea);
 
+    Task<bool> HasUserResponsibilitiesAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Responsibility lookup is not implemented.");
+
+    Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedByCommunityAsync(
+        Guid seasonId, Guid communityId, int page, int size, string? sort, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Community-scoped paging is not implemented.");
+
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 
     Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedBySeasonIdAsync(

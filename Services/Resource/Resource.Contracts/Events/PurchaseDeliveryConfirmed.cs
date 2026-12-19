@@ -11,7 +11,7 @@ public sealed record PurchaseDeliveryLine(Guid MaterialId, decimal PurchasedQuan
 public sealed record PurchaseDeliveryConfirmed(
     Guid PurchaseId,
     Guid PurchaseRequestId,
-    Guid TaskId,
+    Guid? TaskId,
     Guid WorkAreaId,
     Guid SeasonId,
     Guid ParishId,

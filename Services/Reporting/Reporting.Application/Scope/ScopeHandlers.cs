@@ -4,7 +4,8 @@ using Reporting.Domain.Scope;
 namespace Reporting.Application.Scope;
 
 /// <param name="Version">Source season version (Parish snapshot); null when the sender has none.</param>
-public sealed record SeasonStatusChange(Guid SeasonId, SeasonStatus Status, long? Version = null);
+public sealed record SeasonStatusChange(Guid SeasonId, SeasonStatus Status, long? Version = null,
+    decimal? EstimatedBudget = null);
 
 public sealed record WorkAreaScopeDto(
     Guid WorkAreaId,
@@ -71,9 +72,9 @@ public sealed class ApplySeasonStatusHandler(IWorkAreaScopeStore store)
         var season = await store.GetSeasonAsync(change.SeasonId, cancellationToken);
         if (season is null)
         {
-            store.AddSeason(SeasonScope.Create(change.SeasonId, change.Status, change.Version, now));
+            store.AddSeason(SeasonScope.Create(change.SeasonId, change.Status, change.Version, now, change.EstimatedBudget));
         }
-        else if (!season.Apply(change.Status, change.Version, now))
+        else if (!season.Apply(change.Status, change.Version, now, change.EstimatedBudget))
         {
             return 0;
         }

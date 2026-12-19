@@ -2,6 +2,7 @@ using TaskExecution.Contracts.Events;
 using TaskExecution.Domain;
 using TaskExecution.Domain.Attendance;
 using TaskExecution.Domain.Assignments;
+using TaskExecution.Domain.Tasks;
 using TaskState=TaskExecution.Domain.Tasks.TaskStatus;
 
 namespace TaskExecution.Application.Attendance;
@@ -13,7 +14,7 @@ public sealed partial class AttendanceService
     {
         await scopes.GetWorkAreaForLeaderReadAsync(areaId,cancellationToken);
         var result=await store.RequestsPageAsync(areaId,status,page,size,descending,cancellationToken);
-        return (result.Items.Select(AttendanceRequestDto.From).ToList(),result.Total);
+        return (result.Items.Select(Map).ToList(),result.Total);
     }
 
     /// <summary>Đơn vào ca của chính TNV — để app hiển thị "chờ duyệt" thay vì "chưa bắt đầu".</summary>
@@ -21,8 +22,11 @@ public sealed partial class AttendanceService
         int page,int size,bool descending,CancellationToken cancellationToken=default)
     {
         var result=await store.MyRequestsPageAsync(user.UserId,status,page,size,descending,cancellationToken);
-        return (result.Items.Select(AttendanceRequestDto.From).ToList(),result.Total);
+        return (result.Items.Select(Map).ToList(),result.Total);
     }
+
+    private static AttendanceRequestDto Map(AttendanceRequestEntry entry) =>
+        AttendanceRequestDto.From(entry.Request,entry.TaskId,entry.TaskName);
 
     public async Task<AttendanceRequestDto> ReviewRequestAsync(Guid requestId,bool approve,string? note,int? version,CancellationToken cancellationToken=default)
     {
@@ -52,8 +56,9 @@ public sealed partial class AttendanceService
             if (approve)
             {
                 store.Add(AttendanceSession.Open(request));
-                task.BeginWork(DateTimeOffset.UtcNow);
             }
+            var startsPurchase = approve && task.Type == TaskType.Purchase && previous == TaskState.NotStarted;
+            if (startsPurchase) task.BeginWork(DateTimeOffset.UtcNow);
             else task.RegisterAssignmentChange(DateTimeOffset.UtcNow);
             events.Record(TaskEventTypes.AttendanceReviewed,task,area,new
             {
@@ -61,7 +66,7 @@ public sealed partial class AttendanceService
                 assignmentId=assignment.Id,attendanceId=sessionId,volunteerUserId=request.VolunteerId,
                 decision=approve ? "APPROVED" : "REJECTED",reviewNote=request.ReviewNote
             });
-            if (approve && previous==TaskState.NotStarted)
+            if (startsPurchase)
                 events.Record(TaskEventTypes.StatusChanged,task,area,new {taskId=task.Id,workAreaId=area.WorkAreaId,previousStatus="NOT_STARTED",status="IN_PROGRESS"});
             await store.SaveAsync(cancellationToken);
             return AttendanceRequestDto.From(request);

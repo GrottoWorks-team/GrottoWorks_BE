@@ -17,12 +17,19 @@ using TaskState = TaskExecution.Domain.Tasks.TaskStatus;
 
 namespace TaskExecution.Application.Attendance;
 
-public sealed record AttendanceRequestDto(Guid Id, Guid AssignmentId, string Type, DateTimeOffset RequestedAt,
-    AttendanceRequestStatus Status, string? Note, Guid? AttendanceId, Guid? ReviewedBy, string? ReviewNote, DateTimeOffset? ReviewedAt, int Version)
+public sealed record AttendanceRequestDto(Guid Id, Guid AssignmentId, Guid VolunteerId, string Type, DateTimeOffset RequestedAt,
+    AttendanceRequestStatus Status, string? Note, Guid? AttendanceId, Guid? ReviewedBy, string? ReviewNote, DateTimeOffset? ReviewedAt, int Version,
+    Guid? TaskId = null, string? TaskName = null)
 {
-    public static AttendanceRequestDto From(AttendanceRequest row) => new(row.Id,row.AssignmentId,row.Type,row.RequestedAt,
-        row.Status,row.Note,row.AttendanceId,row.ReviewedBy,row.ReviewNote,row.ReviewedAt,row.Version);
+    public static AttendanceRequestDto From(AttendanceRequest row, Guid? taskId = null, string? taskName = null) => new(row.Id,row.AssignmentId,row.VolunteerId,row.Type,row.RequestedAt,
+        row.Status,row.Note,row.AttendanceId,row.ReviewedBy,row.ReviewNote,row.ReviewedAt,row.Version,taskId,taskName);
 }
+
+/// <summary>
+/// 07/12/2026: đơn chấm công kèm nhiệm vụ của phân công. Trước đây list đơn của leader không trả nhiệm vụ nên
+/// cột "Nhiệm vụ" trên web luôn trống (—) dù đơn luôn thuộc một task.
+/// </summary>
+public sealed record AttendanceRequestEntry(AttendanceRequest Request, Guid TaskId, string? TaskName);
 
 public sealed record AttendanceDto(Guid Id, Guid AssignmentId, DateTimeOffset CheckInAt, DateTimeOffset? CheckOutAt,
     int ApprovedMinutes, AttendanceStatus Status, int Version)
@@ -106,8 +113,13 @@ public sealed partial class AttendanceService(IAttendanceStore store, IAssignmen
 
     private static void EnsureTaskAllowsCheckIn(WorkTask task)
     {
-        if (task.Status is not (TaskState.NotStarted or TaskState.InProgress))
-            throw new DomainRuleException("TASK_INVALID_STATE","The task must be ready and not yet submitted or completed.");
+        if (task.Status == TaskState.InProgress ||
+            (task.Type == TaskType.Purchase && task.Status == TaskState.NotStarted))
+            return;
+
+        throw new DomainRuleException("TASK_INVALID_STATE", task.Type == TaskType.Purchase
+            ? "The purchase task must be ready or in progress."
+            : "The task must be IN_PROGRESS. The Leader must start it before check-in.");
     }
 
     public static string Fingerprint<T>(T value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value))));

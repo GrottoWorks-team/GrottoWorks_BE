@@ -1,5 +1,9 @@
 # TaskExecution integration
 
+## Purchase task (retired 02/12/2026)
+
+The Leader no longer creates a `PURCHASE` task and volunteers no longer buy: `POST /api/v1/purchase-requests/{requestId}/purchase-tasks` and `SpecialTaskService.PurchaseAsync` were removed. A legacy `PURCHASE` task (assigned to a parish user, behaviour role `PARISH`) still resolves through the existing assignment rules and `purchase.delivery.confirmed` still closes it; new deliveries carry no task id and the consumer simply ignores them. Purchases are recorded by the material officer (`recordPurchase`) and the parish buys, so the supplement flow (Resource `parish_distribution` + `purchase_request_id`) is what closes a request.
+
 ## Support publication
 
 `GET /api/v1/seasons/{seasonId}/support-summary` is PARISH-only and enforces the Season parish. It returns request counts by status and responses grouped by their recorded `respondingCommunityId` (null remains unspecified/individual, never guessed from today's Identity profile). Member totals count named rows, not `responseQuantity` again: approved includes nominations, accepted excludes unconfirmed nominations, completed is a subset, rejected/cancelled remain historical. Material totals remain separate by source Work Area and material/unit; offered, approved, usable, unusable and pending-sync counts are distinct. Four grouped SQL queries plus scope verification share a repeatable-read snapshot, with no response-graph load or N+1. The Gateway Season path routes specifically to TaskExecution ahead of Parish's catch-all.
@@ -107,7 +111,7 @@ with bounded backoff. Operations already released by recovery cannot later commi
 Configure `NotificationAuditClient:BaseAddress` (default `http://localhost:6107/`)
 and the shared `InternalApi:ApiKey` (minimum 32 characters).
 
-`POST /api/v1/purchase-requests/{requestId}/purchase-tasks` takes the flat planning
+`POST /api/v1/purchase-requests/{requestId}/purchase-tasks` (removed 02/12/2026 — the leader no longer creates purchase tasks; volunteers no longer buy) takes the flat planning
 fields `name`, `description`, `completionCriteria`, `priority`, `estimatedMinutes`,
 `startAt`, `deadline`. Work Area comes from the authoritative Resource snapshot;
 Task has exactly one buyer slot. Creation requires APPROVED from Resource. Buyer
@@ -132,10 +136,62 @@ Progress and special-task migrations:
 - `20261103220001_AddTaskFileAttachmentIntents`
 - `20261103220002_AddSpecialTaskSynchronization`
 
+## Starting a task
+
+`POST /api/v1/tasks/{taskId}/ready` moves the task from `OPEN` to `NOT_STARTED`.
+For `WORK` and `CORRECTIVE` tasks, Leaders can still send direct invitations and
+review applications, and Volunteers can still apply, in `NOT_STARTED` and
+`IN_PROGRESS`. The existing capacity and skill rules apply.
+The assigned Work Area Leader can call `GET /api/v1/tasks/{taskId}/start-eligibility`
+to read `canStart`, `blockers`, and `warnings`. A new start requires a `NOT_STARTED`
+work or corrective task in an `ACTIVE` season. `canStart` is true when there are
+no blockers. Staffing and material readiness are advisory, including when nobody
+has accepted or Resource cannot verify allocations.
+
+`POST /api/v1/tasks/{taskId}/start` accepts an optional `version` or `If-Match`
+and returns `{ task, warnings }` and an ETag. The first start records `startedAt`
+and `startedByUserId` and emits `task.status.changed`. Invalid task state, purchase
+type or inactive season returns 409. A stale version returns 412 on a new start.
+An authorized repeat on an `IN_PROGRESS` work or corrective task returns 200
+with the current task, its current ETag and empty warnings, even with the original
+version. GET reports `canStart: false` once the task is running.
+
+Example response data excerpts. Several warnings may be returned together.
+
+```json
+[
+  {"canStart": true, "blockers": [], "warnings": []},
+  {"canStart": true, "acceptedMembers": 0, "requiredMembers": 2, "warnings": [{"code": "TASK_NOT_ENOUGH_MEMBERS", "detail": "The task needs 2 accepted volunteers and has 0."}]},
+  {"canStart": true, "materialsKnown": true, "materialShortages": [{"materialId": "11111111-1111-1111-1111-111111111111", "requiredQuantity": 5, "allocatedQuantity": 2}], "warnings": [{"code": "TASK_NOT_ENOUGH_MATERIALS", "detail": "Some required materials have not been fully allocated to the task."}]},
+  {"canStart": true, "materialsKnown": false, "materialShortages": [], "warnings": [{"code": "TASK_START_MATERIALS_UNAVAILABLE", "detail": "Task material allocations could not be verified."}]},
+  {"canStart": true, "warnings": [{"code": "TASK_START_NOT_DUE", "detail": "The scheduled start time has not arrived."}]},
+  {"task": {"status": "IN_PROGRESS", "version": 3}, "warnings": []}
+]
+```
+
+The last example shows the POST replay. To make staffing or known material
+shortages mandatory later, move those two checks from warnings to blockers in
+the shared start evaluation and update the API examples and tests.
+
+`WORK` and `CORRECTIVE` tasks accept check-in requests, check-in approval and
+regular progress reports once they are `IN_PROGRESS`. Attendance remains per
+volunteer. `PURCHASE` continues to start through the first check-in approval.
+Delivery confirmation completes it.
+
 Deployment verification on 2026-11-04 ran the solution tests and applied migrations
 to restored database copies before the original Docker databases. Isolated HTTP
 checks covered progress/review/evidence, Readiness corrective linkage, purchase
 completion, material transfer reconciliation and explicit community nomination
 consent. Broker checks covered duplicate/stale/equal-version snapshots and recovery
 after Task/RabbitMQ outages. See the root `INTEGRATION.md` and
-`tools/Verification/README.md` for configuration and repeatable verification.
+`tools/Verification/README.md` for configuration and administrative .NET model,
+migration and recovery checks.
+
+## Community ownership
+
+`COMMUNITY` manages personnel, work areas and warehouse stock of its own community;
+it does not inherit the `LEADER` role. Task creation, start, attendance review and
+assignment decisions still belong to the assigned work-area leader. Personnel
+ownership (`communityId`, or null for parish personnel) does not replace the
+existing task recruitment and manpower-support rules. Cross-community recruitment
+continues through the existing permitted support flow.

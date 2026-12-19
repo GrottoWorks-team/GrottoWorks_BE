@@ -36,9 +36,9 @@ public sealed class UpdateWorkAreaCommandHandler(
         }
 
         ParishAccess.EnsureSameParish(currentUser, season.ParishId);
-        EnsureCanUpdateWorkArea(workArea.LeaderUserId);
+        WorkAreaAccess.EnsureCanManage(currentUser, workArea, allowAssignedLeader: true);
 
-        if (season.Status is SeasonStatus.Archived)
+        if (season.Status is SeasonStatus.Archived or SeasonStatus.Completed)
         {
             return UpdateWorkAreaResult.SeasonInvalidState();
         }
@@ -96,7 +96,10 @@ public sealed class UpdateWorkAreaCommandHandler(
             command.ShouldUpdateLatitude,
             command.Latitude,
             command.ShouldUpdateLongitude,
-            command.Longitude);
+            command.Longitude,
+            command.ShouldUpdateMapPin,
+            command.MapX,
+            command.MapY);
 
         try
         {
@@ -110,25 +113,7 @@ public sealed class UpdateWorkAreaCommandHandler(
         return UpdateWorkAreaResult.Success(WorkAreaDto.From(workArea));
     }
 
-    private void EnsureCanUpdateWorkArea(Guid? leaderUserId)
-    {
-        if (string.Equals(currentUser.Role, GrottoWorksRoles.Admin, StringComparison.Ordinal) ||
-            string.Equals(currentUser.Role, GrottoWorksRoles.Parish, StringComparison.Ordinal))
-        {
-            return;
-        }
 
-        if (string.Equals(currentUser.Role, GrottoWorksRoles.Leader, StringComparison.Ordinal) &&
-            leaderUserId == currentUser.UserId)
-        {
-            return;
-        }
-
-        throw new DomainException(
-            "WORK_AREA_ACCESS_DENIED",
-            "Only the assigned leader can update this work area.",
-            StatusCodes.Status403Forbidden);
-    }
 
     private static void EnsureValidDates(
         DateOnly? startDate,

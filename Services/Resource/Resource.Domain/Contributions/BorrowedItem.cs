@@ -66,6 +66,13 @@ public sealed class BorrowedItem
 
     public Guid SeasonId { get; private set; }
 
+    /// <summary>
+    /// P2-3 (01/12/2026): the catalog material this loaned equipment covers, matched by the officer when accepting the
+    /// offer. A linked item counts towards the work area's requirement for that material, so the parish does not buy
+    /// again what a parishioner already lent (the item itself never enters the stock ledger).
+    /// </summary>
+    public Guid? MaterialId { get; private set; }
+
     public string OwnerName { get; private set; } = string.Empty;
 
     public string? OwnerPhone { get; private set; }
@@ -144,7 +151,7 @@ public sealed class BorrowedItem
         }
     }
 
-    public void Accept(Guid officerUserId, Guid? workAreaId, DateOnly? expectedReturnDate, DateOnly today, DateTimeOffset now)
+    public void Accept(Guid officerUserId, Guid? workAreaId, DateOnly? expectedReturnDate, DateOnly today, DateTimeOffset now, Guid? materialId = null)
     {
         EnsureStatus("Only an offered item can be accepted.", BorrowedItemStatus.Offered);
         if (expectedReturnDate is { } date)
@@ -157,6 +164,12 @@ public sealed class BorrowedItem
             ExpectedReturnDate = date;
         }
 
+        if (materialId == Guid.Empty)
+        {
+            throw DomainRuleException.Validation("LOAN_MATERIAL_INVALID", "The linked material is not valid.");
+        }
+
+        MaterialId = materialId ?? MaterialId;
         WorkAreaId = workAreaId ?? WorkAreaId;
         Status = BorrowedItemStatus.Accepted;
         AcceptedByUserId = officerUserId;

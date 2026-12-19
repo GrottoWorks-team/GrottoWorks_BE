@@ -165,6 +165,31 @@ public sealed class ReadinessChecklist
         return item;
     }
 
+    /// <summary>
+    /// 02/12/2026: the leader no longer decides readiness. The leader uploads evidence for the parish's items and
+    /// submits the checklist; the parish records PASSED/FAILED and confirms. Every mandatory item needs evidence first.
+    /// </summary>
+    public void SubmitForReview()
+    {
+        if (Status is ChecklistStatus.InReview or ChecklistStatus.Ready)
+        {
+            throw new DomainRuleException("READINESS_INVALID_STATE", "The checklist is already submitted for review or ready.");
+        }
+
+        var missing = _items.Where(item => item.Mandatory && item.EvidenceFileIds.Length == 0).Select(item => item.Name).ToList();
+        if (missing.Count > 0)
+        {
+            throw new DomainRuleException(
+                "READINESS_EVIDENCE_MISSING",
+                $"Upload evidence for these mandatory items before submitting: {string.Join(", ", missing)}.");
+        }
+
+        Status = ChecklistStatus.InReview;
+        ReopenReason = null;
+        CompletedAt = null;
+        CompletedByUserId = null;
+    }
+
     /// <summary>BR-52: READY only when every mandatory item PASSED.</summary>
     public void Confirm(Guid leaderUserId, DateTimeOffset now)
     {

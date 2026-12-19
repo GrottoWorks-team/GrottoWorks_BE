@@ -28,7 +28,7 @@ public static class PlanningSnapshotMapper
     }
 
     public static SeasonScopeSnapshot Season(Season season) => new(season.Id, season.ParishId,
-        season.StartDate, season.EndDate, Status(season.Status), season.Version);
+        season.StartDate, season.EndDate, Status(season.Status), season.Version, season.EstimatedBudget);
 
     public static WorkAreaScopeSnapshot WorkArea(WorkArea area, Season season) => new(area.Id,
         area.SeasonId, season.ParishId, area.Name, area.CommunityId, area.WorkAreaCategoryId,

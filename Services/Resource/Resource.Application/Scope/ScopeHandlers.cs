@@ -4,7 +4,8 @@ using Resource.Domain.Scope;
 namespace Resource.Application.Scope;
 
 /// <param name="Version">Source season version (Parish snapshot); null when the sender has none.</param>
-public sealed record SeasonStatusChange(Guid SeasonId, SeasonStatus Status, long? Version = null);
+/// <param name="ParishId">Owning parish when the sender knows it; used by the parish warehouse scope check.</param>
+public sealed record SeasonStatusChange(Guid SeasonId, SeasonStatus Status, long? Version = null, Guid? ParishId = null);
 
 public sealed record WorkAreaScopeDto(
     Guid WorkAreaId,
@@ -39,6 +40,8 @@ public sealed class ApplyWorkAreaSnapshotHandler(IWorkAreaScopeStore store)
         // Parent and child versions advance independently. A known season always owns its status,
         // even when a newer area snapshot embeds an older parent status.
         var season = await store.GetSeasonAsync(snapshot.SeasonId, cancellationToken);
+        // An area snapshot is often the first record that names the parish of the season.
+        season?.ApplyParish(snapshot.ParishId);
         snapshot = snapshot with
         {
             SeasonStatus = season?.Status ?? snapshot.SeasonStatus ?? existing?.SeasonStatus ?? SeasonStatus.Planning
@@ -71,11 +74,19 @@ public sealed class ApplySeasonStatusHandler(IWorkAreaScopeStore store)
         var season = await store.GetSeasonAsync(change.SeasonId, cancellationToken);
         if (season is null)
         {
-            store.AddSeason(SeasonScope.Create(change.SeasonId, change.Status, change.Version, now));
+            store.AddSeason(SeasonScope.Create(change.SeasonId, change.ParishId, change.Status, change.Version, now));
         }
-        else if (!season.Apply(change.Status, change.Version, now))
+        else
         {
-            return 0;
+            if (change.ParishId is { } parishId)
+            {
+                season.ApplyParish(parishId);
+            }
+
+            if (!season.Apply(change.Status, change.Version, now))
+            {
+                return 0;
+            }
         }
 
         var scopes = await store.ListBySeasonAsync(change.SeasonId, cancellationToken);
@@ -116,6 +127,26 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
                 "Only the material officer assigned to this work area can change its materials.");
         }
 
+        EnsureSeasonOpen(scope);
+        return scope;
+    }
+
+    /// <summary>
+    /// 05/12/2026: like <see cref="ForMaterialOfficerWriteAsync"/> but still allowed after the season is COMPLETED — for the
+    /// end-of-season flows that finish a season (parish returns, stocktakes, material-report verification, receipts).
+    /// Only an ARCHIVED season is read-only.
+    /// </summary>
+    public async Task<WorkAreaScope> ForMaterialOfficerCloseoutAsync(Guid workAreaId, CancellationToken cancellationToken = default)
+    {
+        var scope = await ForReadAsync(workAreaId, cancellationToken);
+
+        if (scope.MaterialOfficerUserId != currentUser.UserId)
+        {
+            throw DomainRuleException.Forbidden(
+                "WORK_AREA_SCOPE_DENIED",
+                "Only the material officer assigned to this work area can change its materials.");
+        }
+
         EnsureWritable(scope);
         return scope;
     }
@@ -132,7 +163,7 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
                 "Only the leader assigned to this work area can decide on it.");
         }
 
-        EnsureWritable(scope);
+        EnsureSeasonOpen(scope);
         return scope;
     }
 
@@ -141,6 +172,26 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
         if (scope.IsReadOnly)
         {
             throw new DomainRuleException("SEASON_READ_ONLY", "The season is archived; its data is read-only.");
+        }
+    }
+
+    /// <summary>
+    /// 05/12/2026: a COMPLETED season keeps its planning data read-only too (no new estimates, allocations, purchases,
+    /// donations, tasks…). End-of-season flows must use the closeout variants / <see cref="EnsureWritable"/> instead.
+    /// </summary>
+    public static void EnsureSeasonOpen(WorkAreaScope scope)
+    {
+        if (scope.SeasonStatus is SeasonStatus.Archived)
+        {
+            throw new DomainRuleException("SEASON_READ_ONLY", "The season is archived; its data is read-only.");
+        }
+
+        if (scope.SeasonStatus is SeasonStatus.Completed)
+        {
+            throw new DomainRuleException(
+                "SEASON_CLOSED",
+                "The season is completed; its planning data is read-only.",
+                DomainErrorKind.Conflict);
         }
     }
 

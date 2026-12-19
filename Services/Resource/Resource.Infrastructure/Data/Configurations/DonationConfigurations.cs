@@ -16,7 +16,7 @@ public sealed class DonationConfiguration : IEntityTypeConfiguration<Donation>
                 "donation_type_amount_consistency",
                 "(\"donation_type\" = 'MONEY' AND (\"pledged_amount\" IS NULL OR \"pledged_amount\" > 0) AND (\"amount\" IS NULL OR \"amount\" >= 0)) OR " +
                 "(\"donation_type\" = 'MATERIAL' AND \"amount\" IS NULL AND \"pledged_amount\" IS NULL)");
-            table.HasCheckConstraint("donation_material_requires_work_area", "\"donation_type\" <> 'MATERIAL' OR \"work_area_id\" IS NOT NULL");
+            // A MATERIAL donation may target the parish warehouse (work_area_id NULL) or one work area.
             table.HasCheckConstraint("donation_cancel_reason", "\"donation_status\" <> 'CANCELLED' OR \"cancel_reason\" IS NOT NULL");
         });
 
@@ -26,6 +26,9 @@ public sealed class DonationConfiguration : IEntityTypeConfiguration<Donation>
         // season_id, work_area_id and user ids reference other services: no FK (spec 2.1).
         builder.Property(donation => donation.SeasonId).HasColumnName("season_id").IsRequired();
         builder.Property(donation => donation.WorkAreaId).HasColumnName("work_area_id");
+        // 03/12/2026: yêu cầu hỗ trợ (TaskExecution) mà cam kết vật tư này ứng với.
+        builder.Property(donation => donation.SupportRequestId).HasColumnName("support_request_id");
+        builder.HasIndex(donation => donation.SupportRequestId, "ix_donation_support_request");
         builder.Property(donation => donation.Type).HasColumnName("donation_type").HasConversion(EnumText.Converter<DonationType>()).HasMaxLength(30).IsRequired();
         builder.Property(donation => donation.Status).HasColumnName("donation_status").HasConversion(EnumText.Converter<DonationStatus>()).HasMaxLength(30).IsRequired();
         builder.Property(donation => donation.PledgedAmount).HasColumnName("pledged_amount").HasPrecision(14, 2);

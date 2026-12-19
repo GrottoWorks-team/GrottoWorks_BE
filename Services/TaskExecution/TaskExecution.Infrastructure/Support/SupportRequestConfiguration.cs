@@ -68,6 +68,8 @@ public sealed class SupportMaterialConfiguration : IEntityTypeConfiguration<Supp
         b.Property(r=>r.Id).HasColumnName("support_request_material_id").ValueGeneratedNever();b.Property(r=>r.RequestId).HasColumnName("support_request_id");
         b.HasAlternateKey(r=>new {r.RequestId,r.Id}).HasName("ak_support_demand_request_id");
         b.Property(r=>r.MaterialId).HasColumnName("material_id");b.Property(r=>r.RequiredQuantity).HasColumnName("required_quantity").HasPrecision(12,2);
+        // 03/12/2026: phần vật tư nhận trực tiếp từ quyên góp (contribution.receipt.confirmed).
+        b.Property(r=>r.ExternalReceivedQuantity).HasColumnName("external_received_quantity").HasPrecision(12,2).HasDefaultValue(0m);
         b.Property(r=>r.Note).HasColumnName("material_note").HasMaxLength(2000);
         b.HasIndex(r=>new {r.RequestId,r.MaterialId}).IsUnique();
     }

@@ -5,7 +5,8 @@ public enum ProjectedTaskType
 {
     Work,
     Purchase,
-    Corrective
+    Corrective,
+    Dismantle
 }
 
 /// <summary>Task lifecycle as projected from TaskExecution (Contract v1.3.2: created in OPEN, no DRAFT).</summary>
@@ -45,6 +46,9 @@ public sealed class TaskProjection
     public Guid? PurchaseRequestId { get; private set; }
 
     public Guid[] AssigneeUserIds { get; private set; } = [];
+
+    /// <summary>02/12/2026: leader của task (người lập/phụ trách việc) — được báo cáo vật tư dư của chính việc.</summary>
+    public Guid? CreatedByUserId { get; private set; }
 
     public long SourceVersion { get; private set; }
 
@@ -132,6 +136,7 @@ public sealed class TaskProjection
         Status = snapshot.Status;
         PurchaseRequestId = snapshot.PurchaseRequestId;
         AssigneeUserIds = snapshot.AssigneeUserIds.Distinct().ToArray();
+        CreatedByUserId = snapshot.CreatedByUserId;
         SourceVersion = snapshot.Version;
         UpdatedAt = now.ToUniversalTime();
     }
@@ -146,4 +151,6 @@ public sealed record TaskSnapshot(
     ProjectedTaskStatus Status,
     Guid? PurchaseRequestId,
     IReadOnlyList<Guid> AssigneeUserIds,
-    long Version);
+    long Version,
+    /// <summary>02/12/2026: người lập/phụ trách việc — chỉ người này (hoặc TNV của việc) báo cáo vật tư dư.</summary>
+    Guid? CreatedByUserId = null);

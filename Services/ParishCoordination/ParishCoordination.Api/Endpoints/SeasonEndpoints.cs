@@ -11,7 +11,9 @@ using ParishCoordination.Application.Seasons;
 using ParishCoordination.Application.Seasons.Commands.ActivateSeason;
 using ParishCoordination.Application.Seasons.Commands.ArchiveSeason;
 using ParishCoordination.Application.Seasons.Commands.CompleteSeason;
+using ParishCoordination.Application.Seasons.Commands.SettleSeason;
 using ParishCoordination.Application.Seasons.Commands.CreateSeason;
+using ParishCoordination.Application.Seasons.Commands.CloneSeason;
 using ParishCoordination.Application.Seasons.Commands.UpdateSeason;
 using ParishCoordination.Application.Seasons.Queries.GetSeasons;
 using ParishCoordination.Application.Seasons.Queries.GetSeason;
@@ -47,6 +49,21 @@ public static class SeasonEndpoints
                 GrottoWorksRoles.Admin,
                 GrottoWorksRoles.Parish))
             .Produces<ApiResponse<SeasonDto>>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+
+        app.MapPost("/api/v1/seasons/{sourceSeasonId:guid}/clone", CloneSeasonAsync)
+            .WithName("cloneSeason")
+            .WithTags("Parish")
+            .RequireAuthorization(policy => policy.RequireRole(
+                GrottoWorksRoles.Admin,
+                GrottoWorksRoles.Parish))
+            .Accepts<CloneSeasonRequest>("application/json")
+            .Produces<ApiResponse<CloneSeasonResult>>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -117,6 +134,21 @@ public static class SeasonEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // P1-2 (01/12/2026): sign off the settlement before archiving (ARCHIVED is read-only everywhere).
+        app.MapPost("/api/v1/seasons/{seasonId}/settle", SettleSeasonAsync)
+            .WithName("settleSeason")
+            .WithTags("Parish")
+            .RequireAuthorization(policy => policy.RequireRole(
+                GrottoWorksRoles.Admin,
+                GrottoWorksRoles.Parish))
+            .Accepts<VersionedCommandRequest>("application/json")
+            .Produces<ApiResponse<SeasonDto>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
     }
 
     private static async Task<IResult> GetSeasonsAsync(
@@ -171,6 +203,32 @@ public static class SeasonEndpoints
         SetETag(httpContext, season.Version);
 
         return Results.Ok(ApiResults.Ok(season, httpContext));
+    }
+
+    private static async Task<IResult> CloneSeasonAsync(
+        Guid sourceSeasonId,
+        CloneSeasonRequest request,
+        HttpContext httpContext,
+        CloneSeasonCommandHandler commandHandler,
+        CancellationToken cancellationToken)
+    {
+        var result = await commandHandler.HandleAsync(
+            new CloneSeasonCommand(
+                sourceSeasonId,
+                request.Name!.Trim(),
+                request.SeasonYear,
+                request.StartDate!.Value,
+                request.EndDate!.Value,
+                CleanOptionalText(request.Description),
+                request.EstimatedBudget,
+                request.DateShift ?? "NONE",
+                request.CopyAssignments,
+                request.Areas?.Select(area => new CloneSeasonAreaInput(area.SourceWorkAreaId!.Value, area.Name)).ToList(),
+                request.ParishId),
+            cancellationToken);
+
+        SetETag(httpContext, result.Season.Version);
+        return Results.Json(ApiResults.Ok(result, httpContext), statusCode: StatusCodes.Status201Created);
     }
 
     private static async Task<IResult> CreateSeasonAsync(
@@ -493,6 +551,26 @@ public static class SeasonEndpoints
                 "SEASON_VERSION_MISMATCH");
         }
 
+        if (result.Outcome == CompleteSeasonOutcome.CloseoutIncomplete)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "Season closeout incomplete",
+                string.Join("; ", result.Blockers ?? []),
+                "SEASON_CLOSEOUT_INCOMPLETE");
+        }
+
+        if (result.Outcome == CompleteSeasonOutcome.CloseoutUnavailable)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status503ServiceUnavailable,
+                "Season closeout check unavailable",
+                "Could not read the work-area and warehouse status. Try again later.",
+                "SEASON_CLOSEOUT_UNAVAILABLE");
+        }
+
         var season = result.Season!;
         SetETag(httpContext, season.Version);
 
@@ -555,6 +633,16 @@ public static class SeasonEndpoints
                 "SEASON_INVALID_STATE");
         }
 
+        if (result.Outcome == ArchiveSeasonOutcome.NotSettled)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "Season is not settled",
+                "Confirm the end-of-season settlement (stocktake, returns, borrowed items, money statement) before archiving.",
+                "SEASON_NOT_SETTLED");
+        }
+
         if (result.Outcome == ArchiveSeasonOutcome.VersionMismatch)
         {
             return CreateProblem(
@@ -568,6 +656,75 @@ public static class SeasonEndpoints
         var season = result.Season!;
         SetETag(httpContext, season.Version);
 
+        return Results.Ok(ApiResults.Ok(season, httpContext));
+    }
+
+    private static async Task<IResult> SettleSeasonAsync(
+        Guid seasonId,
+        VersionedCommandRequest request,
+        [FromHeader(Name = "If-Match")] string? ifMatch,
+        HttpContext httpContext,
+        SettleSeasonCommandHandler commandHandler,
+        CancellationToken cancellationToken)
+    {
+        var versionPrecondition = SeasonVersionPrecondition.Resolve(request.Version, ifMatch);
+
+        if (versionPrecondition.Error is SeasonVersionPreconditionError.InvalidIfMatch)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status400BadRequest,
+                "Invalid If-Match header",
+                "If-Match must contain a positive integer version.",
+                "INVALID_IF_MATCH");
+        }
+
+        if (versionPrecondition.Error is SeasonVersionPreconditionError.VersionMismatch)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status412PreconditionFailed,
+                "Season version mismatch",
+                "If-Match and body version disagree. Load the season again and retry.",
+                "SEASON_VERSION_MISMATCH");
+        }
+
+        var result = await commandHandler.HandleAsync(
+            new SettleSeasonCommand(seasonId, versionPrecondition.Version),
+            cancellationToken);
+
+        if (result.Outcome == SettleSeasonOutcome.NotFound)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status404NotFound,
+                "Season not found",
+                $"Season with ID '{seasonId}' was not found.",
+                "SEASON_NOT_FOUND");
+        }
+
+        if (result.Outcome == SettleSeasonOutcome.InvalidState)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status409Conflict,
+                "Season cannot be settled",
+                "Only seasons in COMPLETED status can be settled.",
+                "SEASON_INVALID_STATE");
+        }
+
+        if (result.Outcome == SettleSeasonOutcome.VersionMismatch)
+        {
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status412PreconditionFailed,
+                "Season version mismatch",
+                "The season was changed by another request. Load it again and retry.",
+                "SEASON_VERSION_MISMATCH");
+        }
+
+        var season = result.Season!;
+        SetETag(httpContext, season.Version);
         return Results.Ok(ApiResults.Ok(season, httpContext));
     }
 

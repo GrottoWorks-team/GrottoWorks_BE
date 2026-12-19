@@ -82,6 +82,15 @@ public sealed class SupportMaterialReviewTests
         f.Gateway.Withdrawals.Should().Be(0);
     }
 
+    [Fact]
+    public async Task Target_approval_requires_the_source_leader_to_release_stock_first()
+    {
+        var f=await Fixture.Create(approveSource:false);
+        Func<Task> approve=()=>f.Review(true,5);
+        await approve.Should().ThrowAsync<DomainRuleException>().Where(error=>error.Code=="SUPPORT_SOURCE_APPROVAL_REQUIRED");
+        f.Gateway.Withdrawals.Should().Be(0);
+    }
+
     internal sealed class Fixture
     {
         public SupportMaterialOfferTests.Fixture Offers {get;}=new();
@@ -91,11 +100,14 @@ public sealed class SupportMaterialReviewTests
         public Gateway Gateway {get;}=new();
         public ReviewSupportMaterialHandler Handler {get;private set;}=null!;
         public SupportMaterialApprovalProcessor Processor {get;private set;}=null!;
-        public static async Task<Fixture> Create()
+        public static async Task<Fixture> Create(bool approveSource=true)
         {
             var f=new Fixture(); await f.Offers.Submit(10);
             f.Source.User.Role="LEADER";
             f.Source.Identity.Items[f.Source.User.UserId]=f.Source.Identity.Items[f.Source.User.UserId] with {Role="LEADER"};
+            // 02/12/2026: leader khu nguồn phải duyệt cho chuyển tồn kho trước khi khu đích duyệt số lượng.
+            if (approveSource)
+                f.Request.ApproveMaterialSource(f.Item.Id,f.Source.User.UserId,f.Item.Version,DateTimeOffset.UtcNow);
             var store=new SyncStore(f.Request); var events=new SupportMaterialReviewEvents(f.Source.Events);
             f.Processor=new(f.Offers.Base.Store,store,f.Gateway,f.Offers.Scopes,events,TimeProvider.System);
             f.Handler=new(f.Offers.Base.Store,store,new TaskScopeAccess(f.Offers.Scopes,f.Source.User),

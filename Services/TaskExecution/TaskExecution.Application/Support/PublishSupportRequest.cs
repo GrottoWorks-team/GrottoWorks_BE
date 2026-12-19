@@ -4,6 +4,7 @@ using TaskExecution.Application.Scopes;
 using TaskExecution.Application.Users;
 using TaskExecution.Contracts.Events;
 using TaskExecution.Domain;
+using TaskExecution.Domain.Support;
 using TaskState = TaskExecution.Domain.Tasks.TaskStatus;
 
 namespace TaskExecution.Application.Support;
@@ -18,21 +19,27 @@ public sealed class PublishSupportRequestHandler(ISupportRequestRepository reque
         {
             var request = await requests.GetAsync(requestId, true, cancellationToken)
                 ?? throw DomainRuleException.NotFound("SUPPORT_REQUEST_NOT_FOUND", "The support request does not exist.");
-            var (area, _) = await scopes.GetWorkAreaForLeaderWriteAsync(request.WorkAreaId, cancellationToken);
+            var (area, season) = request.SupportType == SupportType.Staffing
+                ? await scopes.GetWorkAreaForLeaderWriteAsync(request.WorkAreaId, cancellationToken)
+                : await scopes.GetWorkAreaForMaterialOfficerWriteAsync(request.WorkAreaId, cancellationToken);
+            TaskScopeAccess.EnsureSeasonOpen(season);
             var actor = await users.EnsureCallerAsync(area.ParishId, cancellationToken);
             request.EnsurePublicationAllowed(expectedVersion);
 
-            var taskIds = request.Positions.Select(position => position.TaskId!.Value).Distinct().ToArray();
-            var tasks = await requests.GetPositionTasksAsync(taskIds, cancellationToken);
-            var tasksById = tasks.ToDictionary(task => task.Id);
-            foreach (var position in request.Positions)
+            if (request.SupportType == SupportType.Staffing)
             {
-                if (!tasksById.TryGetValue(position.TaskId!.Value, out var task))
-                    throw DomainRuleException.NotFound("TASK_NOT_FOUND", "A support position references a task that does not exist.");
-                if (task.WorkAreaId != request.WorkAreaId)
-                    throw DomainRuleException.Validation("SUPPORT_POSITION_TASK_MISMATCH", "Position tasks must belong to the requesting work area.");
-                if (task.Status is TaskState.Completed or TaskState.Cancelled)
-                    throw new DomainRuleException("TASK_INVALID_STATE", "A completed or cancelled task cannot recruit support.");
+                var taskIds = request.Positions.Select(position => position.TaskId!.Value).Distinct().ToArray();
+                var tasks = await requests.GetPositionTasksAsync(taskIds, cancellationToken);
+                var tasksById = tasks.ToDictionary(task => task.Id);
+                foreach (var position in request.Positions)
+                {
+                    if (!tasksById.TryGetValue(position.TaskId!.Value, out var task))
+                        throw DomainRuleException.NotFound("TASK_NOT_FOUND", "A support position references a task that does not exist.");
+                    if (task.WorkAreaId != request.WorkAreaId)
+                        throw DomainRuleException.Validation("SUPPORT_POSITION_TASK_MISMATCH", "Position tasks must belong to the requesting work area.");
+                    if (task.Status is TaskState.Completed or TaskState.Cancelled)
+                        throw new DomainRuleException("TASK_INVALID_STATE", "A completed or cancelled task cannot recruit support.");
+                }
             }
 
             var now = clock.GetUtcNow();

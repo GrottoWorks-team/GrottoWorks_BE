@@ -1,7 +1,7 @@
 namespace TaskExecution.Domain.Assignments;
 
 public enum AssignmentType { Direct, Application, Support }
-public enum AssignmentStatus { Pending, Accepted, Declined, InProgress, Completed, Cancelled }
+public enum AssignmentStatus { Pending, Accepted, Declined, InProgress, Completed, Cancelled, NoShow }
 
 public sealed class TaskAssignment
 {
@@ -113,6 +113,25 @@ public sealed class TaskAssignment
         if (string.IsNullOrWhiteSpace(normalized) || normalized.Length > 500)
             throw DomainRuleException.Validation("ASSIGNMENT_REASON_REQUIRED", "Reason must contain 1–500 characters.");
         Status = AssignmentStatus.Declined;
+        ResponseReason = normalized;
+        RejectedAt = now.ToUniversalTime();
+        Version++;
+    }
+
+    /// <summary>
+    /// P2-2 (01/12/2026): the leader records that an accepted member never turned up. A no-show stops reserving a slot
+    /// (<see cref="ReservesCapacity"/>), so a pending applicant can be approved for the free place instead of the task
+    /// staying “full” with somebody who is not there.
+    /// </summary>
+    public void MarkNoShow(string reason, int? expectedVersion, DateTimeOffset now)
+    {
+        EnsureVersion(expectedVersion);
+        if (Status is not (AssignmentStatus.Accepted or AssignmentStatus.InProgress))
+            throw new DomainRuleException("TASK_ASSIGNMENT_INVALID_STATE", "Only an accepted assignment can be marked as a no-show.");
+        var normalized = reason?.Trim();
+        if (string.IsNullOrWhiteSpace(normalized) || normalized.Length > 500)
+            throw DomainRuleException.Validation("ASSIGNMENT_REASON_REQUIRED", "Reason must contain 1–500 characters.");
+        Status = AssignmentStatus.NoShow;
         ResponseReason = normalized;
         RejectedAt = now.ToUniversalTime();
         Version++;

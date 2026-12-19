@@ -27,13 +27,20 @@ public interface IFileObjectStorage
         TimeSpan lifetime,
         CancellationToken cancellationToken);
 
-    Task<StoredObjectInspection> InspectAsync(string objectKey, CancellationToken cancellationToken);
+    Task<StoredObjectInspection> InspectAsync(string objectKey, long maximumBytes, CancellationToken cancellationToken);
+    Task UploadAsync(string objectKey, Stream content, string contentType, CancellationToken cancellationToken);
     // Copy only. The pending upload remains available until the metadata transaction commits.
     Task CopyToPrivateAsync(string pendingObjectKey, string completedObjectKey, CancellationToken cancellationToken);
     Task<PresignedObjectRequest> CreateDownloadRequestAsync(
         string objectKey,
         TimeSpan lifetime,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 03/12/2026: đọc thẳng object để phục vụ qua API gateway (`GET /files/{id}/content`) — không phụ thuộc CORS
+    /// của bucket (R2 cần cấu hình CORS riêng, trình duyệt/WebView sẽ chặn tải .glb nếu thiếu).
+    /// </summary>
+    Task<ObjectReadResult> OpenReadAsync(string objectKey, CancellationToken cancellationToken);
     Task DeleteAsync(string objectKey, CancellationToken cancellationToken);
 }
 
@@ -48,7 +55,37 @@ public sealed record StoredObjectInspection(
     string Sha256,
     string DetectedContentType);
 
+/// <summary>Nội dung object đọc qua gateway (stream + metadata để đặt header).</summary>
+public sealed record ObjectReadResult(Stream Content, string? ContentType, long? LengthBytes);
+
+/// <summary>
+/// 03/12/2026: quy tắc đọc file dùng chung cho `download-url` và `content`:
+/// chủ sở hữu, ảnh sơ đồ của giáo xứ, và mẫu 3D trong catalog (dùng chung toàn hệ thống).
+/// </summary>
+internal static class FileReadAccess
+{
+    public static bool CanRead(FileObject file, ICurrentUser currentUser)
+    {
+        if (!currentUser.IsAuthenticated) return false;
+        if (file.UploadedByUserId == currentUser.UserId) return true;
+        if (file.Status is not (FileObjectStatus.Uploaded or FileObjectStatus.Attached)) return false;
+        if (file.Purpose == FilePurpose.DesignAsset) return true;
+        if (file.Purpose == FilePurpose.MapImage && file.ReferenceType == "PARISH")
+            return currentUser.Role == GrottoWorksRoles.Admin ||
+                (currentUser.ParishId.HasValue && file.ReferenceId == currentUser.ParishId);
+        return false;
+    }
+}
+
 public sealed class FileStorageUnavailableException(string message, Exception? innerException = null)
+    : Exception(message, innerException);
+
+/// <summary>
+/// 07/12/2026: `file_object` có row nhưng object key không còn trong bucket (bị dời/xoá bucket, seed giữ metadata
+/// nhưng mất object). Phân biệt với <see cref="FileStorageUnavailableException"/> để API trả 404 thay vì 503 —
+/// lỗi dữ liệu, không phải storage sập.
+/// </summary>
+public sealed class FileObjectMissingException(string message, Exception? innerException = null)
     : Exception(message, innerException);
 
 public sealed class UploadedObjectTooLargeException() : Exception("The uploaded object exceeds the inspection limit.");
@@ -59,6 +96,88 @@ public sealed class FileUploadOptions
     public int UploadUrlMinutes { get; init; } = 10;
     public int DownloadUrlMinutes { get; init; } = 5;
     public bool AllowOtherPdf { get; init; }
+}
+
+public static class FileUploadLimits
+{
+    public const int EvidenceBytes = 10 * 1024 * 1024;
+    public const int ReceiptBytes = 15 * 1024 * 1024;
+    public const int GeneralBytes = 20 * 1024 * 1024;
+    public const int DesignAssetBytes = 100 * 1024 * 1024;
+    public const string GlbContentType = "model/gltf-binary";
+    public const string BinaryContentType = "application/octet-stream";
+
+    public static int For(FilePurpose purpose) => purpose switch
+    {
+        FilePurpose.ProgressEvidence or FilePurpose.ReadinessEvidence => EvidenceBytes,
+        FilePurpose.PurchaseReceipt => ReceiptBytes,
+        FilePurpose.DesignAsset => DesignAssetBytes,
+        _ => GeneralBytes
+    };
+}
+
+public sealed class ProxyUploadPendingHandler(
+    ICurrentUser currentUser,
+    IFileObjectRepository repository,
+    IFileObjectStorage storage,
+    CompleteUploadHandler completeUpload)
+{
+    public async Task<FileReferenceDto> HandleAsync(
+        Guid fileId,
+        Stream content,
+        string contentType,
+        CancellationToken cancellationToken)
+    {
+        var file = await repository.GetAsync(fileId, cancellationToken);
+        if (file is null || file.UploadedByUserId != currentUser.UserId)
+        {
+            throw new DomainException("FILE_NOT_FOUND", "The file does not exist.", 404);
+        }
+
+        if (file.Status != FileObjectStatus.PendingUpload)
+        {
+            throw new DomainException("FILE_INVALID_STATE", "The file cannot be uploaded in its current state.", 409);
+        }
+
+        if (!string.Equals(file.ContentType, contentType, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException("FILE_CONTENT_TYPE_MISMATCH", "Uploaded content does not match the declared type.", 422);
+        }
+
+        try
+        {
+            var temporaryPath = Path.Combine(Path.GetTempPath(), $"grotto-upload-{Guid.NewGuid():N}.tmp");
+            await using var buffer = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+                bufferSize: 81920, FileOptions.Asynchronous | FileOptions.SequentialScan | FileOptions.DeleteOnClose);
+            var readBuffer = new byte[81920];
+            var total = 0L;
+            var maximum = Math.Min(file.SizeBytes, FileUploadLimits.For(file.Purpose));
+            while (true)
+            {
+                var limit = (int)Math.Min(readBuffer.Length, maximum - total + 1);
+                var read = await content.ReadAsync(readBuffer.AsMemory(0, limit), cancellationToken);
+                if (read == 0) break;
+                total += read;
+                if (total > maximum)
+                {
+                    throw SizeMismatch();
+                }
+                await buffer.WriteAsync(readBuffer.AsMemory(0, read), cancellationToken);
+            }
+            if (total != file.SizeBytes) throw SizeMismatch();
+            buffer.Position = 0;
+            await storage.UploadAsync(file.ObjectKey, buffer, contentType, cancellationToken);
+        }
+        catch (Exception error) when (error is FileStorageUnavailableException or IOException)
+        {
+            throw new DomainException("FILE_STORAGE_UNAVAILABLE", "File storage is temporarily unavailable.", 503);
+        }
+
+        return await completeUpload.HandleAsync(fileId, new CompleteUploadRequest(null), cancellationToken);
+    }
+
+    private static DomainException SizeMismatch() =>
+        new("FILE_SIZE_MISMATCH", "Uploaded file size does not match the upload request.", 422);
 }
 
 public sealed class GetFileDownloadHandler(
@@ -72,7 +191,7 @@ public sealed class GetFileDownloadHandler(
     public async Task<FileDownloadDto> HandleAsync(Guid fileId, CancellationToken cancellationToken)
     {
         var file = await repository.GetAsync(fileId, cancellationToken);
-        if (file is null || file.UploadedByUserId != currentUser.UserId)
+        if (file is null || !FileReadAccess.CanRead(file, currentUser))
         {
             throw new DomainException("FILE_NOT_FOUND", "The file does not exist.", 404);
         }
@@ -219,11 +338,17 @@ public sealed class CompleteUploadHandler(
         try
         {
             await storage.CopyToPrivateAsync(pendingObjectKey, completedObjectKey, cancellationToken);
-            inspection = await storage.InspectAsync(completedObjectKey, cancellationToken);
+            var maximum = Math.Min(file.SizeBytes, FileUploadLimits.For(file.Purpose));
+            inspection = await storage.InspectAsync(completedObjectKey, maximum, cancellationToken);
         }
         catch (UploadedObjectTooLargeException)
         {
             throw new DomainException("FILE_SIZE_MISMATCH", "Uploaded file exceeds the permitted size.", 422);
+        }
+        catch (FileObjectMissingException)
+        {
+            // 07/12/2026: object tạm (pending) đã biến mất (presigned URL hết hạn hoặc bucket bị dời) → 404.
+            throw new DomainException("FILE_NOT_FOUND", "The uploaded file no longer exists in storage.", 404);
         }
         catch (FileStorageUnavailableException)
         {
@@ -251,9 +376,7 @@ public sealed class CompleteUploadHandler(
             throw new DomainException("FILE_SIZE_MISMATCH", "Uploaded file size does not match the upload request.", 422);
         }
 
-        if (!string.Equals(inspection.DetectedContentType, file.ContentType, StringComparison.OrdinalIgnoreCase) ||
-            (!string.IsNullOrWhiteSpace(inspection.ContentType) &&
-             !string.Equals(inspection.ContentType, file.ContentType, StringComparison.OrdinalIgnoreCase)))
+        if (!MatchesContentType(file, inspection))
         {
             throw new DomainException("FILE_CONTENT_TYPE_MISMATCH", "Uploaded content does not match the declared type.", 422);
         }
@@ -273,6 +396,22 @@ public sealed class CompleteUploadHandler(
         {
             throw new DomainException("FILE_CHECKSUM_MISMATCH", "Uploaded file checksum is invalid.", 422);
         }
+    }
+
+    private static bool MatchesContentType(FileObject file, StoredObjectInspection inspection)
+    {
+        if (file.Purpose == FilePurpose.DesignAsset &&
+            file.ContentType is FileUploadLimits.GlbContentType or FileUploadLimits.BinaryContentType)
+        {
+            return inspection.DetectedContentType == FileUploadLimits.GlbContentType &&
+                (string.IsNullOrWhiteSpace(inspection.ContentType) ||
+                 inspection.ContentType == FileUploadLimits.GlbContentType ||
+                 inspection.ContentType == FileUploadLimits.BinaryContentType);
+        }
+
+        return string.Equals(inspection.DetectedContentType, file.ContentType, StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(inspection.ContentType) ||
+             string.Equals(inspection.ContentType, file.ContentType, StringComparison.OrdinalIgnoreCase));
     }
 
     private static FileReferenceDto Map(FileObject file) =>
@@ -330,12 +469,17 @@ public sealed class CreateUploadRequestHandler(
         var valid = purpose switch
         {
             FilePurposeDto.ProgressEvidence or FilePurposeDto.ReadinessEvidence =>
-                imageTypes.Contains(contentType) && sizeBytes <= 10L * 1024 * 1024,
+                imageTypes.Contains(contentType) && sizeBytes <= FileUploadLimits.EvidenceBytes,
             FilePurposeDto.PurchaseReceipt =>
                 (imageTypes.Contains(contentType) || contentType == "application/pdf") &&
-                sizeBytes <= 15L * 1024 * 1024,
+                sizeBytes <= FileUploadLimits.ReceiptBytes,
+            FilePurposeDto.MapImage =>
+                imageTypes.Contains(contentType) && sizeBytes <= FileUploadLimits.GeneralBytes,
+            FilePurposeDto.DesignAsset =>
+                (imageTypes.Contains(contentType) || contentType is FileUploadLimits.GlbContentType or FileUploadLimits.BinaryContentType) &&
+                sizeBytes <= FileUploadLimits.DesignAssetBytes,
             FilePurposeDto.Other =>
-                allowOtherPdf && contentType == "application/pdf" && sizeBytes <= 20L * 1024 * 1024,
+                allowOtherPdf && contentType == "application/pdf" && sizeBytes <= FileUploadLimits.GeneralBytes,
             _ => false
         };
 
@@ -353,6 +497,8 @@ public sealed class CreateUploadRequestHandler(
         FilePurposeDto.ProgressEvidence => FilePurpose.ProgressEvidence,
         FilePurposeDto.ReadinessEvidence => FilePurpose.ReadinessEvidence,
         FilePurposeDto.PurchaseReceipt => FilePurpose.PurchaseReceipt,
+        FilePurposeDto.MapImage => FilePurpose.MapImage,
+        FilePurposeDto.DesignAsset => FilePurpose.DesignAsset,
         FilePurposeDto.Other => FilePurpose.Other,
         _ => throw new ArgumentOutOfRangeException(nameof(purpose))
     };

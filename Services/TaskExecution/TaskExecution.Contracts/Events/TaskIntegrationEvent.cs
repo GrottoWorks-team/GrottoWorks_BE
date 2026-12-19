@@ -16,6 +16,7 @@ public static class TaskEventTypes
     public const string MaterialsChanged = "task.materials.changed";
     public const string AssignmentCreated = "task.assignment.created";
     public const string AssignmentResponded = "task.assignment.responded";
+    public const string AssignmentNoShow = "task.assignment.no-show";
     public const string StatusChanged = "task.status.changed";
     public const string AttendanceRequested = "attendance.request.submitted";
     public const string AttendanceReviewed = "attendance.request.reviewed";

@@ -11,10 +11,13 @@ public sealed record SeasonDto(
     DateOnly StartDate,
     DateOnly EndDate,
     SeasonStatus Status,
+    SeasonPhase Phase,
     string? Description,
     decimal? EstimatedBudget,
     DateTimeOffset CreatedAt,
     DateTimeOffset? UpdatedAt,
+    DateTimeOffset? SettledAt,
+    Guid? SettledByUserId,
     int Version)
 {
     public static SeasonDto From(Season season)
@@ -27,10 +30,13 @@ public sealed record SeasonDto(
             season.StartDate,
             season.EndDate,
             season.Status,
+            season.Phase,
             season.Description,
             season.EstimatedBudget,
             season.CreatedAt,
             season.UpdatedAt,
+            season.SettledAt,
+            season.SettledByUserId,
             season.Version);
     }
 }

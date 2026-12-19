@@ -49,6 +49,9 @@ public sealed class AcceptLoanOfferRequest
     public Guid? WorkAreaId { get; init; }
 
     public DateOnly? ExpectedReturnDate { get; init; }
+
+    /// <summary>P2-3: vật tư trong danh mục mà món đồ mượn này bù vào (bỏ trống nếu là đồ ngoài danh mục).</summary>
+    public Guid? MaterialId { get; init; }
 }
 
 /// <summary><c>IssueBorrowedItemRequest</c>: the date the parish received it (default today).</summary>

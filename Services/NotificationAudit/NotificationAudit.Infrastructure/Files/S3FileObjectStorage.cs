@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Net;
 using System.Security.Cryptography;
 using Amazon.S3;
@@ -14,29 +15,46 @@ namespace NotificationAudit.Infrastructure.Files;
 /// </summary>
 public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvider timeProvider) : IFileObjectStorage
 {
-    public const int MaximumInspectionBytes = 20 * 1024 * 1024;
     private readonly ObjectStorageOptions options = clients.Options;
     private IAmazonS3 internalClient => clients.Internal;
     private IAmazonS3 publicClient => clients.Public;
 
-    public async Task<StoredObjectInspection> InspectAsync(string objectKey, CancellationToken cancellationToken)
+    public async Task<StoredObjectInspection> InspectAsync(string objectKey, long maximumBytes, CancellationToken cancellationToken)
     {
         try
         {
             using var response = await internalClient.GetObjectAsync(
                 new GetObjectRequest { BucketName = options.Bucket, Key = objectKey }, cancellationToken);
-            if (response.ContentLength > MaximumInspectionBytes) throw new UploadedObjectTooLargeException();
-            var bytes = ReadBounded(response.ResponseStream, MaximumInspectionBytes, cancellationToken);
-            var checksum = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            return new StoredObjectInspection(
-                bytes.LongLength,
-                NormalizeContentType(response.Headers.ContentType),
-                checksum,
-                DetectContentType(bytes));
+            if (response.ContentLength > maximumBytes) throw new UploadedObjectTooLargeException();
+            return await InspectStreamAsync(response.ResponseStream, response.Headers.ContentType, maximumBytes, cancellationToken);
+        }
+        catch (AmazonS3Exception exception) when (IsMissingObject(exception))
+        {
+            throw new FileObjectMissingException("The uploaded object no longer exists in storage.", exception);
         }
         catch (Exception exception) when (exception is not (OperationCanceledException or UploadedObjectTooLargeException))
         {
             throw new FileStorageUnavailableException("Could not inspect the uploaded object.", exception);
+        }
+    }
+
+    public async Task UploadAsync(string objectKey, Stream content, string contentType, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await internalClient.PutObjectAsync(new PutObjectRequest
+            {
+                BucketName = options.Bucket,
+                Key = objectKey,
+                InputStream = content,
+                ContentType = contentType,
+                AutoCloseStream = false,
+                UseChunkEncoding = false
+            }, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new FileStorageUnavailableException("Could not upload the file to object storage.", exception);
         }
     }
 
@@ -51,6 +69,10 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
                 DestinationBucket = options.Bucket,
                 DestinationKey = completedObjectKey
             }, cancellationToken);
+        }
+        catch (AmazonS3Exception exception) when (IsMissingObject(exception))
+        {
+            throw new FileObjectMissingException("The pending upload no longer exists in storage.", exception);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -107,6 +129,31 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
         }
     }
 
+    /// <summary>
+    /// 03/12/2026: đọc object qua client nội bộ để API gateway stream lại cho client — tránh phụ thuộc CORS
+    /// của bucket (R2/MinIO chỉ trả CORS khi bucket được cấu hình).
+    /// </summary>
+    public async Task<ObjectReadResult> OpenReadAsync(string objectKey, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await internalClient.GetObjectAsync(
+                new GetObjectRequest { BucketName = options.Bucket, Key = objectKey }, cancellationToken);
+            return new ObjectReadResult(
+                response.ResponseStream,
+                NormalizeContentType(response.Headers.ContentType),
+                response.ContentLength > 0 ? response.ContentLength : null);
+        }
+        catch (AmazonS3Exception exception) when (IsMissingObject(exception))
+        {
+            throw new FileObjectMissingException("The file content no longer exists in storage.", exception);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            throw new FileStorageUnavailableException("Could not read the object from storage.", exception);
+        }
+    }
+
     public async Task DeleteAsync(string objectKey, CancellationToken cancellationToken)
     {
         try
@@ -119,6 +166,15 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
             throw new FileStorageUnavailableException("Could not delete the object.", exception);
         }
     }
+
+    /// <summary>
+    /// 07/12/2026: object key không tồn tại → lỗi dữ liệu (404). `NoSuchBucket`/`AccessDenied` vẫn là lỗi
+    /// hạ tầng/cấu hình (503) nên không được gộp vào đây.
+    /// </summary>
+    private static bool IsMissingObject(AmazonS3Exception exception) =>
+        string.Equals(exception.ErrorCode, "NoSuchKey", StringComparison.OrdinalIgnoreCase) ||
+        (exception.StatusCode == HttpStatusCode.NotFound &&
+         !string.Equals(exception.ErrorCode, "NoSuchBucket", StringComparison.OrdinalIgnoreCase));
 
     private DateTimeOffset ExpiresAt(TimeSpan lifetime)
     {
@@ -139,21 +195,50 @@ public sealed class S3FileObjectStorage(ObjectStorageClients clients, TimeProvid
         return "application/octet-stream";
     }
 
-    public static byte[] ReadBounded(Stream stream, int maximumBytes, CancellationToken cancellationToken)
+    public static async Task<StoredObjectInspection> InspectStreamAsync(
+        Stream stream, string? contentType, long maximumBytes, CancellationToken ct)
     {
-        if (maximumBytes < 1 || maximumBytes > MaximumInspectionBytes)
+        if (maximumBytes < 1 || maximumBytes > FileUploadLimits.DesignAssetBytes)
             throw new ArgumentOutOfRangeException(nameof(maximumBytes));
-        using var content = new MemoryStream();
-        var buffer = new byte[Math.Min(81920, maximumBytes)];
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[(int)Math.Min(81920, maximumBytes)];
+        var header = new byte[20];
+        var headerLength = 0;
+        var total = 0L;
         while (true)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            // Read at most one byte beyond the limit, without trusting Content-Length.
-            var count = stream.Read(buffer, 0, (int)Math.Min(buffer.Length, maximumBytes - content.Length + 1));
-            if (count == 0) return content.ToArray();
-            if (content.Length + count > maximumBytes) throw new UploadedObjectTooLargeException();
-            content.Write(buffer, 0, count);
+            ct.ThrowIfCancellationRequested();
+            var limit = (int)Math.Min(buffer.Length, maximumBytes - total + 1);
+            var count = await stream.ReadAsync(buffer.AsMemory(0, limit), ct);
+            if (count == 0) break;
+            total += count;
+            if (total > maximumBytes) throw new UploadedObjectTooLargeException();
+
+            hash.AppendData(buffer, 0, count);
+            var prefixCount = Math.Min(count, header.Length - headerLength);
+            buffer.AsSpan(0, prefixCount).CopyTo(header.AsSpan(headerLength));
+            headerLength += prefixCount;
         }
+
+        var prefix = header.AsSpan(0, headerLength);
+        var detected = IsGlb(prefix, total) ? FileUploadLimits.GlbContentType : DetectContentType(prefix);
+        return new StoredObjectInspection(total, NormalizeContentType(contentType),
+            Convert.ToHexStringLower(hash.GetHashAndReset()), detected);
+    }
+
+    private static bool IsGlb(ReadOnlySpan<byte> header, long total)
+    {
+        // GLB v2 has a 12-byte file header followed by a required JSON chunk.
+        if (header.Length < 20 || !header.StartsWith("glTF"u8))
+            return false;
+
+        var version = BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
+        var declaredSize = BinaryPrimitives.ReadUInt32LittleEndian(header[8..]);
+        var jsonBytes = BinaryPrimitives.ReadUInt32LittleEndian(header[12..]);
+        var hasJsonChunk = header[16..20].SequenceEqual("JSON"u8);
+        return version == 2 && declaredSize == total && hasJsonChunk &&
+            jsonBytes >= 4 && jsonBytes % 4 == 0 && jsonBytes <= total - 20;
     }
 }
 

@@ -22,57 +22,21 @@ public sealed class UpdateMyProfileCommandHandler(
         UpdateMyProfileCommand command,
         CancellationToken cancellationToken = default)
     {
+        _ = parishDirectory; // Constructor retained for existing callers; self edits require no directory lookup.
         var user = await userAccountStore.GetDetailsByIdAsync(currentUser.UserId, cancellationToken)
             ?? throw new DomainException("USER_NOT_FOUND", "The user no longer exists.");
 
-        await EnsureCommunityInOwnParishAsync(user, command.CommunityId, cancellationToken);
-
-        var now = DateTimeOffset.UtcNow;
-        user.UpdateProfile(command.DisplayName, command.Phone, now);
-
-        var profile = user.VolunteerProfile;
-        if (profile is null)
-        {
-            if (command.CommunityId is { } communityId)
-            {
-                user.CreateProfile(communityId, command.Introduction);
-            }
-            else if (command.Introduction is not null)
-            {
-                throw new DomainException(
-                    "PROFILE_COMMUNITY_REQUIRED",
-                    "A community is required before volunteer details can be saved.");
-            }
-        }
+        if (command.CommunityId is not null && command.CommunityId != user.CommunityId)
+            throw new DomainException("USER_MEMBERSHIP_ADMIN_REQUIRED", "Membership is managed by administrators.");
+        user.UpdateProfile(command.DisplayName, command.Phone, DateTimeOffset.UtcNow);
+        if (user.VolunteerProfile is null && command.Introduction is not null)
+            user.CreateProfile(user.CommunityId, command.Introduction);
         else
-        {
-            profile.Update(command.CommunityId, command.Introduction, availabilityNote: null);
-        }
+            user.VolunteerProfile?.Update(null, command.Introduction, null);
 
         await userAccountStore.SaveChangesAsync(cancellationToken);
 
         return UserProfileDto.From(user);
     }
 
-    private async Task EnsureCommunityInOwnParishAsync(
-        AppUser user,
-        Guid? communityId,
-        CancellationToken cancellationToken)
-    {
-        // Guid.Empty is rejected by the domain (PROFILE_COMMUNITY_REQUIRED); unchanged values need no lookup.
-        if (communityId is not { } requested ||
-            requested == Guid.Empty ||
-            requested == user.VolunteerProfile?.CommunityId)
-        {
-            return;
-        }
-
-        if (user.ParishId is not { } parishId ||
-            !await parishDirectory.CommunityBelongsToParishAsync(requested, parishId, cancellationToken))
-        {
-            throw new DomainException(
-                "PROFILE_COMMUNITY_NOT_IN_PARISH",
-                "The community does not belong to your parish.");
-        }
-    }
 }

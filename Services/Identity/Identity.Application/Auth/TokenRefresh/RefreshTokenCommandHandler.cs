@@ -77,7 +77,7 @@ public sealed class RefreshTokenCommandHandler(
             throw await RevokeFamilyAsReuseAsync(existing.FamilyId, now, cancellationToken);
         }
 
-        var accessToken = tokenService.IssueAccessToken(user, user.VolunteerProfile?.CommunityId);
+        var accessToken = tokenService.IssueAccessToken(user, user.CommunityId);
 
         return new TokenPairDto(
             accessToken.Value,

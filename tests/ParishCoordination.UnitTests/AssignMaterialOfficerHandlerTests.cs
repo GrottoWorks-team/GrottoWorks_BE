@@ -301,7 +301,7 @@ public sealed class AssignMaterialOfficerHandlerTests
         WorkArea.Create(
             WorkAreaId,
             SeasonId,
-            Guid.NewGuid(),
+            null,
             Guid.NewGuid(),
             Guid.NewGuid(),
             materialOfficerId,

@@ -19,6 +19,13 @@ public static class CommunityDistributionEndpoints
     {
         var group = app.MapGroup("/api/v1/community-distributions").WithTags("Materials");
 
+        group.MapGet("/supplement-candidates", async (Guid workAreaId, ListCommunitySupplementCandidatesHandler handler,
+            HttpContext context, CancellationToken ct) => Results.Ok(ApiResults.Ok(await handler.HandleAsync(workAreaId, ct), context)))
+            .WithName("listCommunitySupplementCandidates")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Community))
+            .Produces<ApiResponse<IReadOnlyList<CommunitySupplementCandidateDto>>>()
+            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409);
+
         group.MapGet("", ListDistributionsAsync)
             .WithName("listCommunityDistributions")
             .RequireAuthorization(policy => policy.RequireRole(DistributionReaders))

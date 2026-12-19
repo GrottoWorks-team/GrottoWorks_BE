@@ -109,7 +109,7 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
     {
         var scope = await ForReadAsync(workAreaId, cancellationToken);
 
-        if (scope.LeaderUserId != currentUser.UserId)
+        if (currentUser.Role != BuildingBlocks.Security.GrottoWorksRoles.Leader || scope.LeaderUserId != currentUser.UserId)
         {
             throw DomainRuleException.Forbidden(
                 "WORK_AREA_SCOPE_DENIED",
@@ -125,7 +125,7 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
     {
         var scope = await ForReadAsync(workAreaId, cancellationToken);
 
-        if (currentUser.Role is not (BuildingBlocks.Security.GrottoWorksRoles.Parish or BuildingBlocks.Security.GrottoWorksRoles.Admin))
+        if (currentUser.Role is not (BuildingBlocks.Security.GrottoWorksRoles.Parish or BuildingBlocks.Security.GrottoWorksRoles.Admin or BuildingBlocks.Security.GrottoWorksRoles.Community))
         {
             throw DomainRuleException.Forbidden(
                 "WORK_AREA_SCOPE_DENIED",
@@ -159,7 +159,10 @@ public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Sec
     }
 
     public bool IsVisible(WorkAreaScope scope) =>
-        currentUser.Role == BuildingBlocks.Security.GrottoWorksRoles.Admin || scope.ParishId == currentUser.ParishId;
+        currentUser.Role == BuildingBlocks.Security.GrottoWorksRoles.Admin ||
+        (scope.ParishId == currentUser.ParishId &&
+         (currentUser.Role != BuildingBlocks.Security.GrottoWorksRoles.Community ||
+          (currentUser.CommunityId is { } community && community != Guid.Empty && scope.CommunityId == community)));
 
     /// <summary>The caller's parish (ADMIN may pass any parish explicitly).</summary>
     public Guid RequireParish(Guid? requestedParishId = null)

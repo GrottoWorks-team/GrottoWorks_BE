@@ -51,3 +51,37 @@ consumer fix. Never purge an error queue to make acceptance appear green.
 Cleanup must enumerate exact session-owned containers, databases, buckets and
 files. Preserve existing volumes, business pending/error events, audit history,
 backup archives and the encryption key. Never use a global Docker prune.
+
+## Community workflow HTTP end-to-end checks
+
+`community-e2e.mjs` exercises the public Gateway against a disposable local stack:
+community material estimates, unit boundaries, approval-backed supplements and
+their remaining quantities, MO receipt, and the Leader/coordinator readiness workflow.
+It creates test parishes/accounts through public APIs and never inserts database fixtures.
+The checklist cases use optional inspection items so they do not need uploaded files.
+
+Use a **new Compose project** with `community-e2e.compose.yml` after the normal
+Compose files. The overlay replaces fixed container names, image names and published
+ports; only the Gateway publishes a randomly assigned loopback port. Give this stack
+its own environment file and generated credentials. Do not reuse a production stack
+or production secrets. Keep the environment file and reports outside Git.
+
+Example from the repository root (set `$e2eEnvFile` to that private environment file):
+
+```powershell
+docker compose -p gwcommunitye2e --env-file $e2eEnvFile -f docker-compose.yml -f docker-compose.override.yml -f tools/Verification/community-e2e.compose.yml up --build -d
+$e2eGateway = docker compose -p gwcommunitye2e --env-file $e2eEnvFile -f docker-compose.yml -f docker-compose.override.yml -f tools/Verification/community-e2e.compose.yml port yarpapigateway 8080
+$env:E2E_BASE_URL = 'http://' + $e2eGateway
+$env:E2E_ENV_FILE = $e2eEnvFile
+$env:E2E_ALLOW_WRITE = 'true'
+$env:E2E_REPORT = '../outputs/community-e2e-results.json'
+node tools/Verification/community-e2e.mjs
+```
+
+The private environment file needs `POSTGRES_USER`, `POSTGRES_PASSWORD`,
+`RABBITMQ_DEFAULT_USER`, `RABBITMQ_DEFAULT_PASS`, `MINIO_ROOT_USER`,
+`MINIO_ROOT_PASSWORD`, `JWT_SIGNING_KEY`, `SEED_ADMIN_PASSWORD`, and
+`INTERNAL_API_KEY`. Wait until the Gateway and underlying services are ready before
+running. Auth calls respect the real Gateway rate limit. Results contain test IDs,
+counts and errors, never tokens or passwords. A passing HTTP suite does not replace
+a browser/device check; report those separately.

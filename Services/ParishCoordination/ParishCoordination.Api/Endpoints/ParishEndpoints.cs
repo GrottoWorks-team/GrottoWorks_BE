@@ -47,7 +47,8 @@ public static class ParishEndpoints
         app.MapGet("/api/v1/parishes/{parishId}", GetParishAsync)
             .WithName("getParish")
             .WithTags("Parish")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Admin, GrottoWorksRoles.Parish))
+            // The handler enforces same-parish access for every non-admin reader.
+            .RequireAuthorization()
             .Produces<ApiResponse<ParishDto>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);

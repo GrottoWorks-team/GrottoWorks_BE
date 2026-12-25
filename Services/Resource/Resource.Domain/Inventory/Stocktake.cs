@@ -73,7 +73,8 @@ public sealed class Stocktake
             throw DomainRuleException.Validation("STOCKTAKE_LOCATION_INVALID", "A parish warehouse stocktake has no work area.");
         }
 
-        if (snapshot.Count == 0)
+        // An empty parish warehouse still needs an explicit approved count for season closeout.
+        if (snapshot.Count == 0 && location != StocktakeLocation.ParishWarehouse)
         {
             throw DomainRuleException.Validation(
                 "STOCKTAKE_NOTHING_TO_COUNT",

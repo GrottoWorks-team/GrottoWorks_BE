@@ -6,7 +6,8 @@ public enum ArchiveSeasonOutcome
     NotFound,
     InvalidState,
     NotSettled,
-    VersionMismatch
+    VersionMismatch,
+    LockUnavailable
 }
 
 public sealed record ArchiveSeasonResult(
@@ -27,4 +28,7 @@ public sealed record ArchiveSeasonResult(
 
     public static ArchiveSeasonResult VersionMismatch() =>
         new(ArchiveSeasonOutcome.VersionMismatch, null);
+
+    public static ArchiveSeasonResult LockUnavailable(SeasonDto season) =>
+        new(ArchiveSeasonOutcome.LockUnavailable, season);
 }

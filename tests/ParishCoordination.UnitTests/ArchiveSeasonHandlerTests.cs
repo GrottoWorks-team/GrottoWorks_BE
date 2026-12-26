@@ -103,7 +103,6 @@ public sealed class ArchiveSeasonHandlerTests
     [InlineData(SeasonStatus.Planning)]
     [InlineData(SeasonStatus.Active)]
     [InlineData(SeasonStatus.Ready)]
-    [InlineData(SeasonStatus.Archived)]
     public async Task Only_completed_season_can_be_archived(SeasonStatus status)
     {
         var repository = Seasons(BuildSeason(status: status));
@@ -210,8 +209,79 @@ public sealed class ArchiveSeasonHandlerTests
 
     private static ArchiveSeasonCommandHandler Handler(
         FakeSeasonRepository seasons,
-        FakeCurrentUser currentUser) =>
-        new(seasons, currentUser);
+        FakeCurrentUser currentUser,
+        FakeArchiveLocks? locks = null) =>
+        new(seasons, currentUser, locks ?? new FakeArchiveLocks());
+
+    [Fact]
+    public async Task Archive_waits_for_write_locks_after_persisting_the_owner()
+    {
+        var season = BuildSeason(settled: true);
+        var repository = Seasons(season);
+        var acknowledgement = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var locks = new FakeArchiveLocks { Pending = acknowledgement.Task };
+        var pending = Handler(repository, User(GrottoWorksRoles.Parish, ParishNorth), locks)
+            .HandleAsync(Command(expectedVersion: 2));
+
+        repository.SaveChangesCount.Should().Be(1);
+        season.Status.Should().Be(SeasonStatus.Archived);
+        pending.IsCompleted.Should().BeFalse();
+        locks.Calls.Single().Version.Should().Be(3);
+        acknowledgement.SetResult(true);
+        (await pending).Outcome.Should().Be(ArchiveSeasonOutcome.Success);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task Failed_confirmation_can_be_retried_without_saving_or_archiving_again(int retryVersion)
+    {
+        var season = BuildSeason(settled: true);
+        var repository = Seasons(season);
+        var locks = new FakeArchiveLocks { Confirmed = false };
+        var handler = Handler(repository, User(GrottoWorksRoles.Parish, ParishNorth), locks);
+
+        var pending = await handler.HandleAsync(Command(expectedVersion: 2));
+        pending.Outcome.Should().Be(ArchiveSeasonOutcome.LockUnavailable);
+        pending.Season!.Status.Should().Be(SeasonStatus.Archived);
+        pending.Season.Version.Should().Be(3);
+
+        locks.Confirmed = true;
+        var retried = await handler.HandleAsync(Command(expectedVersion: retryVersion));
+        retried.Outcome.Should().Be(ArchiveSeasonOutcome.Success);
+        retried.Season!.Version.Should().Be(3);
+        repository.SaveChangesCount.Should().Be(1);
+        locks.Calls.Should().HaveCount(2);
+        locks.Calls.Should().OnlyContain(snapshot => snapshot.Version == 3 && snapshot.ParishId == ParishNorth);
+    }
+
+    [Fact]
+    public async Task Archived_replay_still_rejects_an_unrelated_version()
+    {
+        var season = BuildSeason(settled: true);
+        season.Archive(DateTimeOffset.UtcNow);
+        var repository = Seasons(season);
+        var locks = new FakeArchiveLocks();
+
+        var result = await Handler(repository, User(GrottoWorksRoles.Parish, ParishNorth), locks)
+            .HandleAsync(Command(expectedVersion: 1));
+
+        result.Outcome.Should().Be(ArchiveSeasonOutcome.VersionMismatch);
+        repository.SaveChangesCount.Should().Be(0);
+        locks.Calls.Should().BeEmpty();
+    }
+
+    private sealed class FakeArchiveLocks : ISeasonArchiveLockClient
+    {
+        public bool Confirmed { get; set; } = true;
+        public Task<bool>? Pending { get; init; }
+        public List<SeasonArchiveLock> Calls { get; } = [];
+        public Task<bool> ConfirmAsync(SeasonArchiveLock season, CancellationToken cancellationToken = default)
+        {
+            Calls.Add(season);
+            return Pending ?? Task.FromResult(Confirmed);
+        }
+    }
 
     private static FakeSeasonRepository Seasons(params Season[] seasons)
     {

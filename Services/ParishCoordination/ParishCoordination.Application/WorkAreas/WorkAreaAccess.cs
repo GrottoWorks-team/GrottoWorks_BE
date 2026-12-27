@@ -9,6 +9,8 @@ public static class WorkAreaAccess
 {
     public static void EnsureCanRead(ICurrentUser user, WorkArea area)
     {
+        if (user.Role == GrottoWorksRoles.MaterialOfficer && user.UserId != area.MaterialOfficerUserId)
+            Deny();
         if (user.Role == GrottoWorksRoles.Community &&
             (!user.CommunityId.HasValue || user.CommunityId != area.CommunityId))
             Deny();

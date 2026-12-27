@@ -99,7 +99,7 @@ public sealed class ListInventoryQueryHandler(WorkAreaAccess access, IWorkAreaSc
         var parishId = access.RequireParish();
 
         var areas = filter.WorkAreaId is { } workAreaId
-            ? [await access.ForReadAsync(workAreaId, cancellationToken)]
+            ? [await access.ForManagementReadAsync(workAreaId, cancellationToken)]
             : await scopes.ListByParishAsync(parishId, filter.SeasonId, cancellationToken);
 
         if (filter.SeasonId is { } seasonId)
@@ -107,6 +107,7 @@ public sealed class ListInventoryQueryHandler(WorkAreaAccess access, IWorkAreaSc
             areas = areas.Where(area => area.SeasonId == seasonId).ToList();
         }
 
+        areas = areas.Where(access.CanReadManagedArea).ToList();
         var rows = await reader.ReadAsync(areas, filter.MaterialId, cancellationToken);
         if (filter.OnlyShortage)
         {
@@ -144,8 +145,8 @@ public sealed class GetMaterialHistoryQueryHandler(
             ?? throw DomainRuleException.NotFound("MATERIAL_NOT_FOUND", "The material does not exist.");
 
         var workAreaIds = query.WorkAreaId is { } workAreaId
-            ? [(await access.ForReadAsync(workAreaId, cancellationToken)).WorkAreaId]
-            : (await scopes.ListByParishAsync(access.RequireParish(), null, cancellationToken)).Select(scope => scope.WorkAreaId).ToList();
+            ? [(await access.ForManagementReadAsync(workAreaId, cancellationToken)).WorkAreaId]
+            : (await scopes.ListByParishAsync(access.RequireParish(), null, cancellationToken)).Where(access.CanReadManagedArea).Select(scope => scope.WorkAreaId).ToList();
 
         if (workAreaIds.Count == 0)
         {

@@ -69,6 +69,21 @@ public sealed class SupportTransferTests
         return new(new WorkAreaAccess(_scopes, user), _store, _inventory, new ShortageTracker(Reader(), _events), _events, user);
     }
 
+    [Fact]
+    public async Task Transfer_detail_is_visible_only_to_source_or_target_officer()
+    {
+        var transfer = (await Start().HandleAsync(Transfer())).Transfer;
+        foreach (var officer in new[] { _sourceOfficer, _targetOfficer })
+        {
+            var access = new WorkAreaAccess(_scopes, new FakeCurrentUser(officer, GrottoWorksRoles.MaterialOfficer, Parish));
+            (await new GetSupportTransferQueryHandler(_store, access).HandleAsync(transfer.SupportResponseMaterialId))
+                .SupportResponseMaterialId.Should().Be(transfer.SupportResponseMaterialId);
+        }
+        var outsider = new WorkAreaAccess(_scopes, new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.MaterialOfficer, Parish));
+        (await Fails(() => new GetSupportTransferQueryHandler(_store, outsider).HandleAsync(transfer.SupportResponseMaterialId)))
+            .Code.Should().Be("SUPPORT_TRANSFER_NOT_FOUND");
+    }
+
     private StartSupportTransferCommand Transfer(Guid? itemId = null, decimal quantity = 25) =>
         new(itemId ?? Guid.NewGuid(), _source.WorkAreaId, _target.WorkAreaId, _cable.MaterialId, quantity, _leader);
 

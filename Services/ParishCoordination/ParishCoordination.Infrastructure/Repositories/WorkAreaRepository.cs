@@ -37,13 +37,18 @@ public sealed class WorkAreaRepository(ParishCoordinationDbContext dbContext)
         Guid seasonId, int page, int size, string? sort, CancellationToken cancellationToken = default) =>
         GetPagedAsync(seasonId, null, page, size, sort, cancellationToken);
 
+    public Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedByMaterialOfficerAsync(
+        Guid seasonId, Guid materialOfficerId, int page, int size, string? sort, CancellationToken cancellationToken = default) =>
+        GetPagedAsync(seasonId, null, page, size, sort, cancellationToken, materialOfficerId);
+
     private async Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedAsync(
         Guid seasonId,
         Guid? communityId,
         int page,
         int size,
         string? sort,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Guid? materialOfficerId = null)
     {
         var workAreas = dbContext.WorkAreas
             .AsNoTracking()
@@ -51,6 +56,8 @@ public sealed class WorkAreaRepository(ParishCoordinationDbContext dbContext)
 
         if (communityId.HasValue)
             workAreas = workAreas.Where(area => area.CommunityId == communityId);
+        if (materialOfficerId.HasValue)
+            workAreas = workAreas.Where(area => area.MaterialOfficerUserId == materialOfficerId);
 
         var sortParts = (sort ?? "workAreaName,asc").Split(',');
         var field = sortParts[0];

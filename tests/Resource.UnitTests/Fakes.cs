@@ -421,6 +421,7 @@ public sealed class FakeDonationStore : Resource.Application.Contributions.IDona
     {
         var filtered = Donations
             .Where(d => search.SeasonIds is null || search.SeasonIds.Contains(d.SeasonId))
+            .Where(d => search.ManagedWorkAreaIds is null || d.WorkAreaId == null || search.ManagedWorkAreaIds.Contains(d.WorkAreaId.Value))
             .Where(d => search.WorkAreaId is null || d.WorkAreaId == search.WorkAreaId)
             .Where(d => search.DonorId is null || d.DonorId == search.DonorId)
             .Where(d => search.Type is null || d.Type == search.Type)
@@ -737,6 +738,7 @@ public sealed class FakeBorrowedItemStore : Resource.Application.Contributions.I
     {
         var filtered = Items
             .Where(i => search.SeasonIds.Contains(i.SeasonId) && search.Statuses.Contains(i.Status))
+            .Where(i => search.ManagedWorkAreaIds is null || i.WorkAreaId == null || search.ManagedWorkAreaIds.Contains(i.WorkAreaId.Value))
             .Where(i => search.WorkAreaId is null || i.WorkAreaId == search.WorkAreaId)
             .Where(i => search.DueOnOrBefore is null || i.ExpectedReturnDate <= search.DueOnOrBefore)
             .OrderBy(i => i.ExpectedReturnDate)

@@ -198,6 +198,7 @@ public sealed class ListMaterialAllocationsQueryHandler(
     public async Task<PagedResult<MaterialAllocationDto>> HandleAsync(AllocationFilter filter, CancellationToken cancellationToken = default)
     {
         var areas = (await scopes.ListByParishAsync(access.RequireParish(), filter.SeasonId, cancellationToken))
+            .Where(access.CanReadManagedArea)
             .Where(area => filter.WorkAreaId is null || area.WorkAreaId == filter.WorkAreaId)
             .Select(area => area.WorkAreaId)
             .ToList();

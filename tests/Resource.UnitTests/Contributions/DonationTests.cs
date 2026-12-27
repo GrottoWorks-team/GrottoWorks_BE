@@ -238,11 +238,12 @@ public sealed class DonationTests
     }
 
     [Fact]
-    public async Task Officers_read_donations_of_their_parish_only()
+    public async Task Officers_read_donations_only_for_their_assigned_area()
     {
         var dto = await Record().HandleAsync(Material(Cable(3)));
 
-        (await Get(Officer(Guid.NewGuid())).HandleAsync(dto.Id)).Receipts.Should().ContainSingle();
+        (await Get(Officer()).HandleAsync(dto.Id)).Receipts.Should().ContainSingle();
+        (await Fails(() => Get(Officer(Guid.NewGuid())).HandleAsync(dto.Id))).Code.Should().Be("DONATION_NOT_FOUND");
         (await Fails(() => Get(Officer(Guid.NewGuid(), Guid.NewGuid())).HandleAsync(dto.Id))).Code.Should().Be("DONATION_NOT_FOUND");
 
         var leader = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Leader, Parish);

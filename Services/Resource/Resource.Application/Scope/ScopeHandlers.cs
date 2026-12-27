@@ -103,6 +103,26 @@ public sealed class ApplySeasonStatusHandler(IWorkAreaScopeStore store)
 /// <summary>Reads and checks the work-area scope of the caller (spec §2.1 "Authorization": role + scope).</summary>
 public sealed class WorkAreaAccess(IWorkAreaScopeStore store, BuildingBlocks.Security.ICurrentUser currentUser)
 {
+    public bool IsMaterialOfficer => currentUser.Role == BuildingBlocks.Security.GrottoWorksRoles.MaterialOfficer;
+
+    public async Task<IReadOnlyCollection<Guid>?> ManagedAreaIdsAsync(Guid? seasonId, CancellationToken cancellationToken = default)
+    {
+        if (!IsMaterialOfficer) return null;
+        return (await store.ListByParishAsync(RequireParish(), seasonId, cancellationToken))
+            .Where(CanReadManagedArea).Select(area => area.WorkAreaId).ToList();
+    }
+
+    public bool CanReadManagedArea(WorkAreaScope scope) => IsVisible(scope) &&
+        (currentUser.Role != BuildingBlocks.Security.GrottoWorksRoles.MaterialOfficer || scope.MaterialOfficerUserId == currentUser.UserId);
+
+    public async Task<WorkAreaScope> ForManagementReadAsync(Guid workAreaId, CancellationToken cancellationToken = default)
+    {
+        var scope = await ForReadAsync(workAreaId, cancellationToken);
+        if (!CanReadManagedArea(scope))
+            throw DomainRuleException.NotFound("WORK_AREA_NOT_FOUND", "The work area does not exist or is outside your management scope.");
+        return scope;
+    }
+
     /// <summary>Any authenticated user of the same parish (ADMIN: any parish). Other parishes see 404.</summary>
     public async Task<WorkAreaScope> ForReadAsync(Guid workAreaId, CancellationToken cancellationToken = default)
     {

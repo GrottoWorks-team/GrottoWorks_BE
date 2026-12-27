@@ -9,7 +9,7 @@ public sealed record DonationSearch(
     DonationType? Type,
     DonationStatus? Status,
     int Page,
-    int Size);
+    int Size, IReadOnlyCollection<Guid>? ManagedWorkAreaIds = null);
 
 /// <summary>Store of the <c>donation</c> aggregate (items, receipts and receipt lines).</summary>
 public interface IDonationStore

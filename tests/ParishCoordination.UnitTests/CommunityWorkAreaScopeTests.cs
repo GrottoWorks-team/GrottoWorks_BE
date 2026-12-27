@@ -127,6 +127,34 @@ public sealed class CommunityWorkAreaScopeTests
         (await repository.HasUserResponsibilitiesAsync(Guid.NewGuid())).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Material_officer_paging_and_direct_reads_exclude_other_and_unassigned_areas()
+    {
+        await using var db = new ParishCoordinationDbContext(new DbContextOptionsBuilder<ParishCoordinationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var user = User(GrottoWorksRoles.MaterialOfficer);
+        var own = Area(null, officer: user.UserId);
+        var ownCommunity = Area(CommunityId, officer: user.UserId);
+        var other = Area(null, officer: Guid.NewGuid());
+        var unassigned = Area(null);
+        db.Seasons.Add(Season.Create(SeasonId, ParishId, Guid.NewGuid(), "Season", 2026,
+            new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), SeasonStatus.Planning,
+            null, null, DateTimeOffset.UtcNow));
+        db.WorkAreas.AddRange(own, ownCommunity, other, unassigned);
+        await db.SaveChangesAsync();
+        var repository = new WorkAreaRepository(db);
+        var (page1, total) = await repository.GetPagedByMaterialOfficerAsync(SeasonId, user.UserId, 1, 1, "id,asc");
+        var (page2, _) = await repository.GetPagedByMaterialOfficerAsync(SeasonId, user.UserId, 2, 1, "id,asc");
+        total.Should().Be(2);
+        page1.Concat(page2).Select(a => a.Id).Should().BeEquivalentTo(new[] { own.Id, ownCommunity.Id });
+        WorkAreaAccess.EnsureCanRead(user, own);
+        foreach (var hidden in new[] { other, unassigned })
+        {
+            Action read = () => WorkAreaAccess.EnsureCanRead(user, hidden);
+            read.Should().Throw<DomainException>();
+        }
+    }
+
     private static FakeCurrentUser User(string role, Guid? communityId = null) => new()
     { IsAuthenticated = true, Role = role, ParishId = ParishId, CommunityId = communityId };
 

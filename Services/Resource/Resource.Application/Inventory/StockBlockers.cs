@@ -40,7 +40,7 @@ public sealed class StockBlockersQueryHandler(
             throw DomainRuleException.Forbidden("STOCK_BLOCKERS_DENIED", "Your role cannot read the work area's stock.");
         }
 
-        var scope = await access.ForReadAsync(workAreaId, cancellationToken);
+        var scope = await access.ForManagementReadAsync(workAreaId, cancellationToken);
         var balances = await reader.ReadAsync([scope], null, cancellationToken);
         var allocated = balances.Where(row => row.Allocated > 0).ToList();
         if (allocated.Count == 0)

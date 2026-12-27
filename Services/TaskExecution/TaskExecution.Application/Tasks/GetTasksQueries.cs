@@ -20,7 +20,7 @@ public sealed class GetTasksQueryHandler(ITaskRepository tasks, TaskScopeAccess 
         GetTasksQuery query,
         CancellationToken cancellationToken = default)
     {
-        await scopeAccess.GetWorkAreaForReadAsync(query.WorkAreaId, cancellationToken);
+        await scopeAccess.GetWorkAreaForManagementReadAsync(query.WorkAreaId, cancellationToken);
 
         var (items, totalItems) = await tasks.GetPagedByWorkAreaAsync(
             query.WorkAreaId,
@@ -48,7 +48,7 @@ public sealed class GetTaskQueryHandler(ITaskRepository tasks, TaskScopeAccess s
             throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
         }
 
-        await scopeAccess.GetWorkAreaForReadAsync(task.WorkAreaId, cancellationToken);
+        await scopeAccess.GetWorkAreaForManagementReadAsync(task.WorkAreaId, cancellationToken);
         return TaskDto.From(task);
     }
 }

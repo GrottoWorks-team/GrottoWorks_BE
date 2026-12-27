@@ -51,7 +51,13 @@ public sealed class GetSupportTransferQueryHandler(ISupportTransferStore store, 
     {
         var transfer = await store.GetAsync(supportResponseMaterialId, cancellationToken)
             ?? throw DomainRuleException.NotFound("SUPPORT_TRANSFER_NOT_FOUND", "The support transfer does not exist.");
-        await access.ForReadAsync(transfer.TargetWorkAreaId, cancellationToken);
+        var target = await access.ForReadAsync(transfer.TargetWorkAreaId, cancellationToken);
+        if (access.IsMaterialOfficer && !access.CanReadManagedArea(target))
+        {
+            var source = await access.ForReadAsync(transfer.SourceWorkAreaId, cancellationToken);
+            if (!access.CanReadManagedArea(source))
+                throw DomainRuleException.NotFound("SUPPORT_TRANSFER_NOT_FOUND", "The support transfer does not exist.");
+        }
         return SupportTransferDto.From(transfer);
     }
 }

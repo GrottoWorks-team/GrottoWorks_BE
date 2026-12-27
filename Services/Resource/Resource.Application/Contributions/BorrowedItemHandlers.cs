@@ -64,7 +64,7 @@ public sealed record BorrowedItemSearch(
     IReadOnlyCollection<BorrowedItemStatus> Statuses,
     DateOnly? DueOnOrBefore,
     int Page,
-    int Size);
+    int Size, IReadOnlyCollection<Guid>? ManagedWorkAreaIds = null);
 
 public sealed record BorrowedItemFilter(int Page, int Size, Guid? SeasonId, Guid? WorkAreaId, BorrowedItemStatus? Status, bool? Overdue);
 
@@ -114,6 +114,9 @@ public sealed class BorrowedItemAccess(IBorrowedItemStore store, MaterialOfficer
     public async Task<BorrowedItem> ForOfficerAsync(Guid itemId, Guid? targetWorkAreaId, CancellationToken cancellationToken)
     {
         var item = await store.GetAsync(itemId, cancellationToken) ?? throw NotFound();
+        // Retargeting an item must not let an officer take over another area's loan.
+        if (item.WorkAreaId is { } existingAreaId)
+            await access.ForMaterialOfficerCloseoutAsync(existingAreaId, cancellationToken);
         try
         {
             await officers.ForWorkAreaOrSeasonAsync(targetWorkAreaId ?? item.WorkAreaId, item.SeasonId, "LOAN_SEASON_MISMATCH", "LOAN_SEASON_REQUIRED",
@@ -129,7 +132,11 @@ public sealed class BorrowedItemAccess(IBorrowedItemStore store, MaterialOfficer
 
     /// <summary>Season ids of the caller's parish (optionally one season).</summary>
     public async Task<IReadOnlyList<Guid>> ParishSeasonsAsync(Guid? seasonId, CancellationToken cancellationToken) =>
-        (await scopes.ListByParishAsync(access.RequireParish(), seasonId, cancellationToken)).Select(area => area.SeasonId).Distinct().ToList();
+        (await scopes.ListByParishAsync(access.RequireParish(), seasonId, cancellationToken))
+            .Where(access.CanReadManagedArea).Select(area => area.SeasonId).Distinct().ToList();
+
+    public Task<IReadOnlyCollection<Guid>?> ManagedAreaIdsAsync(Guid? seasonId, CancellationToken cancellationToken) =>
+        access.ManagedAreaIdsAsync(seasonId, cancellationToken);
 
     public static DomainRuleException NotFound() => DomainRuleException.NotFound("BORROWED_ITEM_NOT_FOUND", "The borrowed item does not exist.");
 }
@@ -195,7 +202,7 @@ public sealed class ListLoanOffersQueryHandler(BorrowedItemAccess access, IBorro
         }
 
         var seasons = await access.ParishSeasonsAsync(null, cancellationToken);
-        var result = await store.SearchAsync(new BorrowedItemSearch(seasons, null, [status ?? BorrowedItemStatus.Offered], null, page, size), cancellationToken);
+        var result = await store.SearchAsync(new BorrowedItemSearch(seasons, null, [status ?? BorrowedItemStatus.Offered], null, page, size, await access.ManagedAreaIdsAsync(null, cancellationToken)), cancellationToken);
         var today = ParishClock.Today(DateTimeOffset.UtcNow);
         return new PagedResult<BorrowedItemDto>(result.Items.Select(item => BorrowedItemDto.From(item, today)).ToList(), result.TotalItems);
     }
@@ -220,7 +227,7 @@ public sealed class ListBorrowedItemsQueryHandler(BorrowedItemAccess access, IBo
         var today = ParishClock.Today(DateTimeOffset.UtcNow);
         var statuses = filter.Overdue == true ? Out : filter.Status is { } status ? [status] : Borrowed;
         var result = await store.SearchAsync(
-            new BorrowedItemSearch(seasons, filter.WorkAreaId, statuses, filter.Overdue == true ? today.AddDays(-1) : null, filter.Page, filter.Size),
+            new BorrowedItemSearch(seasons, filter.WorkAreaId, statuses, filter.Overdue == true ? today.AddDays(-1) : null, filter.Page, filter.Size, await access.ManagedAreaIdsAsync(filter.SeasonId, cancellationToken)),
             cancellationToken);
         return new PagedResult<BorrowedItemDto>(result.Items.Select(item => BorrowedItemDto.From(item, today)).ToList(), result.TotalItems);
     }
@@ -240,7 +247,7 @@ public sealed class ListOverdueBorrowedItemsQueryHandler(BorrowedItemAccess acce
         var today = ParishClock.Today(DateTimeOffset.UtcNow);
         var reference = date ?? today;
         var result = await store.SearchAsync(
-            new BorrowedItemSearch(seasons, null, [BorrowedItemStatus.Issued, BorrowedItemStatus.InUse], reference.AddDays(withinDays), 1, 500),
+            new BorrowedItemSearch(seasons, null, [BorrowedItemStatus.Issued, BorrowedItemStatus.InUse], reference.AddDays(withinDays), 1, 500, await access.ManagedAreaIdsAsync(null, cancellationToken)),
             cancellationToken);
         return result.Items.Select(item => BorrowedItemDto.From(item, reference)).ToList();
     }

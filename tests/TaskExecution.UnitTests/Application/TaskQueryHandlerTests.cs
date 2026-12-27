@@ -81,6 +81,27 @@ public sealed class TaskQueryHandlerTests
         (await missingArea.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("WORK_AREA_NOT_FOUND");
     }
 
+    [Fact]
+    public async Task Material_officer_management_reads_require_assignment_while_support_reads_remain_available()
+    {
+        var parishId = Guid.NewGuid();
+        var area = CreateWorkArea(parishId);
+        var user = new FakeCurrentUser(GrottoWorksRoles.MaterialOfficer, parishId);
+        var access = new TaskScopeAccess(new FakeScopeStore(area), user);
+        var repository = new FakeTaskRepository();
+        var task = CreateTask(area.WorkAreaId, "Restricted"); repository.Items.Add(task);
+        var list = new GetTasksQueryHandler(repository, access);
+        var detail = new GetTaskQueryHandler(repository, access);
+        await FluentActions.Awaiting(() => list.HandleAsync(new GetTasksQuery(area.WorkAreaId, null, null, 1, 20, null)))
+            .Should().ThrowAsync<DomainRuleException>();
+        await FluentActions.Awaiting(() => detail.HandleAsync(task.Id)).Should().ThrowAsync<DomainRuleException>();
+        (await access.GetWorkAreaForReadAsync(area.WorkAreaId)).Should().BeSameAs(area);
+        var assigned = WorkAreaScope.Create(Guid.NewGuid(), area.SeasonId, parishId, "Own", null, null,
+            user.UserId, null, null, WorkAreaScopeStatus.Planned, 1, DateTimeOffset.UtcNow);
+        (await new TaskScopeAccess(new FakeScopeStore(assigned), user)
+            .GetWorkAreaForManagementReadAsync(assigned.WorkAreaId)).Should().BeSameAs(assigned);
+    }
+
     private static TaskScopeAccess CreateAccess(WorkAreaScope? workArea, string role, Guid? parishId) =>
         new(new FakeScopeStore(workArea), new FakeCurrentUser(role, parishId));
 

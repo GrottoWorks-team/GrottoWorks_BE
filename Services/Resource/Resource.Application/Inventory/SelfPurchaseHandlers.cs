@@ -134,7 +134,7 @@ public sealed class ListSelfPurchaseReceiptsQueryHandler(
     {
         if (query.WorkAreaId is { } workAreaId)
         {
-            await access.ForReadAsync(workAreaId, cancellationToken);
+            await access.ForManagementReadAsync(workAreaId, cancellationToken);
         }
         else if (currentUser.Role is not (BuildingBlocks.Security.GrottoWorksRoles.Parish or BuildingBlocks.Security.GrottoWorksRoles.Admin))
         {
@@ -215,7 +215,7 @@ public sealed class RecordEmergencyPurchaseCommandHandler(
 
         var scope = leaderReimbursement
             ? await access.ForMaterialOfficerWriteAsync(task.WorkAreaId, cancellationToken)
-            : await access.ForReadAsync(task.WorkAreaId, cancellationToken);
+            : await access.ForManagementReadAsync(task.WorkAreaId, cancellationToken);
         WorkAreaAccess.EnsureWritable(scope);
 
         // 08/12/2026: MO records the expense for whoever actually paid — the task leader by default, or a volunteer

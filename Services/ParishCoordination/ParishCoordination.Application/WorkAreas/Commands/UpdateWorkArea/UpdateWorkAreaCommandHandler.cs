@@ -79,6 +79,10 @@ public sealed class UpdateWorkAreaCommandHandler(
 
         if (command.StartDate.HasValue || command.Deadline.HasValue)
         {
+            if (startDate is { } areaStart)
+            {
+                ParishCoordination.Application.Seasons.SeasonDateRules.EnsureStartBeforeChristmasEve(areaStart, season.StartDate.Year);
+            }
             EnsureValidDates(
                 startDate,
                 deadline,

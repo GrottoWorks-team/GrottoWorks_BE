@@ -50,6 +50,8 @@ public sealed class CreateSeasonCommandHandler(
         ParishAccess.EnsureSameParish(currentUser, targetParishId);
         ParishCoordination.Application.WorkAreas.WorkAreaAccess.EnsureSeasonManagement(currentUser);
 
+        SeasonDateRules.EnsureStartBeforeChristmasEve(command.StartDate, command.SeasonYear);
+
         var parishId = targetParishId!.Value;
         if (!await parishRepository.ExistsAsync(parishId, cancellationToken))
         {

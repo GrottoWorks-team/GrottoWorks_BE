@@ -48,6 +48,8 @@ public sealed class UpdateSeasonCommandHandler(
             return UpdateSeasonResult.InvalidDateRange();
         }
 
+        SeasonDateRules.EnsureStartBeforeChristmasEve(startDate, seasonYear);
+
         if (!string.Equals(name, season.Name, StringComparison.Ordinal) &&
             await seasonRepository.ExistsByNameAsync(
                 season.ParishId,

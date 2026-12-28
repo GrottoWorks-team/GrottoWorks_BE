@@ -11,6 +11,38 @@ namespace TaskExecution.UnitTests.Application;
 
 public sealed class CreateTaskCommandHandlerTests
 {
+    [Theory]
+    [InlineData(9, 30, 16, "TASK_DATE_OUT_OF_SEASON")]
+    [InlineData(12, 23, 17, "TASK_START_DATE_INVALID")]
+    [InlineData(12, 24, 0, "TASK_START_DATE_INVALID")]
+    public async Task Start_date_is_inside_season_and_before_Christmas_Eve_in_Vietnam(
+        int month, int day, int utcHour, string expectedCode)
+    {
+        var fixture = CreateFixture();
+        var command = ValidCommand(fixture.WorkArea.WorkAreaId) with
+        {
+            Type = TaskType.Dismantle,
+            StartAt = new DateTimeOffset(2026, month, day, utcHour, 0, 0, TimeSpan.Zero),
+            Deadline = new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero)
+        };
+        var action = () => fixture.Handler.HandleAsync(command);
+        (await action.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be(expectedCode);
+        fixture.Tasks.SaveCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Dismantling_start_at_2359_on_December_23_Vietnam_is_allowed()
+    {
+        var fixture = CreateFixture();
+        var result = await fixture.Handler.HandleAsync(ValidCommand(fixture.WorkArea.WorkAreaId) with
+        {
+            Type = TaskType.Dismantle,
+            StartAt = new DateTimeOffset(2026, 12, 23, 16, 59, 0, TimeSpan.Zero),
+            Deadline = new DateTimeOffset(2026, 12, 26, 0, 0, 0, TimeSpan.Zero)
+        });
+        result.TaskType.Should().Be(TaskType.Dismantle);
+    }
+
     [Fact]
     public async Task Assigned_leader_creates_work_task_in_draft()
     {

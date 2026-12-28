@@ -1,6 +1,7 @@
 using Identity.Application.Abstractions;
 using Identity.Application.Accounts;
 using Identity.Application.Auth;
+using Identity.Application.Auth.PasswordReset;
 using Identity.Contracts.Events;
 using Identity.Domain;
 using Identity.Domain.Entities;
@@ -22,7 +23,8 @@ public sealed record UpdateUserCommand(
     Guid? ParishId,
     UserStatus? Status,
     Guid? CommunityId = null,
-    bool CommunityIdSpecified = false);
+    bool CommunityIdSpecified = false,
+    string? Password = null);
 
 /// <summary>F-IDN-08 <c>updateUser</c> (ADMIN).</summary>
 public sealed class UpdateUserCommandHandler(
@@ -30,7 +32,9 @@ public sealed class UpdateUserCommandHandler(
     IUserAccountStore userAccountStore,
     IRefreshTokenStore refreshTokenStore,
     IParishDirectory parishDirectory,
-    IIntegrationEventPublisher eventPublisher)
+    IIntegrationEventPublisher eventPublisher,
+    IPasswordHasher passwordHasher,
+    IPasswordResetTokenStore passwordResetTokenStore)
 {
     public async Task<AdminUserDto> HandleAsync(
         UpdateUserCommand command,
@@ -38,6 +42,15 @@ public sealed class UpdateUserCommandHandler(
     {
         var user = await AdminGuards.LoadUserAsync(userAccountStore, command.UserId, cancellationToken);
         user.EnsureVersion(command.Version);
+        if (command.Password is not null)
+        {
+            if (currentUser.Role != RoleCodes.Admin)
+                throw new DomainException("PERSONNEL_CREDENTIALS_FORBIDDEN", "Password changes require an administrator.");
+            if (user.Role?.Code is not (RoleCodes.Parish or RoleCodes.Community or RoleCodes.Leader or RoleCodes.MaterialOfficer or RoleCodes.Volunteer))
+                throw new DomainException("USER_PASSWORD_ROLE_FORBIDDEN", "Administrators can change passwords only for parish, community, leader, material officer and volunteer accounts.");
+            PasswordPolicy.Validate(command.Password);
+        }
+
         var previousParish = user.ParishId;
         var previousStatus = user.Status;
         var previousCommunity = user.CommunityId;
@@ -103,11 +116,18 @@ public sealed class UpdateUserCommandHandler(
                 break;
         }
 
+        if (command.Password is not null)
+        {
+            user.SetPasswordHash(passwordHasher.Hash(user, command.Password), now);
+            await passwordResetTokenStore.InvalidateActiveForUserAsync(user.UserId, now, cancellationToken);
+            revokeSessions = true;
+        }
+
         if (revokeSessions)
         {
             await refreshTokenStore.RevokeAllForUserAsync(
                 user.UserId,
-                RefreshToken.ReasonUserBlocked,
+                command.Password is not null ? RefreshToken.ReasonPasswordReset : RefreshToken.ReasonUserBlocked,
                 now,
                 cancellationToken);
         }

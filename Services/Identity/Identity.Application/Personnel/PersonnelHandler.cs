@@ -69,8 +69,8 @@ public sealed class PersonnelHandler(ICurrentUser caller, IUserAccountStore stor
     {
         var manager = await LoadManagerAsync(ct);
         var user = await LoadWritableUserAsync(manager, command.UserId, ct);
-        if (command.Email is not null)
-            throw new DomainException("PERSONNEL_CREDENTIALS_FORBIDDEN", "Login email changes require an administrator.");
+        if (command.Email is not null || command.Password is not null)
+            throw new DomainException("PERSONNEL_CREDENTIALS_FORBIDDEN", "Login email and password changes require an administrator.");
         if ((command.ParishId is not null && command.ParishId != user.ParishId) ||
             (command.CommunityIdSpecified && command.CommunityId != user.CommunityId))
             throw new DomainException("PERSONNEL_SCOPE_FORBIDDEN", "Membership changes require an administrator.");

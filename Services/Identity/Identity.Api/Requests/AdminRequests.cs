@@ -54,6 +54,10 @@ public sealed class UpdateUserRequest
     public bool CommunityIdSpecified { get; private set; }
 
     public UserStatus? Status { get; init; }
+
+    /// <summary>Omit or send null to keep the current password.</summary>
+    [StringLength(128, MinimumLength = 8, ErrorMessage = "Password must be 8-128 characters.")]
+    public string? Password { get; init; }
 }
 
 /// <summary><c>ReasonCommand</c> (API Contract 6, Common): reason 1–500 characters.</summary>

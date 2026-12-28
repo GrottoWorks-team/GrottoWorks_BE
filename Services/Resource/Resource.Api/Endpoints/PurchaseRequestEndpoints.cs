@@ -63,6 +63,16 @@ public static class PurchaseRequestEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost("/{requestId:guid}/cancel", CancelAsync)
+            .WithName("cancelPurchaseRequest")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.MaterialOfficer))
+            .Accepts<VersionedCommandRequest>("application/json")
+            .Produces<ApiResponse<PurchaseRequestDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+
         group.MapPost("/{requestId:guid}/approve", ApproveAsync)
             .WithName("approvePurchaseRequest")
             .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
@@ -155,6 +165,19 @@ public static class PurchaseRequestEndpoints
             new PurchaseRequestCommand(requestId, VersionHeader.Resolve(request.Version, httpContext, VersionMismatch)),
             cancellationToken);
         return Results.Ok(ApiResults.Ok(submitted, httpContext));
+    }
+
+    private static async Task<IResult> CancelAsync(
+        Guid requestId,
+        VersionedCommandRequest request,
+        HttpContext httpContext,
+        CancelPurchaseRequestCommandHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var cancelled = await handler.HandleAsync(
+            new PurchaseRequestCommand(requestId, VersionHeader.Resolve(request.Version, httpContext, VersionMismatch)),
+            cancellationToken);
+        return Results.Ok(ApiResults.Ok(cancelled, httpContext));
     }
 
     private static async Task<IResult> ApproveAsync(

@@ -559,4 +559,82 @@ public sealed class PurchaseRequestTests
         _area.ApplySeasonStatus(SeasonStatus.Completed, DateTimeOffset.UtcNow);
         (await Fails(() => Decide(manager).ApproveAsync(new(pending.Id, null)))).Code.Should().Be("SEASON_CLOSED");
     }
+
+    private CancelPurchaseRequestCommandHandler Cancel(FakeCurrentUser? user = null)
+    {
+        var current = user ?? User();
+        return new(Access(current), _store, Loader(current), current);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Assigned_MO_can_cancel_planning_or_pending_requests_and_free_requested_quantity(bool pending)
+    {
+        var dto = pending ? await Pending(Line(_cable, 20)) : await Planning(Line(_cable, 20));
+        var cancelled = await Cancel().HandleAsync(new(dto.Id, dto.Version));
+        cancelled.Status.Should().Be(PurchaseRequestStatus.Cancelled);
+        var history = await new GetPurchaseRequestHistoryQueryHandler(Loader(User()), _store).HandleAsync(dto.Id);
+        history.Last().ToStatus.Should().Be(PurchaseRequestStatus.Cancelled);
+        history.Last().ChangedBy.Should().Be(_officer);
+        (await _store.GetOpenRequestedQuantitiesAsync(_area.WorkAreaId, Guid.Empty)).Should().BeEmpty();
+        (await Planning(Line(_cable, 30))).Status.Should().Be(PurchaseRequestStatus.Planning);
+    }
+
+    [Theory]
+    [InlineData(PurchaseRequestStatus.Approved)]
+    [InlineData(PurchaseRequestStatus.BuyerAssigned)]
+    [InlineData(PurchaseRequestStatus.Purchased)]
+    [InlineData(PurchaseRequestStatus.PartiallyReceived)]
+    [InlineData(PurchaseRequestStatus.Completed)]
+    [InlineData(PurchaseRequestStatus.Rejected)]
+    [InlineData(PurchaseRequestStatus.Cancelled)]
+    public async Task Cancel_rejects_any_request_after_a_decision_or_previous_cancellation(PurchaseRequestStatus status)
+    {
+        var dto = await Pending(Line(_cable, 5));
+        var request = _store.Requests.Single();
+        var now = DateTimeOffset.UtcNow;
+        if (status == PurchaseRequestStatus.Rejected) request.Reject(_parishUserId, "Không", now);
+        else if (status == PurchaseRequestStatus.Cancelled) request.Cancel(_officer, now);
+        else
+        {
+            request.Approve(_parishUserId, null, now);
+            if (status == PurchaseRequestStatus.BuyerAssigned) request.MarkBuyerAssigned(Guid.NewGuid(), now);
+            if (status is PurchaseRequestStatus.Purchased or PurchaseRequestStatus.PartiallyReceived or PurchaseRequestStatus.Completed)
+                request.MarkPurchased(Guid.NewGuid(), now);
+            if (status is PurchaseRequestStatus.PartiallyReceived or PurchaseRequestStatus.Completed)
+                request.MarkDelivered(request.Items.ToDictionary(i => i.PurchaseRequestItemId,
+                    i => status == PurchaseRequestStatus.Completed ? i.RequestedQuantity : 0), _officer, now);
+        }
+        var failure = await Fails(() => Cancel().HandleAsync(new(dto.Id, null)));
+        failure.Code.Should().Be("PURCHASE_REQUEST_INVALID_STATE");
+        request.Status.Should().Be(status);
+    }
+
+    [Theory]
+    [InlineData(GrottoWorksRoles.Parish)]
+    [InlineData(GrottoWorksRoles.Community)]
+    [InlineData(GrottoWorksRoles.Leader)]
+    [InlineData(GrottoWorksRoles.Volunteer)]
+    [InlineData(GrottoWorksRoles.Admin)]
+    public async Task Other_roles_cannot_cancel_requests_even_with_the_assigned_MO_user_id(string role)
+    {
+        var dto = await Pending(Line(_cable, 5));
+        (await Fails(() => Cancel(User(_officer, role)).HandleAsync(new(dto.Id, null))))
+            .Code.Should().Be("WORK_AREA_SCOPE_DENIED");
+        _store.Requests.Single().Status.Should().Be(PurchaseRequestStatus.PendingApproval);
+    }
+
+    [Fact]
+    public async Task Cancellation_enforces_assigned_area_version_and_open_season()
+    {
+        var dto = await Pending(Line(_cable, 5));
+        (await Fails(() => Cancel(User(Guid.NewGuid())).HandleAsync(new(dto.Id, null)))).Code.Should().Be("WORK_AREA_SCOPE_DENIED");
+        (await Fails(() => Cancel().HandleAsync(new(dto.Id, dto.Version + 1)))).Code.Should().Be("PURCHASE_REQUEST_VERSION_MISMATCH");
+        _area.ApplySeasonStatus(SeasonStatus.Completed, DateTimeOffset.UtcNow);
+        (await Fails(() => Cancel().HandleAsync(new(dto.Id, null)))).Code.Should().Be("SEASON_CLOSED");
+        _area.ApplySeasonStatus(SeasonStatus.Archived, DateTimeOffset.UtcNow);
+        (await Fails(() => Cancel().HandleAsync(new(dto.Id, null)))).Code.Should().Be("SEASON_READ_ONLY");
+        _store.Requests.Single().Status.Should().Be(PurchaseRequestStatus.PendingApproval);
+    }
 }

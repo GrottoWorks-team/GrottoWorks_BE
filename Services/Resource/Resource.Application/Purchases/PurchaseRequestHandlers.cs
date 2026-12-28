@@ -339,10 +339,28 @@ public sealed class UpdatePurchaseRequestCommandHandler(
     }
 }
 
-/// <summary>
-/// F-RES-06 <c>submitPurchaseRequest</c> (MO of the work area): PLANNING → PENDING_APPROVAL (BR-27), shortage re-checked
-/// against current stock, then <c>purchase.request.submitted</c> to the work-area leader.
-/// </summary>
+/// <summary>The assigned MO can cancel a planning or pending request while its season is open.</summary>
+public sealed class CancelPurchaseRequestCommandHandler(
+    WorkAreaAccess access,
+    IPurchaseRequestStore store,
+    PurchaseRequestLoader loader,
+    ICurrentUser currentUser)
+{
+    public Task<PurchaseRequestDto> HandleAsync(PurchaseRequestCommand command, CancellationToken cancellationToken = default) =>
+        store.InTransactionAsync(async () =>
+        {
+            if (!access.IsMaterialOfficer)
+                throw DomainRuleException.Forbidden("WORK_AREA_SCOPE_DENIED", "Only the assigned material officer can cancel a supply request.");
+            var (request, _) = await loader.ForReadAsync(command.PurchaseRequestId, cancellationToken);
+            var scope = await access.ForMaterialOfficerWriteAsync(request.WorkAreaId, cancellationToken);
+            request.EnsureVersion(command.Version);
+            request.Cancel(currentUser.UserId, DateTimeOffset.UtcNow);
+            await store.SaveChangesAsync(cancellationToken);
+            return await loader.ToDtoAsync(request, scope, cancellationToken);
+        }, cancellationToken);
+}
+
+/// <summary>Submits an MO supply request for its owning committee to review.</summary>
 public sealed class SubmitPurchaseRequestCommandHandler(
     WorkAreaAccess access,
     IPurchaseRequestStore store,

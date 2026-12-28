@@ -20,8 +20,8 @@ public sealed partial class IntegrationEventIngestionHandler
             {
                 var requestId = GetGuid(payload, "purchaseRequestId");
                 const string reviewTitle = "Purchase request awaiting review";
-                const string reviewBody = "A purchase request is awaiting the parish committee's decision.";
-                // PARISH now decides purchase requests: the audience resolver fans the request out to the committee.
+                const string reviewBody = "A supply request is awaiting your committee's decision.";
+                // The audience resolver routes requests to their owning parish/community committee.
                 if (requestId is { } id && ReadRecipientIds(payload) is { Count: > 0 } committee)
                 {
                     return committee

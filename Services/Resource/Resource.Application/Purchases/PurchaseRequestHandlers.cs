@@ -50,6 +50,8 @@ public sealed record PurchaseRequestDto(
     long Version,
     IReadOnlyList<PurchaseDto>? Purchases = null)
 {
+    public Guid? CommunityId { get; init; }
+
     public static PurchaseRequestDto From(PurchaseRequest request, WorkAreaScope scope, IReadOnlyDictionary<Guid, Material> materials) =>
         new(request.PurchaseRequestId, request.WorkAreaId, scope.Name, scope.SeasonId, request.RequestedByUserId, request.RequestReason,
             request.Status,
@@ -63,7 +65,7 @@ public sealed record PurchaseRequestDto(
                 .OrderBy(item => item.MaterialName, StringComparer.CurrentCulture)
                 .ToList(),
             MoneyDto.InVnd(request.EstimatedTotal), request.ApprovedByUserId, request.DecisionNote, request.ApprovedAt,
-            request.RejectedAt, request.CreatedAt, request.UpdatedAt, request.Version);
+            request.RejectedAt, request.CreatedAt, request.UpdatedAt, request.Version) { CommunityId = scope.CommunityId };
 }
 
 /// <summary><c>StateChange</c>: one status transition of a purchase request (from = null on creation).</summary>
@@ -120,19 +122,26 @@ public sealed class PurchaseRequestLoader(
 
         return currentUser.Role switch
         {
-            GrottoWorksRoles.Parish => true,
+            GrottoWorksRoles.Parish => scope.CommunityId is null,
+            GrottoWorksRoles.Community => currentUser.CommunityId is { } communityId && scope.CommunityId == communityId,
             GrottoWorksRoles.Leader => scope.LeaderUserId == currentUser.UserId,
             GrottoWorksRoles.MaterialOfficer => scope.MaterialOfficerUserId == currentUser.UserId,
             _ => false
         };
     }
 
+    public bool CanDecide(WorkAreaScope scope) =>
+        (currentUser.Role is GrottoWorksRoles.Parish or GrottoWorksRoles.Community) && CanReadAsStaff(scope);
+
     public async Task<(PurchaseRequest Request, WorkAreaScope Scope)> ForReadAsync(Guid requestId, CancellationToken cancellationToken)
     {
         var request = await store.GetAsync(requestId, cancellationToken) ?? throw NotFound();
         try
         {
-            return (request, await access.ForReadAsync(request.WorkAreaId, cancellationToken));
+            var scope = await access.ForReadAsync(request.WorkAreaId, cancellationToken);
+            if ((currentUser.Role is GrottoWorksRoles.Parish or GrottoWorksRoles.Community) && !CanReadAsStaff(scope))
+                throw NotFound();
+            return (request, scope);
         }
         catch (DomainRuleException exception) when (exception.Kind == DomainErrorKind.NotFound)
         {
@@ -361,7 +370,7 @@ public sealed class SubmitPurchaseRequestCommandHandler(
             PurchaseRequestSubmitted.Version,
             new PurchaseRequestSubmitted(
                 request.PurchaseRequestId, scope.WorkAreaId, scope.SeasonId, scope.ParishId, request.RequestedByUserId,
-                scope.LeaderUserId, request.RequestReason!, request.EstimatedTotal, MoneyDto.Vnd, Lines(request), now),
+                scope.LeaderUserId, request.RequestReason!, request.EstimatedTotal, MoneyDto.Vnd, Lines(request), now) { CommunityId = scope.CommunityId },
             "purchase_request",
             request.PurchaseRequestId,
             cancellationToken);
@@ -375,13 +384,13 @@ public sealed class SubmitPurchaseRequestCommandHandler(
 }
 
 /// <summary>
-/// F-RES-07 <c>approvePurchaseRequest</c> / <c>rejectPurchaseRequest</c> (LEADER of the request's work area — D-01,
+/// F-RES-07 <c>approvePurchaseRequest</c> / <c>rejectPurchaseRequest</c> (owning PARISH/COMMUNITY committee,
 /// BR-28/29): PENDING_APPROVAL → APPROVED or REJECTED (reason required, BR-31), then <c>purchase.request.decided</c>
 /// so Task lets the leader create the PURCHASE task.
 /// </summary>
 public sealed class DecidePurchaseRequestCommandHandler(
-    WorkAreaAccess access,
-    Resource.Application.Scope.ParishWarehouseAccess parishAccess,
+    ParishWarehouseAccess parishAccess,
+    CommunityWarehouseAccess communityAccess,
     IPurchaseRequestStore store,
     PurchaseRequestLoader loader,
     IIntegrationEventPublisher publisher,
@@ -398,13 +407,14 @@ public sealed class DecidePurchaseRequestCommandHandler(
 
     private async Task<PurchaseRequestDto> DecideInTransactionAsync(PurchaseRequestCommand command, bool approve, CancellationToken cancellationToken)
     {
-        var (request, _) = await loader.ForReadAsync(command.PurchaseRequestId, cancellationToken);
-        var scope = await access.ForReadAsync(request.WorkAreaId, cancellationToken);
-        var (_, parishId) = await parishAccess.RequireWritableSeasonAsync(scope.SeasonId, cancellationToken);
-        if (parishId != scope.ParishId)
-        {
-            throw PurchaseRequestLoader.NotFound();
-        }
+        var (request, scope) = await loader.ForReadAsync(command.PurchaseRequestId, cancellationToken);
+        if (!loader.CanDecide(scope))
+            throw DomainRuleException.Forbidden("PURCHASE_APPROVAL_SCOPE_DENIED", "Only the committee responsible for this work area can decide its requests.");
+        if (scope.CommunityId is null)
+            await parishAccess.RequireWritableSeasonAsync(scope.SeasonId, cancellationToken);
+        else
+            await communityAccess.RequireWritableSeasonAsync(scope.SeasonId, cancellationToken);
+        WorkAreaAccess.EnsureSeasonOpen(scope);
 
         request.EnsureVersion(command.Version);
 

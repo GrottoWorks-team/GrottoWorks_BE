@@ -80,7 +80,7 @@ public sealed class PurchaseRequestTests
     private DecidePurchaseRequestCommandHandler Decide(FakeCurrentUser? user = null)
     {
         var current = user ?? ParishUser();
-        return new(Access(current), ParishAccess(current), _store, Loader(current), _events, current);
+        return new(ParishAccess(current), new CommunityWarehouseAccess(_scopes, current), _store, Loader(current), _events, current);
     }
 
     private static PurchaseRequestItemInput Line(Material material, decimal quantity, decimal? cost = null, string? overrideReason = null) =>
@@ -318,7 +318,7 @@ public sealed class PurchaseRequestTests
     {
         var pending = await Pending(Line(_cable, 5));
         (await Fails(() => Decide(Leader(Guid.NewGuid())).ApproveAsync(new PurchaseRequestCommand(pending.Id, null))))
-            .Code.Should().Be("PARISH_SCOPE_REQUIRED");
+            .Code.Should().Be("PURCHASE_APPROVAL_SCOPE_DENIED");
 
         var planning = await Planning(Line(_cable, 5));
         (await Fails(() => Decide().ApproveAsync(new PurchaseRequestCommand(planning.Id, null)))).Code.Should().Be("PURCHASE_REQUEST_INVALID_STATE");
@@ -485,5 +485,78 @@ public sealed class PurchaseRequestTests
         var replacementHistory = new GetPurchaseRequestHistoryQueryHandler(Loader(replacement), _store);
         (await Fails(() => previousHistory.HandleAsync(request.Id))).Code.Should().Be("PURCHASE_REQUEST_NOT_FOUND");
         (await replacementHistory.HandleAsync(request.Id)).Should().ContainSingle();
+    }
+
+    private void TransferToCommunity(Guid communityId)
+    {
+        _area.Apply(new WorkAreaSnapshot(_area.WorkAreaId, _area.SeasonId, Parish, _area.Name,
+            WorkAreaStatus.InProgress, SeasonStatus.Active, communityId, _leader, _officer, 50), DateTimeOffset.UtcNow);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Owning_community_can_read_history_and_decide_its_request(bool approve)
+    {
+        var community = Guid.NewGuid();
+        TransferToCommunity(community);
+        var pending = await Pending(Line(_cable, 5));
+        var manager = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Community, Parish, community);
+        var loader = Loader(manager);
+        var list = await new ListPurchaseRequestsQueryHandler(Access(manager), _scopes, _store, loader)
+            .HandleAsync(new(1, 100, _area.SeasonId, null, null, true));
+        list.Items.Should().ContainSingle().Which.CommunityId.Should().Be(community);
+        (await new GetPurchaseRequestHistoryQueryHandler(loader, _store).HandleAsync(pending.Id)).Should().NotBeEmpty();
+        var decided = approve
+            ? await Decide(manager).ApproveAsync(new(pending.Id, pending.Version))
+            : await Decide(manager).RejectAsync(new(pending.Id, pending.Version, "Không cần bổ sung"));
+        decided.Status.Should().Be(approve ? PurchaseRequestStatus.Approved : PurchaseRequestStatus.Rejected);
+        decided.ApprovedBy.Should().Be(manager.UserId);
+        _events.Events.First(e => e.EventType == PurchaseRequestSubmitted.EventType).Payload
+            .Should().BeOfType<PurchaseRequestSubmitted>().Which.CommunityId.Should().Be(community);
+    }
+
+    [Theory]
+    [InlineData(GrottoWorksRoles.Parish)]
+    [InlineData(GrottoWorksRoles.Community)]
+    public async Task Committee_cannot_read_or_decide_another_community_request(string role)
+    {
+        TransferToCommunity(Guid.NewGuid());
+        var pending = await Pending(Line(_cable, 5));
+        var outsider = new FakeCurrentUser(Guid.NewGuid(), role, Parish, role == GrottoWorksRoles.Community ? Guid.NewGuid() : null);
+        var loader = Loader(outsider);
+        (await new ListPurchaseRequestsQueryHandler(Access(outsider), _scopes, _store, loader)
+            .HandleAsync(new(1, 100, _area.SeasonId, null, null, true))).Items.Should().BeEmpty();
+        (await Fails(() => loader.ForReadAsync(pending.Id, default))).Code.Should().Be("PURCHASE_REQUEST_NOT_FOUND");
+        (await Fails(() => new GetPurchaseRequestHistoryQueryHandler(loader, _store).HandleAsync(pending.Id)))
+            .Code.Should().Be("PURCHASE_REQUEST_NOT_FOUND");
+        (await Fails(() => Decide(outsider).ApproveAsync(new(pending.Id, null)))).Code.Should().Be("PURCHASE_REQUEST_NOT_FOUND");
+        (await Fails(() => Decide(outsider).RejectAsync(new(pending.Id, null, "Không")))).Code.Should().Be("PURCHASE_REQUEST_NOT_FOUND");
+        _store.Requests.Single().Status.Should().Be(PurchaseRequestStatus.PendingApproval);
+    }
+
+    [Fact]
+    public async Task Current_community_owner_decides_after_a_work_area_transfer()
+    {
+        var pending = await Pending(Line(_cable, 5));
+        var community = Guid.NewGuid();
+        TransferToCommunity(community);
+        (await Fails(() => Decide().ApproveAsync(new(pending.Id, null)))).Code.Should().Be("PURCHASE_REQUEST_NOT_FOUND");
+        var manager = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Community, Parish, community);
+        (await Decide(manager).ApproveAsync(new(pending.Id, null))).Status.Should().Be(PurchaseRequestStatus.Approved);
+    }
+
+    [Fact]
+    public async Task Community_cannot_decide_parish_requests_or_self_approve_or_decide_closed_season()
+    {
+        var pending = await Pending(Line(_cable, 5));
+        var community = Guid.NewGuid();
+        var manager = new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Community, Parish, community);
+        (await Fails(() => Decide(manager).ApproveAsync(new(pending.Id, null)))).Code.Should().Be("PURCHASE_REQUEST_NOT_FOUND");
+        TransferToCommunity(community);
+        var requester = new FakeCurrentUser(_officer, GrottoWorksRoles.Community, Parish, community);
+        (await Fails(() => Decide(requester).ApproveAsync(new(pending.Id, null)))).Code.Should().Be("PURCHASE_SELF_APPROVAL_DENIED");
+        _area.ApplySeasonStatus(SeasonStatus.Completed, DateTimeOffset.UtcNow);
+        (await Fails(() => Decide(manager).ApproveAsync(new(pending.Id, null)))).Code.Should().Be("SEASON_CLOSED");
     }
 }

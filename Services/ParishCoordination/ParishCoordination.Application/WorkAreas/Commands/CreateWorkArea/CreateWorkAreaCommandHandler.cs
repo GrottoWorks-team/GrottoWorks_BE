@@ -58,6 +58,11 @@ public sealed class CreateWorkAreaCommandHandler(
                 StatusCodes.Status422UnprocessableEntity);
         }
 
+        if (command.StartDate is { } areaStart)
+        {
+            SeasonDateRules.EnsureStartBeforeChristmasEve(areaStart, season.StartDate.Year);
+        }
+
         if (command.CategoryId.HasValue)
         {
             var category = await categoryRepository.GetByIdAsync(

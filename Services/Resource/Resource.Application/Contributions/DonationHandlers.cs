@@ -306,6 +306,7 @@ public sealed class ListDonationsQueryHandler(
     {
         var parishId = access.RequireParish();
         var seasonIds = (await scopes.ListByParishAsync(parishId, filter.SeasonId, cancellationToken))
+            .Where(access.CanReadManagedArea)
             .Select(area => area.SeasonId)
             .Distinct()
             .ToList();
@@ -315,7 +316,7 @@ public sealed class ListDonationsQueryHandler(
         }
 
         var page = await store.SearchAsync(
-            new DonationSearch(seasonIds, filter.WorkAreaId, filter.DonorId, filter.Type, filter.Status, filter.Page, filter.Size),
+            new DonationSearch(seasonIds, filter.WorkAreaId, filter.DonorId, filter.Type, filter.Status, filter.Page, filter.Size, await access.ManagedAreaIdsAsync(filter.SeasonId, cancellationToken)),
             cancellationToken);
         return new PagedResult<DonationDto>(await projector.ToDtosAsync(page.Items, withReceipts: false, cancellationToken), page.TotalItems);
     }
@@ -336,6 +337,12 @@ public sealed class GetDonationQueryHandler(
     public async Task<DonationDto> HandleAsync(Guid donationId, CancellationToken cancellationToken = default)
     {
         var donation = await store.GetAsync(donationId, cancellationToken) ?? throw NotFound();
+        if (access.IsMaterialOfficer)
+        {
+            var managed = await access.ManagedAreaIdsAsync(donation.SeasonId, cancellationToken);
+            if (managed is null || managed.Count == 0 || donation.WorkAreaId is { } areaId && !managed.Contains(areaId))
+                throw NotFound();
+        }
 
         if (currentUser.Role == GrottoWorksRoles.Volunteer)
         {

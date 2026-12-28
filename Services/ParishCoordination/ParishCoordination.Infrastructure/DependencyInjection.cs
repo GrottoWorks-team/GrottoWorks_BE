@@ -14,6 +14,7 @@ using Microsoft.Extensions.Http.Resilience;
 using ParishCoordination.Infrastructure.TaskExecution;
 using ParishCoordination.Infrastructure.Closeout;
 using ParishCoordination.Application.Seasons.Commands.CompleteSeason;
+using ParishCoordination.Application.Seasons.Commands.ArchiveSeason;
 using ParishCoordination.Infrastructure.Events;
 using ParishCoordination.Infrastructure.Lifecycle;
 using ParishCoordination.Infrastructure.Files;
@@ -159,6 +160,26 @@ public static class DependencyInjection
                 options.AttemptTimeout.Timeout = timeout;
                 options.CircuitBreaker.SamplingDuration = timeout * 3;
             });
+
+        var readinessAddress = configuration["ReadinessClient:BaseAddress"];
+        var readinessConfigured = Uri.TryCreate(readinessAddress, UriKind.Absolute, out var readinessUri) &&
+            (readinessUri.Scheme == Uri.UriSchemeHttp || readinessUri.Scheme == Uri.UriSchemeHttps);
+        var archiveTargets = new[]
+        {
+            (SeasonArchiveLockClient.TaskClientName, taskExecutionClientOptions.BaseAddress),
+            (SeasonArchiveLockClient.ResourceClientName, resourceClientOptions.BaseAddress),
+            (SeasonArchiveLockClient.ReadinessClientName, readinessConfigured ? readinessUri! : new Uri("http://unconfigured.invalid/")),
+            (SeasonArchiveLockClient.ReportingClientName, reportingClientOptions.BaseAddress)
+        };
+        foreach (var (clientName, address) in archiveTargets)
+        {
+            services.AddHttpClient(clientName, client =>
+            {
+                client.BaseAddress = address;
+                client.Timeout = TimeSpan.FromSeconds(10);
+            });
+        }
+        services.AddScoped<ISeasonArchiveLockClient, SeasonArchiveLockClient>();
 
         return services;
     }

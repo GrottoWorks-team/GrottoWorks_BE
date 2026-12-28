@@ -133,6 +133,7 @@ public static class SeasonEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
         // P1-2 (01/12/2026): sign off the settlement before archiving (ARCHIVED is read-only everywhere).
@@ -651,6 +652,17 @@ public static class SeasonEndpoints
                 "Season version mismatch",
                 "The season was changed by another request. Load it again and retry.",
                 "SEASON_VERSION_MISMATCH");
+        }
+
+        if (result.Outcome == ArchiveSeasonOutcome.LockUnavailable)
+        {
+            SetETag(httpContext, result.Season!.Version);
+            return CreateProblem(
+                httpContext,
+                StatusCodes.Status503ServiceUnavailable,
+                "Season archive lock confirmation pending",
+                "The season is archived, but not every service confirmed its write lock. Retry this archive command.",
+                "SEASON_ARCHIVE_LOCK_UNAVAILABLE");
         }
 
         var season = result.Season!;

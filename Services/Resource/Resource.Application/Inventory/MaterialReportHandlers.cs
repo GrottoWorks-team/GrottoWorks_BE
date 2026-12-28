@@ -120,13 +120,15 @@ public sealed class MaterialReportContext(
     IMaterialCatalogStore catalog,
     WorkAreaAccess access)
 {
-    public async Task<(TaskProjection Task, WorkAreaScope Scope)> TaskAsync(Guid taskId, CancellationToken cancellationToken)
+    public async Task<(TaskProjection Task, WorkAreaScope Scope)> TaskAsync(Guid taskId, CancellationToken cancellationToken, bool managementRead = false)
     {
         var task = await tasks.GetAsync(taskId, cancellationToken)
             ?? throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");
         try
         {
-            return (task, await access.ForReadAsync(task.WorkAreaId, cancellationToken));
+            return (task, managementRead
+                ? await access.ForManagementReadAsync(task.WorkAreaId, cancellationToken)
+                : await access.ForReadAsync(task.WorkAreaId, cancellationToken));
         }
         catch (DomainRuleException exception) when (exception.Kind == DomainErrorKind.NotFound)
         {
@@ -387,7 +389,7 @@ public sealed class ListTaskMaterialReportsQueryHandler(MaterialReportContext co
 {
     public async Task<IReadOnlyList<TaskMaterialReportDto>> HandleAsync(Guid taskId, CancellationToken cancellationToken = default)
     {
-        var (task, _) = await context.TaskAsync(taskId, cancellationToken);
+        var (task, _) = await context.TaskAsync(taskId, cancellationToken, managementRead: true);
         if (currentUser.Role == GrottoWorksRoles.Volunteer && !task.AssigneeUserIds.Contains(currentUser.UserId))
         {
             throw DomainRuleException.NotFound("TASK_NOT_FOUND", "The task does not exist.");

@@ -66,6 +66,7 @@ public sealed class CloneSeasonCommandHandler(
         }
 
         var name = command.Name.Trim();
+        SeasonDateRules.EnsureStartBeforeChristmasEve(command.StartDate, command.SeasonYear);
         if (name.Length == 0)
         {
             throw new DomainException("SEASON_NAME_REQUIRED", "A season name is required.", StatusCodes.Status422UnprocessableEntity);

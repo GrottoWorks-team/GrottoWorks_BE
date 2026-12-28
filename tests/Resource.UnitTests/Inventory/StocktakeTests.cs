@@ -14,6 +14,19 @@ namespace Resource.UnitTests.Inventory;
 /// </summary>
 public sealed class StocktakeTests
 {
+    [Fact]
+    public async Task Empty_parish_warehouse_can_save_and_finalize_without_posting_inventory()
+    {
+        var counter = For(_parishUser);
+        var opened = await counter.Open.HandleAsync(new OpenStocktakeCommand(_seasonId, null, "Empty warehouse verified"));
+        opened.Items.Should().BeEmpty();
+        await counter.Update.HandleAsync(new UpdateStocktakeCountsCommand(opened.Id, null, []));
+        var finalized = await counter.Finalize.HandleAsync(new FinalizeStocktakeCommand(opened.Id, null));
+        finalized.Status.Should().Be(StocktakeStatus.Approved);
+        finalized.ApprovedBy.Should().Be(_parishUser);
+        _parishInventory.Ledger.Should().BeEmpty();
+    }
+
     private static readonly Guid Parish = Guid.NewGuid();
 
     private readonly Guid _parishUser = Guid.NewGuid();

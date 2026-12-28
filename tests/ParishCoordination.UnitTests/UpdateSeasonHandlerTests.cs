@@ -75,6 +75,33 @@ public sealed class UpdateSeasonHandlerTests
     }
 
     [Fact]
+    public async Task Updating_only_start_date_cannot_start_on_Christmas_Eve()
+    {
+        var repository = Repository(BuildSeason());
+        var handler = Handler(repository, GrottoWorksRoles.Parish, ParishNorth);
+
+        var action = () => handler.HandleAsync(Command(startDate: new DateOnly(2027, 12, 24)));
+
+        var error = await action.Should().ThrowAsync<DomainException>();
+        error.Which.Code.Should().Be("SEASON_START_DATE_INVALID");
+        error.Which.StatusCode.Should().Be(422);
+        repository.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Updating_only_year_checks_the_existing_start_date_against_the_new_year()
+    {
+        var repository = Repository(BuildSeason());
+        var handler = Handler(repository, GrottoWorksRoles.Parish, ParishNorth);
+
+        var action = () => handler.HandleAsync(Command(year: 2026));
+
+        var error = await action.Should().ThrowAsync<DomainException>();
+        error.Which.Code.Should().Be("SEASON_START_DATE_INVALID");
+        repository.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Admin_can_update_season_in_any_parish()
     {
         var repository = Repository(BuildSeason(parishId: ParishSouth));

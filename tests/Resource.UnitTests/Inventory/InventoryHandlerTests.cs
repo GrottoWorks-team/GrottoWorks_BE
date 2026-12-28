@@ -111,6 +111,32 @@ public sealed class InventoryHandlerTests
     }
 
     [Fact]
+    public async Task Officer_inventory_and_history_hide_other_and_unassigned_areas_before_paging()
+    {
+        var unassigned = _scopes.Seed(Parish, null, _grotto.SeasonId);
+        foreach (var area in new[] { _grotto, _church, unassigned })
+        {
+            _requirements.Add(MaterialRequirement.Create(area.WorkAreaId, _cable.MaterialId, 10, 0, null, DateTimeOffset.UtcNow));
+            _inventory.Append(MaterialTransaction.Post(area.WorkAreaId, _cable.MaterialId, TransactionType.OpeningStock,
+                5, DateTimeOffset.UtcNow, _officer, null));
+        }
+        var list = new ListInventoryQueryHandler(Access(), _scopes, new InventoryReader(_inventory, _catalog));
+        var page = await list.HandleAsync(new InventoryFilter(1, 1));
+        page.TotalItems.Should().Be(1);
+        page.Items.Should().ContainSingle().Which.WorkAreaId.Should().Be(_grotto.WorkAreaId);
+        var history = new GetMaterialHistoryQueryHandler(Access(), _scopes, _inventory, _catalog);
+        (await history.HandleAsync(new MaterialHistoryQuery(_cable.MaterialId, null, null, null)))
+            .Should().ContainSingle().Which.WorkAreaId.Should().Be(_grotto.WorkAreaId);
+        foreach (var hidden in new[] { _church, unassigned })
+        {
+            (await Fails(() => list.HandleAsync(new InventoryFilter(1, 10, WorkAreaId: hidden.WorkAreaId))))
+                .Code.Should().Be("WORK_AREA_NOT_FOUND");
+            (await Fails(() => history.HandleAsync(new MaterialHistoryQuery(_cable.MaterialId, hidden.WorkAreaId, null, null))))
+                .Code.Should().Be("WORK_AREA_NOT_FOUND");
+        }
+    }
+
+    [Fact]
     public async Task Cancelled_requirements_do_not_count()
     {
         var requirement = MaterialRequirement.Create(_grotto.WorkAreaId, _cable.MaterialId, 10, 0, null, DateTimeOffset.UtcNow);

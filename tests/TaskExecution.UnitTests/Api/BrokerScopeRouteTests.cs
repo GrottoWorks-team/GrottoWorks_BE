@@ -26,6 +26,7 @@ public sealed class BrokerScopeRouteTests
         routes.Should().NotContain(route => route != null &&
             (route.Contains("/season-scopes") || route.Contains("/work-area-scopes")));
         routes.Should().Contain("/internal/work-area-task-counts");
+        routes.Should().Contain("/internal/seasons/{seasonId:guid}/archive-lock");
         // 03/12/2026: Resource đọc yêu cầu hỗ trợ để bắt buộc "quyên góp theo yêu cầu của MO".
         routes.Should().Contain("/internal/support-requests/{requestId:guid}");
         builder.Services.Should().Contain(service => service.ServiceType == typeof(ApplySeasonScopeSnapshotHandler));

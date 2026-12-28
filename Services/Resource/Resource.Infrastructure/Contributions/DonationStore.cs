@@ -25,6 +25,11 @@ public sealed class DonationStore(ResourceDbContext dbContext) : IDonationStore
             query = query.Where(donation => seasonIds.Contains(donation.SeasonId));
         }
 
+        if (search.ManagedWorkAreaIds is { } managedAreaIds)
+        {
+            query = query.Where(donation => donation.WorkAreaId == null || managedAreaIds.Contains(donation.WorkAreaId.Value));
+        }
+
         if (search.WorkAreaId is { } workAreaId)
         {
             query = query.Where(donation => donation.WorkAreaId == workAreaId);

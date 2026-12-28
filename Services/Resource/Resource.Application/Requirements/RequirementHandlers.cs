@@ -64,7 +64,7 @@ public sealed class ListMaterialRequirementsQueryHandler(
         RequirementStatus? status,
         CancellationToken cancellationToken = default)
     {
-        await access.ForReadAsync(workAreaId, cancellationToken);
+        await access.ForManagementReadAsync(workAreaId, cancellationToken);
 
         var requirements = (await store.ListByWorkAreaAsync(workAreaId, cancellationToken))
             .Where(requirement => status is null || requirement.Status == status)

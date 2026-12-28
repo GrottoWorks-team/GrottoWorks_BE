@@ -15,6 +15,22 @@ namespace ParishCoordination.UnitTests;
 
 public sealed class ParishHandlerTests
 {
+    [Theory]
+    [InlineData(GrottoWorksRoles.Volunteer)]
+    [InlineData(GrottoWorksRoles.Leader)]
+    [InlineData(GrottoWorksRoles.MaterialOfficer)]
+    [InlineData(GrottoWorksRoles.Community)]
+    public async Task Parish_detail_readers_can_read_their_own_parish_but_not_another(string role)
+    {
+        var handler = new GetParishQueryHandler(RepositoryWithTwoParishes(), new FakeCurrentUser
+        {
+            IsAuthenticated = true, Role = role, ParishId = ParishNorth
+        });
+        (await handler.HandleAsync(new GetParishQuery(ParishNorth)))!.Name.Should().Be("North");
+        var action = () => handler.HandleAsync(new GetParishQuery(ParishSouth));
+        (await action.Should().ThrowAsync<DomainException>()).Which.StatusCode.Should().Be(403);
+    }
+
     private static readonly Guid ParishNorth = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly Guid ParishSouth = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 

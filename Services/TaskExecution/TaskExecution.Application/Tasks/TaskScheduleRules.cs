@@ -22,6 +22,11 @@ internal static class TaskScheduleRules
         bool allowAfterEnd = false)
     {
         EnsureDateInsideSeason(startAt, season);
+        if (startAt.HasValue && LocalDate(startAt.Value) >= new DateOnly(season.StartDate.Year, 12, 24))
+        {
+            throw DomainRuleException.Validation("TASK_START_DATE_INVALID",
+                "Task start date must be before December 24 of the season's starting year.");
+        }
         if (!allowAfterEnd)
         {
             EnsureDateInsideSeason(deadline, season);

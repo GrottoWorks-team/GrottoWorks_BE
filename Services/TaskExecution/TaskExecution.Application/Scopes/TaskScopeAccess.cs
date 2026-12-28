@@ -6,6 +6,14 @@ namespace TaskExecution.Application.Scopes;
 
 public sealed class TaskScopeAccess(IScopeProjectionStore scopes, ICurrentUser currentUser)
 {
+    public async Task<WorkAreaScope> GetWorkAreaForManagementReadAsync(Guid workAreaId, CancellationToken cancellationToken = default)
+    {
+        var area = await GetWorkAreaForReadAsync(workAreaId, cancellationToken);
+        if (currentUser.Role == GrottoWorksRoles.MaterialOfficer && area.MaterialOfficerUserId != currentUser.UserId)
+            throw DomainRuleException.NotFound("WORK_AREA_NOT_FOUND", "The work area does not exist or is outside your management scope.");
+        return area;
+    }
+
     /// <summary>
     /// 05/12/2026: a COMPLETED season is closed for planning (no new/edited task or support request). Administrative
     /// closeout actions (reviews, attendance corrections, fulfilling/closing a support request) stay available.

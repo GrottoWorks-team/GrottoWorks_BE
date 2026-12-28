@@ -19,6 +19,11 @@ public interface IWorkAreaRepository
 
     Task SaveChangesAsync(CancellationToken cancellationToken = default);
 
+    Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedByMaterialOfficerAsync(
+        Guid seasonId, Guid materialOfficerId, int page, int size, string? sort, CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException("Material-officer-scoped paging is not implemented.");
+
+
     Task<(IReadOnlyList<WorkArea> Items, long TotalItems)> GetPagedBySeasonIdAsync(
         Guid seasonId,
         int page,

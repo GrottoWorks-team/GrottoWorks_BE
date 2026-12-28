@@ -53,7 +53,7 @@ public sealed class GetWorkAreaShortagesQueryHandler(WorkAreaAccess access, Inve
 {
     public async Task<IReadOnlyList<MaterialShortageDto>> HandleAsync(Guid workAreaId, CancellationToken cancellationToken = default)
     {
-        var scope = await access.ForReadAsync(workAreaId, cancellationToken);
+        var scope = await access.ForManagementReadAsync(workAreaId, cancellationToken);
         var rows = await reader.ReadAsync([scope], null, cancellationToken);
 
         return rows
@@ -75,6 +75,7 @@ public sealed class ListMaterialNeedsQueryHandler(WorkAreaAccess access, IWorkAr
     {
         var parishId = access.RequireParish();
         var areas = (await scopes.ListByParishAsync(parishId, filter.SeasonId, cancellationToken))
+            .Where(access.CanReadManagedArea)
             .Where(area => filter.WorkAreaId is null || area.WorkAreaId == filter.WorkAreaId)
             .ToList();
 

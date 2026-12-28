@@ -97,6 +97,28 @@ public sealed class WorkAreaScopeTests
     }
 
     [Fact]
+    public async Task Management_reads_only_assigned_areas_but_support_discovery_stays_parish_wide()
+    {
+        var officer = Guid.NewGuid();
+        var own = _store.Seed(Parish, officer);
+        var other = _store.Seed(Parish, Guid.NewGuid());
+        var unassigned = _store.Seed(Parish, null);
+        var foreign = _store.Seed(Guid.NewGuid(), officer);
+        var access = new WorkAreaAccess(_store, new FakeCurrentUser(officer, GrottoWorksRoles.MaterialOfficer, Parish));
+        (await access.ForManagementReadAsync(own.WorkAreaId)).Should().BeSameAs(own);
+        (await access.ManagedAreaIdsAsync(null)).Should().Equal(own.WorkAreaId);
+        foreach (var hidden in new[] { other, unassigned, foreign })
+            (await FluentActions.Awaiting(() => access.ForManagementReadAsync(hidden.WorkAreaId))
+                .Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("WORK_AREA_NOT_FOUND");
+        (await access.ForReadAsync(other.WorkAreaId)).Should().BeSameAs(other);
+        own.Apply(new WorkAreaSnapshot(own.WorkAreaId, own.SeasonId, Parish, own.Name,
+            own.Status, own.SeasonStatus, null, null, Guid.NewGuid(), 2), DateTimeOffset.UtcNow);
+        (await access.ManagedAreaIdsAsync(null)).Should().BeEmpty();
+        await FluentActions.Awaiting(() => access.ForManagementReadAsync(own.WorkAreaId))
+            .Should().ThrowAsync<DomainRuleException>();
+    }
+
+    [Fact]
     public void RequireParish_uses_the_token_parish()
     {
         new WorkAreaAccess(_store, new FakeCurrentUser(Guid.NewGuid(), GrottoWorksRoles.Parish, Parish))

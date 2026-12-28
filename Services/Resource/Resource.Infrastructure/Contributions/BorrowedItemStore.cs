@@ -17,6 +17,10 @@ public sealed class BorrowedItemStore(ResourceDbContext dbContext) : IBorrowedIt
         var statuses = search.Statuses.ToList();
         var query = dbContext.BorrowedItems.AsNoTracking()
             .Where(item => search.SeasonIds.Contains(item.SeasonId) && statuses.Contains(item.Status));
+        if (search.ManagedWorkAreaIds is { } managedAreaIds)
+        {
+            query = query.Where(item => item.WorkAreaId == null || managedAreaIds.Contains(item.WorkAreaId.Value));
+        }
         if (search.WorkAreaId is { } workAreaId)
         {
             query = query.Where(item => item.WorkAreaId == workAreaId);

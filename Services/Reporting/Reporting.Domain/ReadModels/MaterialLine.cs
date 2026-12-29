@@ -2,7 +2,7 @@ namespace Reporting.Domain.ReadModels;
 
 /// <summary>
 /// <c>rm_material_line</c> (read model, F-RPT-04/05): one material of one work area. Required / available / shortage come from
-/// <c>material.shortage.changed</c> (as of the last shortage move); pledged, donated and purchased quantities accumulate from
+/// <c>material.shortage.changed</c> and <c>material.balance.changed</c>; pledged, donated and purchased quantities accumulate from
 /// <c>contribution.*</c> and <c>purchase.delivery.confirmed</c>. Never a source of truth for stock (Resource owns the ledger).
 /// </summary>
 public sealed class MaterialLine
@@ -24,6 +24,8 @@ public sealed class MaterialLine
     public string? MaterialName { get; private set; }
 
     public string? Unit { get; private set; }
+
+    public DateTimeOffset? BalanceUpdatedAt { get; private set; }
 
     public decimal Required { get; private set; }
 
@@ -51,6 +53,8 @@ public sealed class MaterialLine
 
     public void SetBalance(decimal required, decimal confirmedAvailable, decimal shortage, string? code, string? name, string? unit, DateTimeOffset at)
     {
+        if (BalanceUpdatedAt is { } last && at.ToUniversalTime() < last) return;
+        BalanceUpdatedAt = at.ToUniversalTime();
         Required = required;
         ConfirmedAvailable = confirmedAvailable;
         Shortage = Math.Max(0, shortage);

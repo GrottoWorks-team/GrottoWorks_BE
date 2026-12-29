@@ -113,6 +113,15 @@ public sealed class ShortageTracker(InventoryReader reader, IIntegrationEventPub
         var shortage = row?.Shortage ?? 0;
         if (shortage == before.Shortage)
         {
+            if (row?.Required != before.Row?.Required || row?.ConfirmedAvailable != before.Row?.ConfirmedAvailable)
+            {
+                var labels = row ?? before.Row;
+                await publisher.PublishAsync(MaterialBalanceChanged.EventType, MaterialBalanceChanged.Version,
+                    new MaterialBalanceChanged(before.Scope.WorkAreaId, before.Scope.SeasonId, before.Scope.ParishId,
+                        before.MaterialId, row?.Required ?? 0, row?.ConfirmedAvailable ?? 0, shortage, DateTimeOffset.UtcNow,
+                        labels?.MaterialCode ?? "", labels?.MaterialName ?? "", labels?.Unit ?? ""),
+                    "work_area_material", before.Scope.WorkAreaId, cancellationToken);
+            }
             return;
         }
 

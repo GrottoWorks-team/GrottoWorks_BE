@@ -331,4 +331,28 @@ public sealed class ReportTests
         report.Totals["fundBalance"].Should().Be(750_000m);
         report.Notes.Should().Contain(note => note.Contains("sổ quỹ"));
     }
+
+    [Fact]
+    public void Material_balance_preserves_units_and_ignores_older_snapshots_without_affecting_other_counters()
+    {
+        var line = Reporting.Domain.ReadModels.MaterialLine.Create(Guid.NewGuid(), Guid.NewGuid(), _seasonId, _parishId);
+        line.SetBalance(0, 40, 0, "CABLE", "Cable", "m", Dec10);
+        line.AddPledged(5, Dec10.AddMinutes(2));
+        line.SetBalance(0, 45, 0, "CABLE", "Cable", "m", Dec10.AddMinutes(1));
+        line.SetBalance(0, 10, 0, "CABLE", "Cable", "m", Dec10);
+        line.ConfirmedAvailable.Should().Be(45);
+        line.Unit.Should().Be("m");
+        line.Pledged.Should().Be(5);
+    }
+
+    [Fact]
+    public void Cancellation_is_terminal_when_a_submitted_event_is_delivered_late()
+    {
+        var request = Reporting.Domain.ReadModels.PurchaseRequestView.Create(Guid.NewGuid(), _grotto.WorkAreaId, _seasonId, _parishId, _officerId);
+        request.Cancelled(Dec10.AddMinutes(1));
+        request.Submitted(1000, Dec10);
+        request.Status.Should().Be("CANCELLED");
+        request.Cancelled(Dec10.AddMinutes(1));
+        request.Status.Should().Be("CANCELLED");
+    }
 }

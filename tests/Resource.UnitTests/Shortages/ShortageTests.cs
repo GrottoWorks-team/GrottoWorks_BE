@@ -139,4 +139,33 @@ public sealed class ShortageTests
 
         (await act.Should().ThrowAsync<DomainRuleException>()).Which.Code.Should().Be("WORK_AREA_NOT_FOUND");
     }
+
+    [Fact]
+    public async Task Stock_without_requirement_emits_balance_even_though_shortage_stays_zero()
+    {
+        await Open(_grotto, _cable, 40);
+        var balance = _events.Events.Should().ContainSingle().Which.Payload.Should().BeOfType<MaterialBalanceChanged>().Which;
+        balance.ConfirmedAvailable.Should().Be(40);
+        balance.Shortage.Should().Be(0);
+        balance.Unit.Should().Be("m");
+    }
+
+    [Fact]
+    public async Task Balance_updates_without_a_shortage_change_but_unchanged_data_publishes_nothing()
+    {
+        await Require(_grotto, _cable, 100);
+        await Open(_grotto, _cable, 200);
+        _events.Events.Clear();
+        var tracker = Tracker();
+        var before = await tracker.CaptureAsync(_grotto, _cable.MaterialId);
+        _inventory.Append(MaterialTransaction.Post(_grotto.WorkAreaId, _cable.MaterialId, TransactionType.AdjustmentDamaged,
+            20, DateTimeOffset.UtcNow, _officer, "damage", TransactionReferenceType.InventoryAdjustment, Guid.NewGuid()));
+        await tracker.PublishIfChangedAsync(before);
+        var balance = _events.Events.Should().ContainSingle().Which.Payload.Should().BeOfType<MaterialBalanceChanged>().Which;
+        balance.ConfirmedAvailable.Should().Be(180);
+        balance.RequiredQuantity.Should().Be(100);
+        _events.Events.Clear();
+        await tracker.PublishIfChangedAsync(await tracker.CaptureAsync(_grotto, _cable.MaterialId));
+        _events.Events.Should().BeEmpty();
+    }
 }

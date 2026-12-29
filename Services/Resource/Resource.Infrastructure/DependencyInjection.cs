@@ -103,6 +103,8 @@ public static class DependencyInjection
         if (dispatchOutbox)
         {
             services.AddHostedService<OutboxDispatcher>();
+            if (configuration.GetValue("ReportingSync:ReconcileOnStartup", true))
+                services.AddHostedService<Resource.Infrastructure.Reporting.ReportingReconciliationWorker>();
         }
 
         var fileAddress = configuration[NotificationAuditClientOptions.BaseAddressConfigurationKey];

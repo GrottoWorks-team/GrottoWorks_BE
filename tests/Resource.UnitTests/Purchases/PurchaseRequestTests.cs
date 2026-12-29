@@ -563,7 +563,7 @@ public sealed class PurchaseRequestTests
     private CancelPurchaseRequestCommandHandler Cancel(FakeCurrentUser? user = null)
     {
         var current = user ?? User();
-        return new(Access(current), _store, Loader(current), current);
+        return new(_events, Access(current), _store, Loader(current), current);
     }
 
     [Theory]

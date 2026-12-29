@@ -341,6 +341,7 @@ public sealed class UpdatePurchaseRequestCommandHandler(
 
 /// <summary>The assigned MO can cancel a planning or pending request while its season is open.</summary>
 public sealed class CancelPurchaseRequestCommandHandler(
+    IIntegrationEventPublisher publisher,
     WorkAreaAccess access,
     IPurchaseRequestStore store,
     PurchaseRequestLoader loader,
@@ -354,7 +355,11 @@ public sealed class CancelPurchaseRequestCommandHandler(
             var (request, _) = await loader.ForReadAsync(command.PurchaseRequestId, cancellationToken);
             var scope = await access.ForMaterialOfficerWriteAsync(request.WorkAreaId, cancellationToken);
             request.EnsureVersion(command.Version);
-            request.Cancel(currentUser.UserId, DateTimeOffset.UtcNow);
+            var now = DateTimeOffset.UtcNow;
+            request.Cancel(currentUser.UserId, now);
+            await publisher.PublishAsync(PurchaseRequestCancelled.EventType, PurchaseRequestCancelled.Version,
+                new PurchaseRequestCancelled(request.PurchaseRequestId, scope.WorkAreaId, scope.SeasonId, scope.ParishId,
+                    request.RequestedByUserId, now), "purchase_request", request.PurchaseRequestId, cancellationToken);
             await store.SaveChangesAsync(cancellationToken);
             return await loader.ToDtoAsync(request, scope, cancellationToken);
         }, cancellationToken);

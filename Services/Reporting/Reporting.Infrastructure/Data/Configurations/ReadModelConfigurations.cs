@@ -27,6 +27,7 @@ public sealed class MaterialLineConfiguration : IEntityTypeConfiguration<Materia
         builder.Property(line => line.DonatedUnusable).HasColumnName("donated_unusable").HasPrecision(12, 2);
         builder.Property(line => line.PurchasedUsable).HasColumnName("purchased_usable").HasPrecision(12, 2);
         builder.Property(line => line.PurchasedUnusable).HasColumnName("purchased_unusable").HasPrecision(12, 2);
+        builder.Property(line => line.BalanceUpdatedAt).HasColumnName("balance_updated_at").HasColumnType("timestamp with time zone");
         builder.Property(line => line.UpdatedAt).HasColumnName("updated_at").HasColumnType("timestamp with time zone");
         builder.Property(line => line.Version).IsRowVersion();
         builder.HasIndex(line => new { line.ParishId, line.SeasonId }, "ix_rm_material_line_parish_season");

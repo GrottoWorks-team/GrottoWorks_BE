@@ -36,6 +36,7 @@ public sealed class ExceptionHandlingMiddleware(
             ["INTERNAL_VOLUNTEER_PAGE_INVALID"] = (400, "Invalid volunteer pagination"),
             // 403 — outside data scope
             ["PERSONNEL_SCOPE_FORBIDDEN"] = (403, "Personnel scope forbidden"),
+            ["USER_PASSWORD_ROLE_FORBIDDEN"] = (403, "Password change forbidden for this role"),
             ["PERSONNEL_CREDENTIALS_FORBIDDEN"] = (403, "Administrator required for credentials"),
             ["PERSONNEL_ROLE_FORBIDDEN"] = (403, "Personnel role forbidden"),
             ["USER_MEMBERSHIP_ADMIN_REQUIRED"] = (403, "Administrator required"),

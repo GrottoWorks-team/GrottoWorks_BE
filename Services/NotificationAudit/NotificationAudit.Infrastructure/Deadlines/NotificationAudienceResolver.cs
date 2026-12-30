@@ -121,11 +121,14 @@ public sealed class NotificationAudienceResolver(HttpClient client,IHttpClientFa
         if(message.ParishId==Guid.Empty)throw new HttpRequestException("Purchase request event has no parish context.");
         var key=configuration["InternalApi:ApiKey"];
         if(string.IsNullOrWhiteSpace(key) || key.Length<32)throw new HttpRequestException("Internal audience service is not configured.");
+        Guid? communityId = message.Payload.TryGetProperty("communityId", out var community) && community.ValueKind == JsonValueKind.String
+            ? community.GetGuid() : null;
+        var role = communityId.HasValue ? "COMMUNITY" : "PARISH";
         var recipients=new HashSet<Guid>();
         for(var page=1;page<=100;page++)
         {
             using var request=new HttpRequestMessage(HttpMethod.Get,
-                $"internal/parish-users?parishId={message.ParishId:D}&role=PARISH&page={page}&size=100");
+                $"internal/parish-users?parishId={message.ParishId:D}&role={role}&page={page}&size=100");
             request.Headers.Add("X-Internal-Api-Key",key);
             request.Headers.Add("X-Correlation-Id",message.CorrelationId);
             using var response=await client.SendAsync(request,ct);
@@ -138,9 +141,9 @@ public sealed class NotificationAudienceResolver(HttpClient client,IHttpClientFa
                 throw new HttpRequestException("Audience directory returned incomplete pagination.");
             foreach(var candidate in result.Data)
             {
-                if(candidate.ParishId!=message.ParishId || candidate.Role!="PARISH" || candidate.Status!="ACTIVE" || candidate.UserId==Guid.Empty)
+                if(candidate.ParishId!=message.ParishId || candidate.Role!=role || candidate.Status!="ACTIVE" || candidate.UserId==Guid.Empty)
                     throw new HttpRequestException("Audience directory returned invalid tenant context.");
-                recipients.Add(candidate.UserId);
+                if(candidate.CommunityId == communityId) recipients.Add(candidate.UserId);
             }
             if(page>=result.Page.TotalPages)break;
         }
@@ -176,7 +179,10 @@ public sealed class NotificationAudienceResolver(HttpClient client,IHttpClientFa
     private sealed record Position(Skill[] Skills);
     private sealed record Skill(Guid SkillId,string? RequiredSkillLevel);
     private sealed record DeclaredSkill(Guid SkillId,string? SkillLevel);
-    private sealed record Candidate(Guid UserId,string Status,string Role,Guid? ParishId,DeclaredSkill[] Skills);
+    private sealed record Candidate(Guid UserId,string Status,string Role,Guid? ParishId,DeclaredSkill[] Skills)
+    {
+        public Guid? CommunityId { get; init; }
+    }
     private sealed record PageInfo(int TotalPages);
     private sealed record DirectoryPage(Candidate[]? Data,PageInfo? Page);
 }

@@ -526,6 +526,10 @@ namespace Reporting.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("material_id");
 
+                    b.Property<DateTimeOffset?>("BalanceUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("balance_updated_at");
+
                     b.Property<decimal>("ConfirmedAvailable")
                         .HasPrecision(12, 2)
                         .HasColumnType("numeric(12,2)")

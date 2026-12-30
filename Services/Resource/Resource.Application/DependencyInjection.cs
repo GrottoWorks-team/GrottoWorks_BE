@@ -156,6 +156,7 @@ public static class DependencyInjection
         services.AddScoped<CreatePurchaseRequestCommandHandler>();
         services.AddScoped<UpdatePurchaseRequestCommandHandler>();
         services.AddScoped<SubmitPurchaseRequestCommandHandler>();
+        services.AddScoped<CancelPurchaseRequestCommandHandler>();
         services.AddScoped<DecidePurchaseRequestCommandHandler>();
 
         // F-RES-09/10/11 purchases, delivery, cost overrun

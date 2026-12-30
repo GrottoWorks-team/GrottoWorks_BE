@@ -73,6 +73,14 @@ public sealed class ReadModelProjector(IReadModelStore store)
     {
         switch (incoming.EventType)
         {
+            case MaterialBalanceChanged.EventType:
+            {
+                var e = (MaterialBalanceChanged)read(typeof(MaterialBalanceChanged));
+                var line = await LineAsync(e.WorkAreaId, e.MaterialId, e.SeasonId, e.ParishId, cancellationToken);
+                line.SetBalance(e.RequiredQuantity, e.ConfirmedAvailable, e.Shortage, e.MaterialCode, e.MaterialName, e.Unit, e.OccurredAt);
+                return true;
+            }
+
             case MaterialShortageChanged.EventType:
             {
                 var e = (MaterialShortageChanged)read(typeof(MaterialShortageChanged));
@@ -145,6 +153,14 @@ public sealed class ReadModelProjector(IReadModelStore store)
                 var e = (PurchaseRequestSubmitted)read(typeof(PurchaseRequestSubmitted));
                 (await RequestAsync(e.PurchaseRequestId, e.WorkAreaId, e.SeasonId, e.ParishId, e.RequestedByUserId, cancellationToken))
                     .Submitted(e.EstimatedTotal, e.OccurredAt);
+                return true;
+            }
+
+            case PurchaseRequestCancelled.EventType:
+            {
+                var e = (PurchaseRequestCancelled)read(typeof(PurchaseRequestCancelled));
+                (await RequestAsync(e.PurchaseRequestId, e.WorkAreaId, e.SeasonId, e.ParishId, e.RequestedByUserId, cancellationToken))
+                    .Cancelled(e.OccurredAt);
                 return true;
             }
 

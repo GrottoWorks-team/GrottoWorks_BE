@@ -25,7 +25,7 @@ public sealed class PersonnelScopeTests
         var directory = new FakeParishDirectory();
         var handler = new PersonnelHandler(caller, stores.Users,
             new CreateUserCommandHandler(stores.Users, directory, new FakePasswordHasher(), stores.Events),
-            new UpdateUserCommandHandler(caller, stores.Users, stores.RefreshTokens, directory, stores.Events),
+            new UpdateUserCommandHandler(caller, stores.Users, stores.RefreshTokens, directory, stores.Events, new FakePasswordHasher(), new FakePasswordResetTokenStore()),
             new AssignUserRoleCommandHandler(caller, stores.Users, directory, stores.Events, stores.RefreshTokens));
         var error = await Assert.ThrowsAsync<DomainException>(() => handler.UpdateAsync(new(target.UserId, null, null, "Changed", null, null, null)));
         Assert.Equal("USER_NOT_FOUND", error.Code);
@@ -45,7 +45,7 @@ public sealed class PersonnelScopeTests
         var directory = new FakeParishDirectory();
         var handler = new PersonnelHandler(caller, stores.Users,
             new CreateUserCommandHandler(stores.Users, directory, new FakePasswordHasher(), stores.Events),
-            new UpdateUserCommandHandler(caller, stores.Users, stores.RefreshTokens, directory, stores.Events),
+            new UpdateUserCommandHandler(caller, stores.Users, stores.RefreshTokens, directory, stores.Events, new FakePasswordHasher(), new FakePasswordResetTokenStore()),
             new AssignUserRoleCommandHandler(caller, stores.Users, directory, stores.Events, stores.RefreshTokens));
         var error = await Assert.ThrowsAsync<DomainException>(() => handler.UpdateAsync(
             new(target.UserId, null, null, null, null, null, Identity.Domain.Enums.UserStatus.Active)));
@@ -66,12 +66,15 @@ public sealed class PersonnelScopeTests
         var directory = new FakeParishDirectory();
         var handler = new PersonnelHandler(caller, stores.Users,
             new CreateUserCommandHandler(stores.Users, directory, new FakePasswordHasher(), stores.Events),
-            new UpdateUserCommandHandler(caller, stores.Users, stores.RefreshTokens, directory, stores.Events),
+            new UpdateUserCommandHandler(caller, stores.Users, stores.RefreshTokens, directory, stores.Events, new FakePasswordHasher(), new FakePasswordResetTokenStore()),
             new AssignUserRoleCommandHandler(caller, stores.Users, directory, stores.Events, stores.RefreshTokens));
         var emailError = await Assert.ThrowsAsync<DomainException>(() => handler.UpdateAsync(new(target.UserId, null, "takeover@example.com", null, null, null, null)));
         Assert.Equal("PERSONNEL_CREDENTIALS_FORBIDDEN", emailError.Code);
         var passwordError = await Assert.ThrowsAsync<DomainException>(() => handler.CreateAsync(new("new@example.com", "New", null, RoleCodes.Volunteer, parish, "Password123")));
         Assert.Equal("PERSONNEL_CREDENTIALS_FORBIDDEN", passwordError.Code);
+        var updatePasswordError = await Assert.ThrowsAsync<DomainException>(() => handler.UpdateAsync(
+            new(target.UserId, null, null, null, null, null, null, Password: "Password123")));
+        Assert.Equal("PERSONNEL_CREDENTIALS_FORBIDDEN", updatePasswordError.Code);
         Assert.Equal("target@example.com", target.Email);
         Assert.Equal(0, stores.Users.SaveChangesCount);
     }

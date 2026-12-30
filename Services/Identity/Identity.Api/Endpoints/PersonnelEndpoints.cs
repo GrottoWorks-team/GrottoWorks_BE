@@ -80,7 +80,7 @@ public static class PersonnelEndpoints
                 CleanOptionalText(request.DisplayName),
                 CleanOptionalText(request.Phone),
                 request.ParishId,
-                request.Status, request.CommunityId, request.CommunityIdSpecified),
+                request.Status, request.CommunityId, request.CommunityIdSpecified, request.Password),
             cancellationToken);
 
         return Results.Ok(ApiResults.Ok(user, httpContext));

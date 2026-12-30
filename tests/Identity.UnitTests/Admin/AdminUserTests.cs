@@ -40,7 +40,7 @@ public sealed class AdminUserTests
         new(_users, parishes ?? new FakeParishDirectory(), new FakePasswordHasher(), _events);
 
     private UpdateUserCommandHandler UpdateHandler(FakeParishDirectory? parishes = null) =>
-        new(Admin, _users, _refreshTokens, parishes ?? new FakeParishDirectory(), _events);
+        new(Admin, _users, _refreshTokens, parishes ?? new FakeParishDirectory(), _events, new FakePasswordHasher(), new FakePasswordResetTokenStore());
 
     private LockUserCommandHandler LockHandler() => new(Admin, _users, _refreshTokens, _events);
 
@@ -316,5 +316,83 @@ public sealed class AdminUserTests
 
         page.TotalItems.Should().Be(5);
         page.Items.Select(user => user.Email).Should().Equal("bulk3@example.com", "bulk4@example.com");
+    }
+
+    [Theory]
+    [InlineData(RoleCodes.Parish)]
+    [InlineData(RoleCodes.Community)]
+    [InlineData(RoleCodes.Leader)]
+    [InlineData(RoleCodes.MaterialOfficer)]
+    [InlineData(RoleCodes.Volunteer)]
+    public async Task UpdateUser_admin_changes_password_and_revokes_old_credentials(string role)
+    {
+        var target = TestUsers.Add(_users, _roles[role], "password-target@example.com", ParishId);
+        if (role == RoleCodes.Community)
+        {
+            target.ChangeCommunity(Guid.NewGuid(), TestUsers.Now);
+        }
+        var originalCommunityId = target.CommunityId;
+        target.SetPasswordHash("old-hash", TestUsers.Now);
+        var resetTokens = new FakePasswordResetTokenStore();
+        var now = DateTimeOffset.UtcNow;
+        var resetToken = PasswordResetToken.Create(target.UserId, "reset-hash", now.AddMinutes(-1), now.AddMinutes(15));
+        resetTokens.Add(resetToken);
+        var handler = new UpdateUserCommandHandler(Admin, _users, _refreshTokens,
+            new FakeParishDirectory(), _events, new FakePasswordHasher(), resetTokens);
+
+        await handler.HandleAsync(new(target.UserId, null, null, null, null, null, null, Password: "NewPassword123"));
+
+        target.PasswordHash.Should().Be("hash:NewPassword123");
+        target.CommunityId.Should().Be(originalCommunityId);
+        resetToken.IsUsed.Should().BeTrue();
+        _refreshTokens.RevokedUsers.Should().ContainSingle().Which.Should().Be((target.UserId, RefreshToken.ReasonPasswordReset));
+        _users.SaveChangesCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task UpdateUser_omitted_or_null_password_keeps_hash_and_sessions()
+    {
+        _volunteer.SetPasswordHash("existing-hash", TestUsers.Now);
+        await UpdateHandler().HandleAsync(new(_volunteer.UserId, null, null, "Updated", null, null, null));
+        await UpdateHandler().HandleAsync(new(_volunteer.UserId, null, null, null, null, null, null, Password: null));
+        _volunteer.PasswordHash.Should().Be("existing-hash");
+        _refreshTokens.RevokedUsers.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("short1")]
+    [InlineData("LettersOnly")]
+    [InlineData("123456789")]
+    public async Task UpdateUser_rejects_invalid_password_before_changing_profile(string password)
+    {
+        _volunteer.SetPasswordHash("existing-hash", TestUsers.Now);
+        var error = await Assert.ThrowsAsync<DomainException>(() => UpdateHandler().HandleAsync(
+            new(_volunteer.UserId, null, null, "Should not change", null, null, null, Password: password)));
+        error.Code.Should().Be("AUTH_PASSWORD_POLICY_VIOLATION");
+        _volunteer.FullName.Should().Be("Tinh Nguyen");
+        _volunteer.PasswordHash.Should().Be("existing-hash");
+        _users.SaveChangesCount.Should().Be(0);
+        _refreshTokens.RevokedUsers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UpdateUser_cannot_change_an_admin_password()
+    {
+        var error = await Assert.ThrowsAsync<DomainException>(() => UpdateHandler().HandleAsync(
+            new(_admin.UserId, null, null, null, null, null, null, Password: "NewPassword123")));
+        error.Code.Should().Be("USER_PASSWORD_ROLE_FORBIDDEN");
+        _users.SaveChangesCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task UpdateUser_password_requires_an_admin_caller()
+    {
+        var handler = new UpdateUserCommandHandler(new FakeCurrentUser(Guid.NewGuid(), RoleCodes.Parish),
+            _users, _refreshTokens, new FakeParishDirectory(), _events, new FakePasswordHasher(), new FakePasswordResetTokenStore());
+        var error = await Assert.ThrowsAsync<DomainException>(() => handler.HandleAsync(
+            new(_volunteer.UserId, null, null, null, null, null, null, Password: "NewPassword123")));
+        error.Code.Should().Be("PERSONNEL_CREDENTIALS_FORBIDDEN");
+        _users.SaveChangesCount.Should().Be(0);
     }
 }

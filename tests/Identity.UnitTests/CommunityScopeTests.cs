@@ -64,7 +64,7 @@ public sealed class CommunityScopeTests
         user.CreateProfile(Guid.NewGuid());
         var caller = new FakeCurrentUser(Guid.NewGuid(), RoleCodes.Admin);
         var handler = new UpdateUserCommandHandler(caller, stores.Users, stores.RefreshTokens,
-            new FakeParishDirectory(), stores.Events);
+            new FakeParishDirectory(), stores.Events, new FakePasswordHasher(), new FakePasswordResetTokenStore());
         await handler.HandleAsync(new(user.UserId, null, null, null, null, null, null, null, true));
         Assert.Null(user.CommunityId);
         Assert.Null(user.VolunteerProfile!.CommunityId);

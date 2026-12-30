@@ -7,12 +7,12 @@ using Resource.Domain.Purchases;
 
 namespace Resource.Api.Endpoints;
 
-/// <summary>F-RES-06/07: purchase requests and the leader decision (tag Purchases).</summary>
+/// <summary>F-RES-06/07: purchase requests and the owning committee decision (tag Purchases).</summary>
 public static class PurchaseRequestEndpoints
 {
     private const string VersionMismatch = "PURCHASE_REQUEST_VERSION_MISMATCH";
 
-    private static readonly string[] Readers = [GrottoWorksRoles.Parish, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer];
+    private static readonly string[] Readers = [GrottoWorksRoles.Parish, GrottoWorksRoles.Community, GrottoWorksRoles.Leader, GrottoWorksRoles.MaterialOfficer];
 
     public static void MapPurchaseRequestEndpoints(this IEndpointRouteBuilder app)
     {
@@ -63,9 +63,19 @@ public static class PurchaseRequestEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesValidationProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost("/{requestId:guid}/cancel", CancelAsync)
+            .WithName("cancelPurchaseRequest")
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.MaterialOfficer))
+            .Accepts<VersionedCommandRequest>("application/json")
+            .Produces<ApiResponse<PurchaseRequestDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+
         group.MapPost("/{requestId:guid}/approve", ApproveAsync)
             .WithName("approvePurchaseRequest")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Accepts<ApprovalCommandRequest>("application/json")
             .Produces<ApiResponse<PurchaseRequestDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -75,7 +85,7 @@ public static class PurchaseRequestEndpoints
 
         group.MapPost("/{requestId:guid}/reject", RejectAsync)
             .WithName("rejectPurchaseRequest")
-            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish))
+            .RequireAuthorization(policy => policy.RequireRole(GrottoWorksRoles.Parish, GrottoWorksRoles.Community))
             .Accepts<ReasonCommandRequest>("application/json")
             .Produces<ApiResponse<PurchaseRequestDto>>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -155,6 +165,19 @@ public static class PurchaseRequestEndpoints
             new PurchaseRequestCommand(requestId, VersionHeader.Resolve(request.Version, httpContext, VersionMismatch)),
             cancellationToken);
         return Results.Ok(ApiResults.Ok(submitted, httpContext));
+    }
+
+    private static async Task<IResult> CancelAsync(
+        Guid requestId,
+        VersionedCommandRequest request,
+        HttpContext httpContext,
+        CancelPurchaseRequestCommandHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var cancelled = await handler.HandleAsync(
+            new PurchaseRequestCommand(requestId, VersionHeader.Resolve(request.Version, httpContext, VersionMismatch)),
+            cancellationToken);
+        return Results.Ok(ApiResults.Ok(cancelled, httpContext));
     }
 
     private static async Task<IResult> ApproveAsync(

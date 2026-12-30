@@ -105,4 +105,30 @@ public sealed class NotificationAudienceClientTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             Task.FromResult(response(request));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Supply_request_notifies_only_its_owning_committee(bool isCommunity)
+    {
+        var parish = Guid.NewGuid();
+        var community = isCommunity ? Guid.NewGuid() : (Guid?)null;
+        var owner = Guid.NewGuid();
+        var foreign = Guid.NewGuid();
+        var role = isCommunity ? "COMMUNITY" : "PARISH";
+        var handler = new Handler(request =>
+        {
+            Assert.Contains("role=" + role, request.RequestUri!.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new {
+                data = new[] {
+                    new { userId = owner, status = "ACTIVE", role, parishId = parish, communityId = community, skills = Array.Empty<object>() },
+                    new { userId = foreign, status = "ACTIVE", role, parishId = parish, communityId = (Guid?)Guid.NewGuid(), skills = Array.Empty<object>() }
+                }, page = new { totalPages = 1 }
+            }) };
+        });
+        var message = new IncomingIntegrationEvent(Guid.NewGuid(), "purchase.request.submitted", DateTimeOffset.UtcNow,
+            "correlation", Guid.NewGuid(), parish, Guid.NewGuid(), "purchase_request", Guid.NewGuid(),
+            JsonSerializer.SerializeToElement(new { purchaseRequestId = Guid.NewGuid(), communityId = community }));
+        Assert.Equal(new[] { owner }, await Create(handler).ResolveAsync(message, default));
+    }
 }

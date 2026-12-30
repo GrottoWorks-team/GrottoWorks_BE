@@ -20,6 +20,8 @@ public sealed record PurchaseRequestSubmitted(
     IReadOnlyList<PurchaseRequestLine> Items,
     DateTimeOffset OccurredAt)
 {
+    public Guid? CommunityId { get; init; }
+
     public const string EventType = "purchase.request.submitted";
 
     public const int Version = 1;

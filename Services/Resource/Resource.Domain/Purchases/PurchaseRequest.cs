@@ -150,6 +150,14 @@ public sealed class PurchaseRequest
         Transition(PurchaseRequestStatus.PendingApproval, userId, null, now);
     }
 
+    public void Cancel(Guid officerUserId, DateTimeOffset now)
+    {
+        if (Status is not (PurchaseRequestStatus.Planning or PurchaseRequestStatus.PendingApproval))
+            throw new DomainRuleException("PURCHASE_REQUEST_INVALID_STATE", "Only a planning or pending approval request can be cancelled.");
+
+        Transition(PurchaseRequestStatus.Cancelled, officerUserId, null, now);
+    }
+
     public void Approve(Guid leaderUserId, string? note, DateTimeOffset now)
     {
         EnsureStatus(PurchaseRequestStatus.PendingApproval, "Only a purchase request waiting for approval can be approved.");

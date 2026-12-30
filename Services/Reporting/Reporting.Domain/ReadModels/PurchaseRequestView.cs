@@ -2,8 +2,8 @@ namespace Reporting.Domain.ReadModels;
 
 /// <summary>
 /// <c>rm_purchase_request</c> (read model): estimate, decision and actual cost of one purchase request, from
-/// <c>purchase.request.submitted/decided</c> and <c>purchase.delivery.confirmed</c>. Status mirrors Resource
-/// (PENDING_APPROVAL, APPROVED, REJECTED, PARTIALLY_RECEIVED, COMPLETED).
+/// <c>purchase.request.submitted/decided/cancelled</c> and <c>purchase.delivery.confirmed</c>. Status mirrors Resource
+/// (PENDING_APPROVAL, APPROVED, REJECTED, CANCELLED, PARTIALLY_RECEIVED, COMPLETED).
 /// </summary>
 public sealed class PurchaseRequestView
 {
@@ -46,7 +46,7 @@ public sealed class PurchaseRequestView
         EstimatedTotal = estimatedTotal;
         SubmittedAt = at.ToUniversalTime();
         // A decision or a delivery may have been applied first (events are not ordered across aggregates).
-        if (DecidedAt is null && Deliveries == 0)
+        if (DecidedAt is null && Deliveries == 0 && Status != "CANCELLED")
         {
             Status = "PENDING_APPROVAL";
         }
@@ -56,6 +56,7 @@ public sealed class PurchaseRequestView
 
     public void Decided(string decision, decimal estimatedTotal, DateTimeOffset at)
     {
+        if (Status == "CANCELLED") return;
         EstimatedTotal = estimatedTotal;
         DecidedAt = at.ToUniversalTime();
         if (Deliveries == 0)
@@ -63,6 +64,13 @@ public sealed class PurchaseRequestView
             Status = decision.ToUpperInvariant();
         }
 
+        UpdatedAt = at.ToUniversalTime();
+    }
+
+    public void Cancelled(DateTimeOffset at)
+    {
+        if (Deliveries > 0 || DecidedAt is not null) return;
+        Status = "CANCELLED";
         UpdatedAt = at.ToUniversalTime();
     }
 

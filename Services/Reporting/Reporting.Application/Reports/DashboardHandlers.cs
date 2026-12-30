@@ -215,7 +215,7 @@ public sealed class DashboardQueryHandler(
 
     private static PurchaseSummaryDto Purchases(IReadOnlyCollection<PurchaseRequestView> requests)
     {
-        var approved = requests.Where(request => request.Status is not ("PENDING_APPROVAL" or "REJECTED" or "")).ToList();
+        var approved = requests.Where(request => request.Status is not ("PENDING_APPROVAL" or "REJECTED" or "CANCELLED" or "")).ToList();
         return new PurchaseSummaryDto(
             requests.Count(request => request.Status == "PENDING_APPROVAL"),
             approved.Count(request => request.Status != "COMPLETED"),

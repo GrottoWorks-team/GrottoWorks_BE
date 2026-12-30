@@ -327,6 +327,11 @@ public sealed class AdminUserTests
     public async Task UpdateUser_admin_changes_password_and_revokes_old_credentials(string role)
     {
         var target = TestUsers.Add(_users, _roles[role], "password-target@example.com", ParishId);
+        if (role == RoleCodes.Community)
+        {
+            target.ChangeCommunity(Guid.NewGuid(), TestUsers.Now);
+        }
+        var originalCommunityId = target.CommunityId;
         target.SetPasswordHash("old-hash", TestUsers.Now);
         var resetTokens = new FakePasswordResetTokenStore();
         var now = DateTimeOffset.UtcNow;
@@ -338,6 +343,7 @@ public sealed class AdminUserTests
         await handler.HandleAsync(new(target.UserId, null, null, null, null, null, null, Password: "NewPassword123"));
 
         target.PasswordHash.Should().Be("hash:NewPassword123");
+        target.CommunityId.Should().Be(originalCommunityId);
         resetToken.IsUsed.Should().BeTrue();
         _refreshTokens.RevokedUsers.Should().ContainSingle().Which.Should().Be((target.UserId, RefreshToken.ReasonPasswordReset));
         _users.SaveChangesCount.Should().Be(1);
